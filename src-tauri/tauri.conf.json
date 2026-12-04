@@ -1,0 +1,33 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "envk",
+  "version": "3.0.0",
+  "identifier": "com.envk.desktop",
+  "build": {
+    "beforeDevCommand": "bash $(git rev-parse --show-toplevel)/scripts/assemble_frontend_dist.sh",
+    "frontendDist": "../src-tauri/frontend-dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "envk",
+        "width": 1400,
+        "height": 800,
+        "minWidth": 850,
+        "minHeight": 650,
+        "center": true,
+        "backgroundColor": "#404040"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/64x64.png"
+    ]
+  }
+}
