@@ -49,7 +49,8 @@ const TOKEN_TIMEOUT: Duration = Duration::from_secs(10);
 const TOKEN_POLL: Duration = Duration::from_millis(200);
 
 /// Shared state: the proxied-HTTP client and the auth token (set once the
-/// UA is attached; the fetch bridge in `bridge_stub.js` needs it too).
+/// UA is attached; the fetch bridge in the UI's `lib/desktop_bridge.ts`
+/// needs it too).
 pub struct AppState {
     pub http: reqwest::Client,
     pub token: Mutex<Option<String>>,
@@ -256,7 +257,8 @@ fn auth_from_json_str(json: &str) -> Result<String, String> {
         .ok_or_else(|| "device key has no auth field".into())
 }
 
-/// Response shape handed back to the UI's fetch bridge (`bridge_stub.js`).
+/// Response shape handed back to the UI's fetch bridge
+/// (`ui/src/lib/desktop_bridge.ts`).
 #[derive(Serialize)]
 pub struct ProcResponse {
     pub status: u16,
@@ -264,7 +266,7 @@ pub struct ProcResponse {
 }
 
 /// Same-origin stand-in: the frozen core process sends no CORS headers, so the
-/// injected bridge routes its requests through here (Rust -> core process,
+/// UI's bridge shim routes its requests through here (Rust -> core process,
 /// UA injected). Guarded to the core process's own loopback ports.
 #[tauri::command]
 pub async fn core_proc_http(

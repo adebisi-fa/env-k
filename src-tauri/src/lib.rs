@@ -22,17 +22,16 @@ pub fn run() {
                 .build()?;
             app.set_menu(menu)?;
 
-            // The window moved from tauri.conf.json to here so it can carry the
-            // bridge stub as an initialization script (runs before any page
-            // script; replaced by the real bridge in task 3.2). Properties
-            // mirror the old config entry.
+            // The window lives here (not tauri.conf.json) since the 2.4 stub
+            // needed an init script; the stub is gone (task 3.2 — the bridge
+            // is now the UI-side `window.electron` shim in the bundle), the
+            // builder stays for the geometry. Properties mirror the old config.
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("envk")
                 .inner_size(1400.0, 800.0)
                 .min_inner_size(850.0, 650.0)
                 .center()
                 .background_color(Color(0x40, 0x40, 0x40, 255))
-                .initialization_script(include_str!("bridge_stub.js"))
                 .build()?;
 
             // Start the bundled core process at launch (spec: core-process start

@@ -6,6 +6,7 @@ import * as g from "@core/lib/graph";
 import { LockLink } from "@ui";
 import { style } from "typestyle";
 import { logAndAlertError } from "@ui_lib/errors";
+import { desktopSupportsBilling } from "@ui_lib/desktop_bridge";
 
 export const MainNav: OrgComponent = (props) => {
   const { ui, core, orgRoute, setUiState, dispatch } = props;
@@ -137,7 +138,8 @@ export const MainNav: OrgComponent = (props) => {
           <li key="billing">
             <Link to={orgRoute("/my-org/billing")}>Billing</Link>
           </li>,
-          g.authz.hasOrgPermission(graph, currentUserId, "org_manage_billing"),
+          desktopSupportsBilling &&
+            g.authz.hasOrgPermission(graph, currentUserId, "org_manage_billing"),
         ],
       ])}
 

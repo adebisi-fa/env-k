@@ -7,6 +7,7 @@ import { LockLink } from "@ui";
 import { SvgImage } from "@images";
 import * as styles from "@styles";
 import { logAndAlertError } from "@ui_lib/errors";
+import { desktopSupportsBilling } from "@ui_lib/desktop_bridge";
 import { style } from "typestyle";
 
 const CLASS_NAME = "account-menu";
@@ -81,7 +82,8 @@ export const AccountMenu: OrgComponent = (props) => {
           <li key="billing">
             <Link to={orgRoute("/my-org/billing")}>Billing</Link>
           </li>,
-          g.authz.hasOrgPermission(graph, currentUserId, "org_manage_billing"),
+          desktopSupportsBilling &&
+            g.authz.hasOrgPermission(graph, currentUserId, "org_manage_billing"),
         ],
       ])}
 
