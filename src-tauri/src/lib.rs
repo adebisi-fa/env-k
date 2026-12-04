@@ -1,3 +1,4 @@
+pub mod bridge;
 pub mod core_proc;
 pub mod ua_auth;
 
@@ -48,6 +49,13 @@ pub fn run() {
                 }
                 Err(err) => eprintln!("[envk] core process failed to start: {err}"),
             });
+
+            // Task 3.1 dialog smoke hook (debug builds only): opens each
+            // dialog in turn, results printed to stdout. See task report.
+            #[cfg(debug_assertions)]
+            if std::env::var_os("ENVK_BRIDGE_SMOKE").is_some() {
+                std::thread::spawn(bridge::smoke_dialogs);
+            }
             Ok(())
         })
         .on_page_load(|_webview, event| {
@@ -59,7 +67,16 @@ pub fn run() {
                 println!("[envk] menu: Check for Updates clicked — TODO(task 6.1)");
             }
         })
-        .invoke_handler(tauri::generate_handler![ua_auth::core_proc_http])
+        .invoke_handler(tauri::generate_handler![
+            ua_auth::core_proc_http,
+            bridge::choose_file_path,
+            bridge::choose_file,
+            bridge::choose_dir,
+            bridge::quit,
+            bridge::ui_logger,
+            bridge::report_error,
+            bridge::report_error_dialog,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running envk");
 }

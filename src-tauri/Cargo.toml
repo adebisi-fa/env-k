@@ -25,6 +25,12 @@ cbc = { version = "0.2.1", features = ["alloc"] }
 xsalsa20poly1305 = { version = "0.9.1", features = ["getrandom"] }
 base64 = "0.23.1"
 reqwest = { version = "0.13.5", default-features = false }
+# Native dialogs (task 3.1). gtk3 feature pins gtk-sys 0.19 — the same gtk3
+# binding webkit2gtk 3.1 uses (rfd's default xdg-portal backend would spawn
+# out-of-process choosers; gtk3 keeps them in-process like Electron).
+rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
+# ISO-8601 timestamps for the logger line format (already in the lock).
+time = { version = "0.3", features = ["formatting", "macros"] }
 
 # OS credential store, mirroring key_store.ts `needsKeytar` (keytar is only
 # used by the CLI on macOS/Windows; Linux uses the file fallback below).
