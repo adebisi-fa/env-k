@@ -42,7 +42,10 @@
 //!   `/usr/local/bin` (controller ruling). `candidate_paths` keeps
 //!   `/usr/local/bin` first on unix so existing system installs still win,
 //!   and includes the user bin dir so a completed install flips the next
-//!   check to `Current` (no Missing→install→Missing loop).
+//!   check to `Current` (no Missing→install→Missing loop). The `-v2` name
+//!   tier checks before the plain tier across dirs, so a system-dir v1
+//!   cannot outrank an installed `~/bin/envkey-source-v2` (no
+//!   Outdated→install→Outdated loop).
 //! - v1 collision (`install` :353-362 + `getBinPath` :286-307): when a v1
 //!   `envkey-source` is installed the bundled v2 lands as
 //!   `envkey-source-v2` (the TS renames the source file first; picking the
@@ -117,10 +120,13 @@ fn user_bin_dir() -> PathBuf {
 }
 
 /// Candidate install locations, in priority order (TS `getBinPath`
-/// :281-314 + `getWindowsBin` :463). envkey-source checks the `-v2` name
-/// first so a coexisting v1 install is not mistaken for the bundled tool.
-/// Unix adds the user bin dir (the install target) AFTER `/usr/local/bin`,
-/// so an existing system install still wins the check (controller ruling).
+/// :281-314 + `getWindowsBin` :463). Unix adds the user bin dir (the
+/// install target) AFTER `/usr/local/bin`, so an existing system install
+/// still wins the check (controller ruling). The `-v2` name tier checks
+/// before the plain tier ACROSS dirs (TS :286-307 checked `-v2` first for
+/// exactly this): a v1 at `/usr/local/bin/envkey-source` must not outrank
+/// an installed `~/bin/envkey-source-v2`, or the check would report
+/// `Outdated` forever (Outdated→install→Outdated loop).
 pub fn candidate_paths(tool: Tool) -> Vec<PathBuf> {
     let dirs: Vec<PathBuf> = if cfg!(windows) {
         vec![user_bin_dir()]
@@ -135,8 +141,9 @@ pub fn candidate_paths(tool: Tool) -> Vec<PathBuf> {
             format!("envkey-source{ext}"),
         ],
     };
-    dirs.iter()
-        .flat_map(|dir| names.iter().map(|name| dir.join(name)))
+    names
+        .iter()
+        .flat_map(|name| dirs.iter().map(move |dir| dir.join(name)))
         .collect()
 }
 
@@ -309,14 +316,44 @@ fn install_binary(source: &Path, target: &Path) -> Result<(), String> {
     result
 }
 
-/// TS `hasV1Envkeysource` (:250-273): a plain `envkey-source` whose
-/// `--version` starts with `1.` must not be overwritten. Divergence: the TS
-/// aborts the whole install when that `--version` exec errors; a binary that
-/// cannot answer `--version` is broken, so here it counts as "not v1" and
-/// the bundled v2 simply replaces it.
-fn has_v1_envkeysource(bin_dir: &Path) -> bool {
-    let path = bin_dir.join(install_name(Tool::EnvkeySource, false));
-    path.exists() && matches!(run_version(&path), Ok(v) if v.starts_with("1."))
+/// TS `hasV1Envkeysource` (:250-273) generalized to the fork's two-dir
+/// check: a plain `envkey-source` whose `--version` starts with `1.` in ANY
+/// scanned dir forces the `-v2` install name — plain would either overwrite
+/// the v1 (install dir) or leave the check finding the v1 first forever
+/// (system dir: Outdated→install→Outdated loop). Divergence: the TS aborts
+/// the whole install when a `--version` exec errors; a binary that cannot
+/// answer is broken, counts as "not v1", and gets replaced.
+fn envkey_source_v1_found(scan_dirs: &[PathBuf]) -> bool {
+    let name = install_name(Tool::EnvkeySource, false);
+    scan_dirs.iter().any(|dir| {
+        let path = dir.join(&name);
+        path.exists() && matches!(run_version(&path), Ok(v) if v.starts_with("1."))
+    })
+}
+
+/// Dirs the v1 check must see: every dir the 5.1 candidate list reads, plus
+/// `bin_dir` (the injectable install target in tests).
+fn v1_scan_dirs(bin_dir: &Path) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for path in candidate_paths(Tool::EnvkeySource) {
+        if let Some(dir) = path.parent() {
+            if !dirs.iter().any(|d| d == dir) {
+                dirs.push(dir.to_path_buf());
+            }
+        }
+    }
+    if !dirs.iter().any(|d| d == bin_dir) {
+        dirs.push(bin_dir.to_path_buf());
+    }
+    dirs
+}
+
+/// Install target path for a tool, applying the v2-name decision to the
+/// v1 found across `v1_scan_dirs` (not just the install dir — a system-dir
+/// v1 must also force `-v2`, see `envkey_source_v1_found`).
+fn install_target(tool: Tool, bin_dir: &Path, v1_scan_dirs: &[PathBuf]) -> PathBuf {
+    let v2 = tool == Tool::EnvkeySource && envkey_source_v1_found(v1_scan_dirs);
+    bin_dir.join(install_name(tool, v2))
 }
 
 /// Port of TS `which("es")` (:390-398): does `name` resolve to a runnable
@@ -430,8 +467,7 @@ pub fn install_tool(
             target_triple()
         )
     })?;
-    let v2 = tool == Tool::EnvkeySource && has_v1_envkeysource(bin_dir);
-    let target = bin_dir.join(install_name(tool, v2));
+    let target = install_target(tool, bin_dir, &v1_scan_dirs(bin_dir));
     install_binary(&source, &target)?;
     println!("[envk] installed {} -> {}", source.display(), target.display());
     if tool == Tool::EnvkeySource {
@@ -519,8 +555,10 @@ mod tests {
             return; // win32 dirs depend on USERPROFILE; logic is the same shape
         }
         let home = PathBuf::from(std::env::var_os("HOME").expect("HOME set for tests"));
-        // system dir first (existing installs win), then the fork's user
-        // bin install target appended (controller ruling)
+        // system dir first within each name tier (existing installs win),
+        // then the fork's user bin install target appended (controller
+        // ruling); the -v2 tier checks before the plain tier across dirs so
+        // a system v1 cannot outrank an installed ~/bin/envkey-source-v2
         assert_eq!(
             candidate_paths(Tool::Cli),
             [
@@ -528,13 +566,12 @@ mod tests {
                 home.join("bin/envkey"),
             ]
         );
-        // -v2 checked first within each dir (TS cli_tools.ts:286-307)
         assert_eq!(
             candidate_paths(Tool::EnvkeySource),
             [
                 PathBuf::from("/usr/local/bin/envkey-source-v2"),
-                PathBuf::from("/usr/local/bin/envkey-source"),
                 home.join("bin/envkey-source-v2"),
+                PathBuf::from("/usr/local/bin/envkey-source"),
                 home.join("bin/envkey-source"),
             ]
         );
@@ -812,6 +849,45 @@ mod tests {
             .unwrap();
         // TS :353-362: the bundled v2 must not overwrite the v1
         assert_eq!(installed, dir.join("envkey-source-v2"));
+        assert_eq!(std::fs::read(&v1).unwrap(), b"#!/bin/sh\necho 1.9.0\n");
+    }
+
+    #[cfg(unix)] // fake v1 is a sh script; windows cannot exec it
+    #[test]
+    fn v1_in_system_dir_forces_v2_and_closes_check_loop() {
+        // re-review scenario: v1 at (fake) /usr/local/bin, install target
+        // is the user bin dir. The v2 decision must see the v1 across ALL
+        // candidate dirs — plain-named install would leave the check
+        // finding the v1 first forever (Outdated→install→Outdated loop).
+        let sys = temp_dir("loop-sys");
+        let user = temp_dir("loop-user");
+        let v1 = sys.join("envkey-source");
+        std::fs::write(&v1, "#!/bin/sh\necho 1.9.0\n").unwrap();
+        chmod_exec(&v1);
+        // the v2 decision sees the v1 in the system dir, not just bin_dir
+        assert!(envkey_source_v1_found(&[sys.clone(), user.clone()]));
+        // bundled lands as envkey-source-v2 in the user bin dir
+        let target = install_target(Tool::EnvkeySource, &user, &[sys.clone(), user.clone()]);
+        assert_eq!(target, user.join("envkey-source-v2"));
+        install_binary(&sidecar_path(Tool::EnvkeySource).unwrap(), &target).unwrap();
+        // re-check with production-shaped candidates (-v2 tier first,
+        // system dir first within each tier): the -v2 shadows the v1
+        let candidates = [
+            sys.join("envkey-source-v2"),
+            user.join("envkey-source-v2"),
+            sys.join("envkey-source"),
+            user.join("envkey-source"),
+        ];
+        assert_eq!(
+            check_status(
+                &candidates,
+                bundled_version(Tool::EnvkeySource),
+                |p| p.exists(),
+                run_version,
+            ),
+            Status::Current
+        );
+        // the v1 is never overwritten
         assert_eq!(std::fs::read(&v1).unwrap(), b"#!/bin/sh\necho 1.9.0\n");
     }
 
