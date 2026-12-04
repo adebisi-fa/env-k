@@ -1,8 +1,8 @@
-//! Updater check + feedback layer (task 6.1). Plugin registration and config
-//! live in `lib.rs` / `tauri.conf.json` (`plugins.updater`: the fork minisign
-//! pubkey — keyId 5B0C12D37F8E6311, same keypair as the 5.5 artifact trust —
-//! and the feed endpoint). Download/install is task 6.2; this module only
-//! checks and gives feedback.
+//! Updater check + feedback layer (task 6.1) and the user-confirmed
+//! download/install flow (task 6.2). Plugin registration and config live in
+//! `lib.rs` / `tauri.conf.json` (`plugins.updater`: the fork minisign pubkey —
+//! keyId 5B0C12D37F8E6311, same keypair as the 5.5 artifact trust — and the
+//! feed endpoint).
 //!
 //! Cadence mirrored from the TS `app_upgrades.ts`:
 //! - `CHECK_INTERVAL = 10 * 60 * 1000` (app_upgrades.ts:27): check once
@@ -33,11 +33,12 @@
 //! the feed cannot install anything the fork did not sign).
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
-use tauri_plugin_updater::{Updater, UpdaterExt};
+use tauri_plugin_updater::{Update, Updater, UpdaterExt};
 
 /// TS `CHECK_INTERVAL` (app_upgrades.ts:27) — 10 minutes.
 pub const CHECK_INTERVAL: Duration = Duration::from_secs(10 * 60);
@@ -56,6 +57,19 @@ pub const CHECK_INTERVAL_SECS_ENV: &str = "ENVK_UPDATER_CHECK_INTERVAL_SECS";
 
 /// TS `loopInitialized` (app_upgrades.ts:31) — the loop may start only once.
 static LOOP_STARTED: AtomicBool = AtomicBool::new(false);
+
+/// TS `upgradeAvailable` (app_upgrades.ts:37): the `Update` stashed by the
+/// last check that found a release, consumed by `download_and_install_upgrades`.
+/// 6.1 concern 1 resolution — **stash** rather than re-check: TS parity (TS
+/// `downloadAndInstallUpgrade` uses the stashed `upgradeAvailable` and throws
+/// "No client upgrade is available" when there is none, app_upgrades.ts:276-287)
+/// and the user confirms exactly the version the check announced. `Update` is
+/// `Send + Sync` (it implements tauri's `Resource`), so a static Mutex works.
+static PENDING_UPDATE: Mutex<Option<Update>> = Mutex::new(None);
+
+/// TS `desktopVersionDownloaded` (app_upgrades.ts:33) — set after a successful
+/// download+install, logged by `restart_with_latest_version` (TS :338-340).
+static DOWNLOADED_VERSION: Mutex<Option<String>> = Mutex::new(None);
 
 /// Production `stop` flag: the loop thread runs until the process exits
 /// (the TS `stopCheckUpgradesLoop` on before-quit, main.ts:104, has no
@@ -148,6 +162,9 @@ pub fn check_and_report(app: &AppHandle, from_menu: bool) {
                 "[envk] finished checking updates: hasDesktopUpgrade=true ({} -> {})",
                 update.current_version, update.version
             );
+            // stash for download_and_install_upgrades (TS `upgradeAvailable`,
+            // app_upgrades.ts:228-268 — set on every check that finds a release)
+            *PENDING_UPDATE.lock().unwrap() = Some(update.clone());
             let payload = upgrade_available_payload(
                 &update.current_version,
                 &update.version,
@@ -203,6 +220,126 @@ fn run_check_loop(interval: Duration, stop: &AtomicBool, mut check: impl FnMut()
     }
 }
 
+// ------------------------------------------------- download/install (task 6.2)
+
+/// `ClientUpgradeProgress` shape (core/src/types/electron.ts, same as the 3.3
+/// emit-test sample): `{downloadedBytes,totalBytes}`. Unknown content-length
+/// maps to 0 — the UI treats `totalBytes: 0` as "no progress yet".
+fn upgrade_progress_payload(downloaded: u64, total: Option<u64>) -> Value {
+    json!({ "downloadedBytes": downloaded, "totalBytes": total.unwrap_or(0) })
+}
+
+/// The brief's user confirmation before the download starts. rfd precedent
+/// (bridge.rs); button text from the TS upgrade-available modal ("Upgrade" /
+/// "Not Now", client_upgrades_available.tsx:122-136). Blocking (GTK) — call
+/// off the main thread.
+fn confirm_install_dialog(version: &str) -> bool {
+    rfd::MessageDialog::new()
+        .set_title("envk")
+        .set_level(rfd::MessageLevel::Info)
+        .set_description(format!("Update {version} available — install?"))
+        .set_buttons(rfd::MessageButtons::OkCancelCustom(
+            "Upgrade".to_string(),
+            "Not Now".to_string(),
+        ))
+        .show()
+        == rfd::MessageDialogResult::Custom("Upgrade".to_string())
+}
+
+/// TS `downloadAndInstallUpgrade` (app_upgrades.ts:276-335), desktop component
+/// only (the TS cli/envkeysource branches are dead — both ship with the
+/// bundle, :239-266). The shim invokes this as `download_and_install_upgrades`
+/// (desktop_bridge.ts). Flow: stashed update (else the TS "No client upgrade
+/// is available" error) → rfd confirm → download with `upgrade-progress`
+/// events (3.3 path; the plugin verifies the fork-key signature at download
+/// time) → install (rewrites the executable in place) → `upgrade-complete`;
+/// any failure → `upgrade-error` (TS :323-331). The invoke resolves either
+/// way after the confirm — the events are the contract (the UI `fire()`s it).
+///
+/// Divergences (documented): TS stops the check loop during the download and
+/// restarts it on error (:289, :326-329); our loop has no stop path (6.1) and
+/// is harmless — the UI hides the banner once started (`startedUpgrade`,
+/// root.tsx:464-466) and a successful run restarts the process anyway. The TS
+/// post-error `checkUpgrade()` is left to the running loop.
+#[tauri::command]
+pub async fn download_and_install_upgrades(app: AppHandle) -> Result<(), String> {
+    let update = PENDING_UPDATE
+        .lock()
+        .unwrap()
+        .clone()
+        .ok_or_else(|| "No client upgrade is available".to_string())?;
+
+    let version = update.version.clone();
+    let confirmed = tauri::async_runtime::spawn_blocking(move || confirm_install_dialog(&version))
+        .await
+        .map_err(|err| err.to_string())?;
+    if !confirmed {
+        println!("[envk] upgrade install declined");
+        return Ok(());
+    }
+
+    // TS `download-progress` parity (app_upgrades.ts:50-57): cumulative bytes.
+    // Throttled to ~1% steps — the plugin calls per stream chunk (tens of
+    // thousands of webview events for a 268 MB debug binary); electron-updater
+    // emits ~1/s.
+    let mut downloaded: u64 = 0;
+    let mut last_emit: u64 = 0;
+    let download = update
+        .download(
+            |chunk, total| {
+                downloaded += chunk as u64;
+                if downloaded - last_emit >= (total.unwrap_or(0) / 100).max(1) || total.is_none() {
+                    last_emit = downloaded;
+                    let payload = upgrade_progress_payload(downloaded, total);
+                    if let Err(err) = app.emit_to("main", "upgrade-progress", payload) {
+                        eprintln!("[envk] failed to emit upgrade-progress: {err}");
+                    }
+                }
+            },
+            || {},
+        )
+        .await
+        .map_err(|err| err.to_string());
+
+    // `install` re-verifies the bytes against the fork key, then replaces the
+    // running executable (Linux in-place AppImage-style rewrite; plugin docs:
+    // relaunch to run the new version).
+    let result = download.and_then(|bytes| update.install(bytes).map_err(|err| err.to_string()));
+
+    match result {
+        Ok(()) => {
+            println!("[envk] autoUpdater downloaded ok");
+            *DOWNLOADED_VERSION.lock().unwrap() = Some(update.version.clone());
+            println!("[envk] Sending upgrade-complete to webContents");
+            if let Err(err) = app.emit_to("main", "upgrade-complete", ()) {
+                eprintln!("[envk] failed to emit upgrade-complete: {err}");
+            }
+        }
+        Err(err) => {
+            eprintln!("[envk] autoUpdater download failed: {err}");
+            println!("[envk] Sending upgrade-error to webContents");
+            if let Err(err) = app.emit_to("main", "upgrade-error", ()) {
+                eprintln!("[envk] failed to emit upgrade-error: {err}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// TS `restartWithLatestVersion` (app_upgrades.ts:337-348):
+/// `autoUpdater.quitAndInstall(true, true)` — quit and relaunch into the new
+/// version. The install already happened; the plugin's Linux equivalent is
+/// `AppHandle::restart()` (spawns the — now replaced — executable again and
+/// exits, tauri-2.13 process.rs:74). Sync command → main thread → restart()'s
+/// documented main-thread path. The core daemon is a separate process that the
+/// next start re-adopts (core_proc), so nothing is orphaned by the exit.
+#[tauri::command]
+pub fn restart_with_latest_version(app: AppHandle) {
+    let version = DOWNLOADED_VERSION.lock().unwrap().clone();
+    println!("[envk] Restarting with new version (versionDownloaded: {version:?})");
+    app.restart()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -243,5 +380,18 @@ mod tests {
             Some("http://127.0.0.1:8099/latest.json")
         );
         std::env::remove_var(FEED_URL_ENV);
+    }
+
+    #[test]
+    fn upgrade_progress_payload_matches_ts_shape() {
+        assert_eq!(
+            upgrade_progress_payload(1_048_576, Some(4_194_304)),
+            json!({ "downloadedBytes": 1_048_576, "totalBytes": 4_194_304 })
+        );
+        // unknown content-length -> 0 (UI: no progress yet)
+        assert_eq!(
+            upgrade_progress_payload(10, None),
+            json!({ "downloadedBytes": 10, "totalBytes": 0 })
+        );
     }
 }

@@ -16,10 +16,18 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(ua_auth::AppState::default())
         .setup(|app| {
+            // startup version line — the log evidence for "restarted into the
+            // new version" (6.2 e2e)
+            println!("[envk] envk v{}", app.package_info().version);
             // App menu: version label (disabled) + update check (wired in 6.1).
-            let version_item = MenuItemBuilder::with_id("version", "v3.0.0")
-                .enabled(false)
-                .build(app)?;
+            // Label from package_info so a restarted-into update shows its own
+            // version instead of the build-time literal.
+            let version_item = MenuItemBuilder::with_id(
+                "version",
+                format!("v{}", app.package_info().version),
+            )
+            .enabled(false)
+            .build(app)?;
             let check_updates_item =
                 MenuItemBuilder::with_id("check-updates", "Check for Updates").build(app)?;
             let menu = MenuBuilder::new(app)
@@ -95,6 +103,10 @@ pub fn run() {
             bridge::ui_logger,
             bridge::report_error,
             bridge::report_error_dialog,
+            // 6.2: user-confirmed updater download/install + restart (the shim's
+            // downloadAndInstallUpgrades / restartWithLatestVersion)
+            updater::download_and_install_upgrades,
+            updater::restart_with_latest_version,
             // dev-only emit-test command (task 3.3); generate_handler! parses
             // per-entry outer attrs onto the dispatch arm, so the command is
             // absent from release builds entirely.

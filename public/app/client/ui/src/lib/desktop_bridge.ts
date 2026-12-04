@@ -11,9 +11,10 @@
 //   fire-and-forget, never awaited (the preload used `ipcRenderer.send`).
 // - The Stripe-form methods are no-ops: the Tauri shell has no Stripe window
 //   and the billing entry points are hidden (`desktopSupportsBilling`).
-// - `download_and_install_upgrades` / `restart_with_latest_version` are
-//   placeholder commands until 6.1 (not registered in Rust yet): invoke and
-//   swallow the error so the upgrade-status component cannot crash on it.
+// - `download_and_install_upgrades` / `restart_with_latest_version` are the
+//   6.2 updater commands (confirm dialog + progress/complete/error events);
+//   still fire-and-forget so a failed invoke cannot crash the upgrade-status
+//   component (the upgrade-error event carries the failure to the UI).
 // - The 2.4 `bridge_stub.js` init-script is replaced by this module, fetch
 //   bridge included (the frozen core process sends no CORS headers, so its
 //   requests route through `core_proc_http`, loopback-guarded, UA injected
@@ -110,9 +111,8 @@ const electron: ElectronWindow["electron"] = {
     }).catch(listenFailed);
   },
 
-  // Placeholder commands until 6.1: not registered in Rust yet, so the invoke
-  // rejects with "command not found" — fire() swallows it (the upgrade-status
-  // component must not crash on that error).
+  // 6.2 updater commands: download/install (rfd confirm, then upgrade-progress/
+  // complete/error events) and restart into the installed version.
   downloadAndInstallUpgrades: () => fire("download_and_install_upgrades"),
 
   restartWithLatestVersion: () => fire("restart_with_latest_version"),
