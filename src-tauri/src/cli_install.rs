@@ -77,7 +77,19 @@
 //! - Not ported: `envkey-keytar.node` copy (:482 — Electron CLI packaging
 //!   artifact; the sidecar CLI is self-contained), shell autocomplete
 //!   (:87-97, :196-220 — runs the installed CLI, writes shell rc; 5.4
-//!   scope), the S3 download path (5.3).
+//!   scope).
+//!
+//! 5.3 adds the signed download path (`download_and_install`): the TS
+//! downloaded from the upstream `envkey-releases` S3 bucket, which is DEAD
+//! (design Decision 3), so the base URL here is the fork's own release
+//! storage (placeholder const + `ENVK_RELEASES_BASE_URL` override) with the
+//! same layout and asset names as `scripts/release/fetch_sidecars.sh`
+//! mirrors. The security property is the ORDERING — fetch asset + .minisig
+//! into memory, verify the minisign signature against the trusted key list,
+//! and only then extract and write the binary to the final path (the same
+//! two-phase verify-then-install discipline as fetch_sidecars.sh and 2.2).
+//! Every failure (missing .minisig, bad signature, untrusted or unparseable
+//! key, tampered bytes) fails closed with the final path never created.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -327,6 +339,23 @@ pub fn install_name(tool: Tool, v2: bool) -> String {
 /// inode lives for existing holders), where the TS rm-then-copy would fail
 /// or leave a gap.
 fn install_binary(source: &Path, target: &Path) -> Result<(), String> {
+    // rename over a failed/partial copy would promote a half-written binary
+    install_from_temp(target, |tmp| {
+        std::fs::copy(source, tmp)
+            .map(|_| ())
+            .map_err(|e| format!("copy {} -> {}: {e}", source.display(), tmp.display()))
+    })
+}
+
+/// The shared write discipline (5.2 sidecar copy, 5.3 verified bytes):
+/// write to a temp name in the target dir, chmod 0o755, rename over the
+/// final name; on failure the temp is removed and the final path is never
+/// created. This is what lets the 5.3 rejection tests assert "nothing
+/// written outside temp".
+fn install_from_temp(
+    target: &Path,
+    write_tmp: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), String> {
     let dir = target
         .parent()
         .filter(|d| !d.as_os_str().is_empty())
@@ -337,19 +366,16 @@ fn install_binary(source: &Path, target: &Path) -> Result<(), String> {
         target.file_name().unwrap_or_default().to_string_lossy(),
         std::process::id()
     ));
-    // rename over a failed/partial copy would promote a half-written binary
-    let result = std::fs::copy(&source, &tmp)
-        .map_err(|e| format!("copy {} -> {}: {e}", source.display(), tmp.display()))
-        .and_then(|_| {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))
-                    .map_err(|e| format!("chmod +x {}: {e}", tmp.display()))?;
-            }
-            std::fs::rename(&tmp, target)
-                .map_err(|e| format!("rename {} -> {}: {e}", tmp.display(), target.display()))
-        });
+    let result = write_tmp(&tmp).and_then(|_| {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))
+                .map_err(|e| format!("chmod +x {}: {e}", tmp.display()))?;
+        }
+        std::fs::rename(&tmp, target)
+            .map_err(|e| format!("rename {} -> {}: {e}", tmp.display(), target.display()))
+    });
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
@@ -563,6 +589,211 @@ pub fn install_bundled_tools(
         installed,
         path_guidance,
     })
+}
+
+// ---- download (5.3): signed artifact path ----
+
+/// Placeholder for the fork's own release storage — the upstream
+/// `envkey-releases` S3 bucket is dead (design Decision 3).
+/// TODO(5.5): point at the real fork bucket once it exists.
+const DEFAULT_RELEASES_BASE_URL: &str = "https://envk-releases.example/";
+
+/// Base-URL override (tests / mirrors), mirroring fetch_sidecars.sh's
+/// `ENVKEY_ARTIFACTS_DIR` escape hatch. Verification cannot be skipped.
+pub const RELEASES_BASE_URL_ENV: &str = "ENVK_RELEASES_BASE_URL";
+
+fn releases_base_url() -> String {
+    let mut base = std::env::var(RELEASES_BASE_URL_ENV)
+        .unwrap_or_else(|_| DEFAULT_RELEASES_BASE_URL.to_string());
+    if !base.ends_with('/') {
+        base.push('/');
+    }
+    base
+}
+
+/// Go `GOOS_GOARCH` suffix in the upstream asset names — the same five-entry
+/// case list as fetch_sidecars.sh (its case list is the authority).
+fn go_platform() -> Option<&'static str> {
+    if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        Some("linux_amd64")
+    } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+        Some("linux_arm64")
+    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        Some("darwin_amd64")
+    } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        Some("darwin_arm64")
+    } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+        Some("windows_amd64")
+    } else {
+        None
+    }
+}
+
+/// Storage layout (mirrors fetch_sidecars.sh):
+/// `<base>/<project>/release_artifacts/<version>/<asset>` + `<asset>.minisig`.
+/// `base = ""` yields the base-relative path (used by tests as a URL suffix).
+fn artifact_urls_with_base(base: &str, tool: Tool, version: &str) -> Option<(String, String)> {
+    let go = go_platform()?;
+    let (project, stem) = match tool {
+        Tool::Cli => ("cli", "envkey-cli"),
+        Tool::EnvkeySource => ("envkeysource", "envkey-source"),
+    };
+    let asset = format!("{stem}_{version}_{go}.tar.gz");
+    let url = format!("{base}{project}/release_artifacts/{version}/{asset}");
+    Some((url.clone(), format!("{url}.minisig")))
+}
+
+/// Asset + signature URLs against the configured base URL (env override or
+/// the placeholder default). `None` on an unsupported target triple.
+pub fn artifact_urls(tool: Tool, version: &str) -> Option<(String, String)> {
+    artifact_urls_with_base(&releases_base_url(), tool, version)
+}
+
+/// Keys trusted for artifact signatures (minisign.pub file contents). The
+/// upstream key is trusted for the pinned 2.5.0/2.4.3 artifacts; **5.5 adds
+/// the fork key as one more entry here** — `verify_artifact` accepts a
+/// signature from ANY key in the list, so that is a one-line change.
+pub fn trusted_artifact_keys() -> Vec<&'static str> {
+    vec![include_str!("../../minisign.pub")]
+}
+
+/// Verify `bytes` against `minisig` (the text of an `<asset>.minisig` file)
+/// using any key in `trusted_keys` (full minisign.pub contents or a bare
+/// base64 key line). Fail closed: an unparseable key or signature is an
+/// Err, never a skip.
+pub fn verify_artifact(
+    bytes: &[u8],
+    minisig: &str,
+    trusted_keys: &[impl AsRef<str>],
+) -> Result<(), String> {
+    use minisign_verify::{PublicKey, Signature};
+    let signature = Signature::decode(minisig).map_err(|e| format!("cannot parse .minisig: {e}"))?;
+    for key in trusted_keys {
+        // accept a full minisign.pub (comment + key line) or a bare line
+        let line = key
+            .as_ref()
+            .lines()
+            .rev()
+            .map(str::trim)
+            .find(|l| !l.is_empty() && !l.starts_with("untrusted comment"))
+            .ok_or_else(|| "trusted key entry contains no key line".to_string())?;
+        let public = PublicKey::from_base64(line)
+            .map_err(|e| format!("unparseable trusted key {line:?}: {e}"))?;
+        if public.verify(bytes, &signature, false).is_ok() {
+            return Ok(());
+        }
+    }
+    Err(format!(
+        "signature did not verify against any of the {} trusted key(s)",
+        trusted_keys.len()
+    ))
+}
+
+/// Extract the tool binary from the (already signature-verified) tarball, in
+/// memory. Same file-name match as fetch_sidecars.sh's `find`: `envkey` /
+/// `envkey-source` (+ `.exe`).
+fn extract_binary_from_tarball(tool: Tool, tarball: &[u8]) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let gz = flate2::read::GzDecoder::new(tarball);
+    let mut archive = tar::Archive::new(gz);
+    let wanted: &[&str] = match tool {
+        Tool::Cli => &["envkey", "envkey.exe"],
+        Tool::EnvkeySource => &["envkey-source", "envkey-source.exe"],
+    };
+    for entry in archive
+        .entries()
+        .map_err(|e| format!("cannot read tarball: {e}"))?
+    {
+        let mut entry = entry.map_err(|e| format!("cannot read tarball: {e}"))?;
+        let name = entry
+            .path()
+            .map_err(|e| format!("bad tarball entry: {e}"))?
+            .file_name()
+            .unwrap_or_default()
+            .to_owned();
+        if wanted.iter().any(|w| OsStr::new(w) == name) && entry.header().entry_type().is_file() {
+            let mut binary = Vec::new();
+            entry
+                .read_to_end(&mut binary)
+                .map_err(|e| format!("cannot extract {}: {e}", name.to_string_lossy()))?;
+            return Ok(binary);
+        }
+    }
+    Err(format!("no {} found in tarball", wanted[0]))
+}
+
+/// Write verified bytes to the final path via the shared temp+rename
+/// discipline (see `install_from_temp`).
+fn install_bytes(bytes: &[u8], target: &Path) -> Result<(), String> {
+    install_from_temp(target, |tmp| {
+        std::fs::write(tmp, bytes).map_err(|e| format!("write {}: {e}", tmp.display()))
+    })
+}
+
+/// Production fetch: `Some(bytes)` on success, `None` on 404 (the caller
+/// fails closed), `Err` on any transport error or other non-2xx. Sync —
+/// 5.4 runs it on a background thread.
+fn http_fetch(url: &str) -> Result<Option<Vec<u8>>, String> {
+    let response = reqwest::blocking::get(url).map_err(|e| format!("GET {url}: {e}"))?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    if !response.status().is_success() {
+        return Err(format!("GET {url}: HTTP {}", response.status()));
+    }
+    response
+        .bytes()
+        .map(|b| Some(b.to_vec()))
+        .map_err(|e| format!("GET {url}: reading body: {e}"))
+}
+
+/// Download a signed artifact and install it — the shape 5.4's update path
+/// and 5.5's fork-key work plug into. The security property is the ORDERING
+/// (two-phase, mirroring fetch_sidecars.sh): asset + .minisig land in
+/// memory, the signature verifies against `trusted_keys`, and ONLY then is
+/// the binary extracted and written to the final path. Every failure mode —
+/// missing asset, missing .minisig, unparseable key or signature, wrong
+/// key, tampered bytes, binary absent from the tarball — returns Err with
+/// the final path never created and the temp file removed (nothing written
+/// outside temp).
+///
+/// `fetch` is the injectable seam (tests stub it; production wires
+/// `http_fetch` through `download_and_install`).
+pub fn download_verify_install(
+    tool: Tool,
+    version: &str,
+    bin_dir: &Path,
+    scan_dirs: &[PathBuf],
+    trusted_keys: &[impl AsRef<str>],
+    fetch: impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
+) -> Result<PathBuf, String> {
+    let (asset_url, sig_url) = artifact_urls(tool, version)
+        .ok_or_else(|| format!("no artifact for target triple {:?}", target_triple()))?;
+    let asset = fetch(&asset_url)?.ok_or_else(|| format!("artifact not found: {asset_url}"))?;
+    // fail closed: no signature file, no install
+    let minisig = fetch(&sig_url)?.ok_or_else(|| format!("signature not found: {sig_url}"))?;
+    verify_artifact(&asset, &String::from_utf8_lossy(&minisig), trusted_keys)?;
+    let binary = extract_binary_from_tarball(tool, &asset)?;
+    let target = install_target(tool, bin_dir, scan_dirs);
+    install_bytes(&binary, &target)?;
+    println!(
+        "[envk] installed {tool:?} {version} (minisign-verified) -> {}",
+        target.display()
+    );
+    Ok(target)
+}
+
+/// Production entry point: real HTTP against the configured base URL and
+/// the embedded trusted key list.
+pub fn download_and_install(tool: Tool, version: &str, bin_dir: &Path) -> Result<PathBuf, String> {
+    download_verify_install(
+        tool,
+        version,
+        bin_dir,
+        &v1_scan_dirs(bin_dir),
+        &trusted_artifact_keys(),
+        http_fetch,
+    )
 }
 
 #[cfg(test)]
@@ -1200,5 +1431,289 @@ mod tests {
             "path guidance (temp bin dir is off the real PATH): {:?}",
             path_guidance(&bin, std::env::var_os("PATH").as_deref())
         );
+    }
+
+    // ---- download + verify (5.3) ----
+
+    /// Throwaway signer for fixtures (dev-dep `minisign`; shipped code only
+    /// ever verifies via minisign-verify).
+    struct Signer(minisign::KeyPair);
+
+    impl Signer {
+        fn generate() -> Signer {
+            Signer(minisign::KeyPair::generate_unencrypted_keypair().unwrap())
+        }
+        /// minisign.pub-style text (comment + base64 key line).
+        fn public_key(&self) -> String {
+            self.0.pk.to_box().unwrap().to_string()
+        }
+        /// .minisig-file text for `bytes`.
+        fn sign(&self, bytes: &[u8]) -> String {
+            minisign::sign(None, &self.0.sk, std::io::Cursor::new(bytes), None, None)
+                .unwrap()
+                .into_string()
+        }
+    }
+
+    fn tar_gz(name: &str, content: &[u8]) -> Vec<u8> {
+        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        {
+            let mut builder = tar::Builder::new(&mut enc);
+            let mut header = tar::Header::new_gnu();
+            header.set_size(content.len() as u64);
+            header.set_mode(0o755);
+            header.set_cksum();
+            builder.append_data(&mut header, name, content).unwrap();
+        }
+        enc.finish().unwrap()
+    }
+
+    /// Base-relative (asset url, minisig url) — used as URL suffixes so the
+    /// tests are immune to the base-URL env override racing with them.
+    fn release_paths(tool: Tool, version: &str) -> (String, String) {
+        artifact_urls_with_base("", tool, version).unwrap()
+    }
+
+    /// A signed fake release: (asset tarball, .minisig text, signer).
+    fn signed_release(tool: Tool) -> (Vec<u8>, String, Signer) {
+        let (inner_name, inner_bytes) = match tool {
+            Tool::Cli => ("envkey", b"fake-new-cli".as_slice()),
+            Tool::EnvkeySource => ("envkey-source", b"fake-new-source".as_slice()),
+        };
+        let tarball = tar_gz(inner_name, inner_bytes);
+        let signer = Signer::generate();
+        let sig = signer.sign(&tarball);
+        (tarball, sig, signer)
+    }
+
+    /// Stub storage: match on URL suffix (see `release_paths`); absent ->
+    /// Ok(None) (404).
+    fn stub_storage(files: Vec<(String, Vec<u8>)>) -> impl Fn(&str) -> Result<Option<Vec<u8>>, String> {
+        move |url| Ok(files.iter().find(|(path, _)| url.ends_with(path.as_str())).map(|(_, b)| b.clone()))
+    }
+
+    /// Run a download against `files` (keyed by URL suffix) and assert the
+    /// rejection is total: Err (mentioning `why`), the final install path
+    /// never created, and the bin dir left completely empty (no temp
+    /// leftovers either).
+    fn assert_rejected(tool: Tool, files: Vec<(String, Vec<u8>)>, trusted: &[String], why: &str) {
+        let dir = temp_dir("dl-reject");
+        let result = download_verify_install(
+            tool,
+            "9.9.9",
+            &dir,
+            &[dir.clone()],
+            trusted,
+            stub_storage(files),
+        );
+        let err = match result {
+            Err(err) => err,
+            Ok(target) => panic!("must fail closed ({why}), installed {target:?}"),
+        };
+        assert!(err.contains(why), "rejection reason {err:?} lacks {why:?}");
+        let target = dir.join(install_name(tool, false));
+        assert!(!target.exists(), "rejected artifact must not create the final path");
+        assert_eq!(
+            std::fs::read_dir(&dir).unwrap().count(),
+            0,
+            "nothing written outside temp (error: {err})"
+        );
+    }
+
+    #[test]
+    fn artifact_urls_mirror_sidecar_layout() {
+        // same layout + asset names as fetch_sidecars.sh
+        let go = go_platform().expect("host triple supported");
+        let (asset, sig) =
+            artifact_urls_with_base("http://127.0.0.1:8000/", Tool::Cli, "2.5.0").unwrap();
+        assert_eq!(
+            asset,
+            format!("http://127.0.0.1:8000/cli/release_artifacts/2.5.0/envkey-cli_2.5.0_{go}.tar.gz")
+        );
+        assert_eq!(sig, format!("{asset}.minisig"));
+        let (asset, _) =
+            artifact_urls_with_base("http://h/", Tool::EnvkeySource, "2.4.3").unwrap();
+        assert!(asset
+            .starts_with("http://h/envkeysource/release_artifacts/2.4.3/envkey-source_2.4.3_"));
+    }
+
+    #[test]
+    fn base_url_env_override() {
+        std::env::set_var(RELEASES_BASE_URL_ENV, "http://127.0.0.1:9"); // no trailing slash
+        let (asset, _) = artifact_urls(Tool::Cli, "1.0.0").unwrap();
+        std::env::remove_var(RELEASES_BASE_URL_ENV);
+        assert!(asset.starts_with("http://127.0.0.1:9/cli/release_artifacts/1.0.0/"));
+    }
+
+    #[test]
+    fn embedded_upstream_key_is_parseable() {
+        // fail-closed sanity: if the shipped key did not parse, every
+        // download would die in verify_artifact
+        let key = trusted_artifact_keys().into_iter().next().unwrap();
+        let line = key.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap();
+        minisign_verify::PublicKey::from_base64(line).expect("embedded upstream key parses");
+    }
+
+    #[test]
+    fn good_signature_installs_verified_binary() {
+        let dir = temp_dir("dl-good");
+        let (tarball, sig, signer) = signed_release(Tool::Cli);
+        let (asset_path, sig_path) = release_paths(Tool::Cli, "9.9.9");
+        let target = download_verify_install(
+            Tool::Cli,
+            "9.9.9",
+            &dir,
+            &[dir.clone()],
+            &[signer.public_key()],
+            stub_storage(vec![
+                (asset_path, tarball),
+                (sig_path, sig.into_bytes()),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(target, dir.join("envkey"));
+        assert_eq!(std::fs::read(&target).unwrap(), b"fake-new-cli");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+                0o755
+            );
+        }
+        // only the final name — no temp leftovers
+        let names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, [std::ffi::OsString::from("envkey")]);
+    }
+
+    #[test]
+    fn tampered_artifact_rejected_nothing_written() {
+        let (mut tarball, sig, signer) = signed_release(Tool::Cli);
+        let last = tarball.len() - 1;
+        tarball[last] ^= 0xFF; // tamper AFTER signing
+        let (asset_path, sig_path) = release_paths(Tool::Cli, "9.9.9");
+        assert_rejected(
+            Tool::Cli,
+            vec![(asset_path, tarball), (sig_path, sig.into_bytes())],
+            &[signer.public_key()],
+            "did not verify", // rejected on signature, not on incidental gzip damage
+        );
+    }
+
+    #[test]
+    fn wrong_key_signature_rejected_nothing_written() {
+        let (tarball, sig, _attacker) = signed_release(Tool::Cli);
+        let trusted_key = Signer::generate().public_key(); // honest but different key
+        let (asset_path, sig_path) = release_paths(Tool::Cli, "9.9.9");
+        assert_rejected(
+            Tool::Cli,
+            vec![(asset_path, tarball), (sig_path, sig.into_bytes())],
+            &[trusted_key],
+            "did not verify",
+        );
+    }
+
+    #[test]
+    fn missing_signature_rejected_nothing_written() {
+        let (tarball, _sig, signer) = signed_release(Tool::Cli);
+        let (asset_path, _sig_path) = release_paths(Tool::Cli, "9.9.9");
+        // asset present, .minisig absent (404) -> fail closed
+        assert_rejected(
+            Tool::Cli,
+            vec![(asset_path, tarball)],
+            &[signer.public_key()],
+            "signature not found",
+        );
+    }
+
+    #[test]
+    fn unparseable_trusted_key_fails_closed() {
+        let (tarball, sig, signer) = signed_release(Tool::Cli);
+        let (asset_path, sig_path) = release_paths(Tool::Cli, "9.9.9");
+        // even a valid signature must not install when a trusted key cannot
+        // be parsed (the list is trusted, not best-effort)
+        assert_rejected(
+            Tool::Cli,
+            vec![(asset_path, tarball), (sig_path, sig.into_bytes())],
+            &["not a minisign key".to_string(), signer.public_key()],
+            "unparseable trusted key",
+        );
+    }
+
+    #[test]
+    fn verify_artifact_accepts_any_key_in_trusted_list() {
+        // the 5.5 shape: the fork key joins the list and its signatures pass
+        // alongside the upstream key's
+        let bytes = b"artifact bytes";
+        let upstream = Signer::generate();
+        let fork = Signer::generate();
+        let fork_sig = fork.sign(bytes);
+        assert!(verify_artifact(bytes, &fork_sig, &[upstream.public_key().as_str()]).is_err());
+        assert!(verify_artifact(
+            bytes,
+            &fork_sig,
+            &[upstream.public_key().as_str(), fork.public_key().as_str()]
+        )
+        .is_ok());
+    }
+
+    /// Optional smoke (brief): the real `http_fetch` (reqwest) against a
+    /// local `python3 -m http.server` fixture tree via the env override.
+    /// Run with `cargo test -- --ignored`.
+    #[test]
+    #[ignore]
+    fn local_http_server_download_smoke() {
+        let root = PathBuf::from("/tmp/opencode/envk-53-smoke");
+        let webroot = root.join("www");
+        let bin = root.join("bin");
+        let _ = std::fs::remove_dir_all(&root);
+        let (asset_path, _) = release_paths(Tool::Cli, "9.9.9");
+        let (tarball, sig, signer) = signed_release(Tool::Cli);
+        let asset_file = webroot.join(&asset_path);
+        std::fs::create_dir_all(asset_file.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(&asset_file, &tarball).unwrap();
+        std::fs::write(format!("{}.minisig", asset_file.display()), &sig).unwrap();
+
+        let mut server = std::process::Command::new("python3")
+            .args(["-m", "http.server", "8137", "--bind", "127.0.0.1"])
+            .current_dir(&webroot)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("python3 -m http.server");
+        std::env::set_var(RELEASES_BASE_URL_ENV, "http://127.0.0.1:8137/");
+        // retry until the server is up (connection refused -> http_fetch Err)
+        let mut outcome = Err("server never came up".to_string());
+        for _ in 0..50 {
+            match download_verify_install(
+                Tool::Cli,
+                "9.9.9",
+                &bin,
+                &[bin.clone()],
+                &[signer.public_key()],
+                http_fetch,
+            ) {
+                Ok(target) => {
+                    outcome = Ok(target);
+                    break;
+                }
+                Err(e) if e.starts_with("GET") => {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    outcome = Err(e);
+                }
+                Err(e) => {
+                    outcome = Err(e);
+                    break;
+                }
+            }
+        }
+        let _ = server.kill();
+        std::env::remove_var(RELEASES_BASE_URL_ENV);
+        let target = outcome.expect("download via local http server");
+        assert_eq!(std::fs::read(&target).unwrap(), b"fake-new-cli");
     }
 }

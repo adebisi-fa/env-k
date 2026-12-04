@@ -27,7 +27,17 @@ aes = "0.9.4"
 cbc = { version = "0.2.1", features = ["alloc"] }
 xsalsa20poly1305 = { version = "0.9.1", features = ["getrandom"] }
 base64 = "0.23.1"
-reqwest = { version = "0.13.5", default-features = false }
+# blocking: the 5.3 download path is sync (5.4 runs it on a background
+# thread); rustls: the release-storage base URL is https (ua_auth's local
+# core API never needed TLS, the download path does).
+reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "rustls"] }
+# minisign signature verification for downloaded artifacts (5.3) — pure Rust,
+# no C deps (brief: do NOT shell out to the minisign binary).
+minisign-verify = "0.3"
+# tar.gz extraction of the verified artifact — same tarball layout
+# fetch_sidecars.sh unpacks with system tar (flate2 already in the lock).
+flate2 = "1"
+tar = "0.4"
 # Native dialogs (task 3.1). gtk3 feature pins gtk-sys 0.19 — the same gtk3
 # binding webkit2gtk 3.1 uses (rfd's default xdg-portal backend would spawn
 # out-of-process choosers; gtk3 keeps them in-process like Electron).
@@ -43,3 +53,8 @@ keyring = "3"
 # Raw webkit2gtk handle for the runtime UA set (tauri has no UA setter).
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 webkit2gtk = "3.1"
+
+# throwaway keypairs + signing for the 5.3 download fixtures; the shipped
+# binary only ever verifies (minisign-verify above).
+[dev-dependencies]
+minisign = "0.10"
