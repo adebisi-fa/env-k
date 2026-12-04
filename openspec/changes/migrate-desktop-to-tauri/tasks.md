@@ -31,7 +31,7 @@
 - [x] 5.2 Implement offline install from bundled sidecars (copy to user bin dir, chmod, per-platform PATH handling) and verify with a temp-HOME run that `envkey` and `envkey-source` execute afterward
 - [x] 5.3 Implement the S3 download path (reqwest + minisign-verify against the embedded pubkey, reject on mismatch) and verify `cargo test` rejects a tampered-artifact fixture before touching the filesystem
 - [ ] 5.4 Run the install check in the background at startup without blocking window render and verify a dev launch with no CLI installed shows the UI immediately and installs the CLI within seconds
-- [ ] 5.5 Generate a fork minisign keypair (secret stored outside the repo, e.g. CI secret store), replace the embedded `MINISIGN_PUBKEY` in the CLI and envkey-source `install.sh` scripts with the fork key while keeping the upstream key trusted for the pinned 2.5.0 artifacts, and remove the skip-verification-if-minisign-absent fallback so installs fail closed; verify an unsigned or upstream-key-signed-but-fork-expected artifact is rejected and a fork-signed artifact installs
+- [x] 5.5 Generate a fork minisign keypair (secret stored outside the repo, e.g. CI secret store), replace the embedded `MINISIGN_PUBKEY` in the CLI and envkey-source `install.sh` scripts with the fork key while keeping the upstream key trusted for the pinned 2.5.0 artifacts, and remove the skip-verification-if-minisign-absent fallback so installs fail closed; verify an unsigned or upstream-key-signed-but-fork-expected artifact is rejected and a fork-signed artifact installs
 
 ## 6. Desktop updates
 
