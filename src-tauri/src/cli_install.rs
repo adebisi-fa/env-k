@@ -1,10 +1,10 @@
-//! Installed-vs-bundled version check for the CLI and envkey-source, ported
-//! from the check path of `public/app/client/electron/src/cli_tools.ts`.
-//! Install (5.2) and startup wiring (5.4) build on this module; the check
+//! Installed-vs-bundled version check + offline install of the CLI and
+//! envkey-source, ported from `public/app/client/electron/src/cli_tools.ts`.
+//! Startup wiring (5.4) builds on this module; the check
 //! itself is pure — `check_status` takes candidate paths, the bundled version,
 //! and injectable `exists` / `read_version` closures (the 4.1/4.2 seam
 //! pattern), so `cargo test` drives every verdict without a real filesystem
-//! or process. No install logic, no PATH mutation here (brief).
+//! or process.
 //!
 //! TS semantics ported (cli_tools.ts line refs):
 //! - Locating a binary is a fixed candidate-path check, not a PATH scan
@@ -29,7 +29,38 @@
 //!   `Current`, never `Outdated` — we do not downgrade a user's install.
 //!   Unparseable / failing `--version` is `Unknown` (the TS would reinstall
 //!   over it); 5.4 decides what to do with `Unknown`.
+//!
+//! 5.2 adds the offline install path (`install_tool` / `install_bundled_tools`),
+//! ported from the TS `install` (:337-461) + `copyExecFiles` (:466-599):
+//! - Install trigger (binding): ONLY `Missing | Outdated` install. A
+//!   `Current` verdict — including a *newer* installed version — and
+//!   `Unknown` never touch the filesystem. Porting TS's `status != Current`
+//!   would silently reintroduce the downgrade.
+//! - Target dir (`install` :364-377): darwin/linux `/usr/local/bin`, win32
+//!   `~/bin` — the same dir `candidate_paths` reads, so a completed install
+//!   flips the next check to `Current`.
+//! - v1 collision (`install` :353-362 + `getBinPath` :286-307): when a v1
+//!   `envkey-source` is installed the bundled v2 lands as
+//!   `envkey-source-v2` (the TS renames the source file first; picking the
+//!   target name directly is the same net result without mutating sources).
+//! - Copy: the TS rm-then-copies (:543-551), leaving a window where the
+//!   final name is missing or half-written; here copy-to-temp-in-dir +
+//!   chmod 0o755 + rename (brief atomicity). The TS sudo-prompt retry on
+//!   permission denied (:495-530) has no Tauri port — the error surfaces to
+//!   the caller (5.4 UI).
+//! - `es` alias (:386-455): symlink `es` -> `envkey-source` unless an `es`
+//!   already resolves on PATH or exists in the bin dir; the Windows branch
+//!   (sudo-prompt `mklink`, admin-gated in the TS) is skipped, marked below.
+//! - PATH handling: the TS edits no shell rc files and never touches PATH —
+//!   no rc mutation here either; `path_guidance` returns guidance text when
+//!   the bin dir is not on PATH (unix `/usr/local/bin` normally is; win32
+//!   `~/bin` is not).
+//! - Not ported: `envkey-keytar.node` copy (:482 — Electron CLI packaging
+//!   artifact; the sidecar CLI is self-contained), shell autocomplete
+//!   (:87-97, :196-220 — runs the installed CLI, writes shell rc; 5.4
+//!   scope), the S3 download path (5.3).
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use crate::version::{version_is_older, version_tuple};
@@ -67,16 +98,21 @@ pub fn bundled_version(tool: Tool) -> &'static str {
     raw.trim()
 }
 
+/// win32 user bin dir — TS `getWindowsBin` (:463):
+/// `path.resolve(os.homedir(), "bin")`; os.homedir() reads USERPROFILE on
+/// win32.
+fn windows_bin_dir() -> PathBuf {
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map_or_else(|| PathBuf::from("bin"), |home| PathBuf::from(home).join("bin"))
+}
+
 /// Candidate install locations, in priority order (TS `getBinPath`
 /// :281-314 + `getWindowsBin` :463). envkey-source checks the `-v2` name
 /// first so a coexisting v1 install is not mistaken for the bundled tool.
 pub fn candidate_paths(tool: Tool) -> Vec<PathBuf> {
     let dir: PathBuf = if cfg!(windows) {
-        // TS path.resolve(os.homedir(), "bin"); os.homedir() reads
-        // USERPROFILE on win32.
-        std::env::var_os("USERPROFILE")
-            .or_else(|| std::env::var_os("HOME"))
-            .map_or_else(|| PathBuf::from("bin"), |home| PathBuf::from(home).join("bin"))
+        windows_bin_dir()
     } else {
         PathBuf::from("/usr/local/bin")
     };
@@ -146,6 +182,263 @@ fn run_version(bin: &Path) -> Result<String, String> {
         return Err(format!("exited with {}", output.status));
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+/// Tauri sidecar stem — the `externalBin` names in tauri.conf.json.
+fn sidecar_stem(tool: Tool) -> &'static str {
+    match tool {
+        Tool::Cli => "envkey-cli",
+        Tool::EnvkeySource => "envkey-source",
+    }
+}
+
+/// Rust target triple for sidecar file names — the same five triples
+/// `fetch_sidecars.sh` accepts (its case list is the authority).
+fn target_triple() -> Option<&'static str> {
+    if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        Some("x86_64-unknown-linux-gnu")
+    } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+        Some("aarch64-unknown-linux-gnu")
+    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        Some("x86_64-apple-darwin")
+    } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        Some("aarch64-apple-darwin")
+    } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+        Some("x86_64-pc-windows-msvc")
+    } else {
+        None
+    }
+}
+
+/// Bundled sidecar source for a tool, resolved in order:
+/// 1. next to the running exe — packaged builds (Tauri `externalBin`
+///    sidecars are bundled beside the main binary) and `tauri dev` (the
+///    CLI copies them into `target/debug`);
+/// 2. `src-tauri/binaries/` via compile-time `CARGO_MANIFEST_DIR` — plain
+///    `cargo test` / `cargo run` from the source tree.
+/// `None` when the host triple is unsupported or the file is absent.
+pub fn sidecar_path(tool: Tool) -> Option<PathBuf> {
+    let triple = target_triple()?;
+    let name = format!(
+        "{}-{triple}{}",
+        sidecar_stem(tool),
+        if cfg!(windows) { ".exe" } else { "" }
+    );
+    if let Some(exe_dir) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+    {
+        let packaged = exe_dir.join(&name);
+        if packaged.exists() {
+            return Some(packaged);
+        }
+    }
+    let dev = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("binaries")
+        .join(&name);
+    dev.exists().then_some(dev)
+}
+
+/// Install target dir — TS `install` platform switch (:364-377):
+/// darwin/linux `/usr/local/bin`, win32 `~/bin`. The TS `default:` throw for
+/// unsupported platforms is unreachable here (the fork builds only these
+/// three). Same dir the 5.1 `candidate_paths` check reads.
+pub fn install_bin_dir() -> PathBuf {
+    if cfg!(windows) {
+        windows_bin_dir()
+    } else {
+        PathBuf::from("/usr/local/bin")
+    }
+}
+
+/// Installed file name. `v2` implements the TS v1-collision rule
+/// (`install` :353-362): bundled envkey-source lands as `envkey-source-v2`.
+pub fn install_name(tool: Tool, v2: bool) -> String {
+    let ext = if cfg!(windows) { ".exe" } else { "" };
+    match tool {
+        Tool::Cli => format!("envkey{ext}"),
+        Tool::EnvkeySource if v2 => format!("envkey-source-v2{ext}"),
+        Tool::EnvkeySource => format!("envkey-source{ext}"),
+    }
+}
+
+/// Atomic-enough copy (brief): copy to a temp name in the target dir, chmod
+/// 0o755 (unix; on windows the `.exe` name is what makes it runnable, as in
+/// the TS), rename over the final name — a half-written binary never sits at
+/// the final path. rename also replaces a *running* binary on unix (old
+/// inode lives for existing holders), where the TS rm-then-copy would fail
+/// or leave a gap.
+fn install_binary(source: &Path, target: &Path) -> Result<(), String> {
+    let dir = target
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .ok_or_else(|| format!("no parent dir for {}", target.display()))?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("mkdir {}: {e}", dir.display()))?;
+    let tmp = dir.join(format!(
+        "{}.tmp-{}",
+        target.file_name().unwrap_or_default().to_string_lossy(),
+        std::process::id()
+    ));
+    // rename over a failed/partial copy would promote a half-written binary
+    let result = std::fs::copy(&source, &tmp)
+        .map_err(|e| format!("copy {} -> {}: {e}", source.display(), tmp.display()))
+        .and_then(|_| {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))
+                    .map_err(|e| format!("chmod +x {}: {e}", tmp.display()))?;
+            }
+            std::fs::rename(&tmp, target)
+                .map_err(|e| format!("rename {} -> {}: {e}", tmp.display(), target.display()))
+        });
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// TS `hasV1Envkeysource` (:250-273): a plain `envkey-source` whose
+/// `--version` starts with `1.` must not be overwritten. Divergence: the TS
+/// aborts the whole install when that `--version` exec errors; a binary that
+/// cannot answer `--version` is broken, so here it counts as "not v1" and
+/// the bundled v2 simply replaces it.
+fn has_v1_envkeysource(bin_dir: &Path) -> bool {
+    let path = bin_dir.join(install_name(Tool::EnvkeySource, false));
+    path.exists() && matches!(run_version(&path), Ok(v) if v.starts_with("1."))
+}
+
+/// Port of TS `which("es")` (:390-398): does `name` resolve to a runnable
+/// file on `path_var`? (Windows mirrors `which`'s PATHEXT handling with the
+/// common executable extensions.)
+fn command_on_path(name: &str, path_var: Option<&OsStr>) -> bool {
+    let exts: &[&str] = if cfg!(windows) {
+        &["", ".exe", ".cmd", ".bat", ".com"]
+    } else {
+        &[""]
+    };
+    std::env::split_paths(path_var.unwrap_or_default()).any(|dir| {
+        exts.iter()
+            .any(|ext| is_executable(&dir.join(format!("{name}{ext}"))))
+    })
+}
+
+#[cfg(unix)]
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    path.metadata()
+        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn is_executable(path: &Path) -> bool {
+    path.is_file()
+}
+
+/// TS `es` alias (:386-455, install type only — the fork's only call site,
+/// startup, is always "install"): symlink `es` -> `envkey-source` unless an
+/// `es` already resolves on PATH or something already sits at `bin_dir/es`
+/// (TS :388-407). Divergence: the TS links unconditionally, which can dangle
+/// when envkey-source was never installed; here the link target must exist.
+/// Failures are logged and non-fatal, as in the TS.
+fn install_es_alias(bin_dir: &Path, path_var: Option<&OsStr>) -> Option<PathBuf> {
+    let link = bin_dir.join("es");
+    let target = bin_dir.join(install_name(Tool::EnvkeySource, false));
+    if std::fs::symlink_metadata(&link).is_ok()
+        || command_on_path("es", path_var)
+        || !target.exists()
+    {
+        return None;
+    }
+    make_es_link(&target, &link)
+}
+
+#[cfg(unix)]
+fn make_es_link(target: &Path, link: &Path) -> Option<PathBuf> {
+    match std::os::unix::fs::symlink(target, link) {
+        Ok(()) => Some(link.to_path_buf()),
+        // TS logs and continues (`es` is a convenience alias)
+        Err(err) => {
+            eprintln!("[envk] `es` symlink creation failed: {err}");
+            None
+        }
+    }
+}
+
+// WINDOWS BRANCH (host cannot test windows): the TS creates `es` with
+// `mklink` through sudo-prompt (:410-446) because Windows symlinks need
+// administrator rights; its failure is logged and non-fatal there. No
+// sudo-prompt port exists in the fork, so skip — same observable outcome as
+// the TS failure path. Upgrade path if Windows `es` matters:
+// std::fs::hard_link (no admin needed on NTFS).
+#[cfg(not(unix))]
+fn make_es_link(_target: &Path, _link: &Path) -> Option<PathBuf> {
+    None
+}
+
+/// PATH handling (brief: "mirror the TS"). The TS edits no shell rc files
+/// and never touches PATH: unix installs land in `/usr/local/bin` (already
+/// on every shell's PATH), win32 lands in `~/bin` with no handling at all.
+/// Ported decision: no rc mutation anywhere; when the install dir is not on
+/// `path_var`, return guidance text for 5.4 to show the user.
+pub fn path_guidance(bin_dir: &Path, path_var: Option<&OsStr>) -> Option<String> {
+    let on_path = std::env::split_paths(path_var.unwrap_or_default()).any(|p| p == bin_dir);
+    (!on_path).then(|| {
+        if cfg!(windows) {
+            format!(
+                "Add {} to your PATH (System > Environment Variables) to use `envkey` in new terminals.",
+                bin_dir.display()
+            )
+        } else {
+            format!(
+                "Add {} to your PATH to use `envkey` in new terminals.",
+                bin_dir.display()
+            )
+        }
+    })
+}
+
+/// Install one tool from its bundled sidecar into `bin_dir`, honoring the
+/// 5.1 verdict: ONLY `Missing | Outdated` install (binding rule — `Current`,
+/// including a newer installed version, and `Unknown` never touch the
+/// filesystem; 5.4 decides what to do with `Unknown`). Returns the installed
+/// path, or `None` when no install was needed.
+pub fn install_tool(
+    tool: Tool,
+    status: &Status,
+    bin_dir: &Path,
+) -> Result<Option<PathBuf>, String> {
+    match status {
+        Status::Missing | Status::Outdated { .. } => {}
+        Status::Current | Status::Unknown { .. } => return Ok(None),
+    }
+    let source = sidecar_path(tool).ok_or_else(|| {
+        format!(
+            "bundled sidecar for {tool:?} not found (target triple {:?})",
+            target_triple()
+        )
+    })?;
+    let v2 = tool == Tool::EnvkeySource && has_v1_envkeysource(bin_dir);
+    let target = bin_dir.join(install_name(tool, v2));
+    install_binary(&source, &target)?;
+    println!("[envk] installed {} -> {}", source.display(), target.display());
+    if tool == Tool::EnvkeySource {
+        install_es_alias(bin_dir, std::env::var_os("PATH").as_deref());
+    }
+    Ok(Some(target))
+}
+
+/// Startup entry point for 5.4: install each tool whose 5.1 verdict says
+/// so, entirely from the bundled sidecars (offline). The TS wraps this in
+/// `started-cli-tools-install` / `finished-cli-tools-install` emits
+/// (:65, :86) — that is the 5.4 wiring's job, not this function's.
+pub fn install_bundled_tools(cli: &Status, envkeysource: &Status) -> Result<Vec<PathBuf>, String> {
+    let bin_dir = install_bin_dir();
+    let mut installed = Vec::new();
+    for (tool, status) in [(Tool::Cli, cli), (Tool::EnvkeySource, envkeysource)] {
+        installed.extend(install_tool(tool, status, &bin_dir)?);
+    }
+    Ok(installed)
 }
 
 #[cfg(test)]
@@ -314,5 +607,228 @@ mod tests {
         );
         assert_eq!(cli, Status::Current);
         assert_eq!(source, Status::Current);
+    }
+
+    // ---- install (5.2) ----
+
+    /// Unique scratch dir under /tmp/opencode (host preference). Removed
+    /// first so reruns are clean. Never the real HOME.
+    fn temp_dir(tag: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static SEQ: AtomicUsize = AtomicUsize::new(0);
+        let dir = PathBuf::from("/tmp/opencode").join(format!(
+            "envk-52-{}-{}-{}",
+            tag,
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[cfg(unix)]
+    fn chmod_exec(path: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn install_targets_match_ts() {
+        if cfg!(windows) {
+            return; // win32 dir depends on USERPROFILE; shape is the same
+        }
+        assert_eq!(install_bin_dir(), PathBuf::from("/usr/local/bin"));
+        assert_eq!(install_name(Tool::Cli, false), "envkey");
+        assert_eq!(install_name(Tool::EnvkeySource, false), "envkey-source");
+        assert_eq!(install_name(Tool::EnvkeySource, true), "envkey-source-v2");
+    }
+
+    #[test]
+    fn sidecar_paths_resolve_in_dev_tree() {
+        // cargo test runs from target/debug/deps, so this exercises the
+        // src-tauri/binaries/ fallback; tauri dev / packaged hit the
+        // exe-adjacent branch instead.
+        for tool in [Tool::Cli, Tool::EnvkeySource] {
+            let path = sidecar_path(tool).expect("sidecar present in dev tree");
+            assert!(path.exists());
+            assert!(path
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with(sidecar_stem(tool)));
+        }
+    }
+
+    #[test]
+    fn install_never_touches_current_or_unknown() {
+        // binding rule: install ONLY on Missing | Outdated — a Current
+        // verdict (incl. a newer install) and Unknown must not touch the FS
+        let dir = temp_dir("decision");
+        let sentinel = dir.join("envkey");
+        std::fs::write(&sentinel, "user-installed-newer-binary").unwrap();
+        assert_eq!(install_tool(Tool::Cli, &Status::Current, &dir).unwrap(), None);
+        assert_eq!(
+            install_tool(Tool::Cli, &Status::Unknown { reason: "x".into() }, &dir).unwrap(),
+            None
+        );
+        assert_eq!(
+            std::fs::read(&sentinel).unwrap(),
+            b"user-installed-newer-binary",
+            "never downgrade / overwrite a current or unknown install"
+        );
+    }
+
+    #[test]
+    fn install_missing_copies_sidecar_atomically() {
+        let dir = temp_dir("missing");
+        let installed = install_tool(Tool::Cli, &Status::Missing, &dir)
+            .unwrap()
+            .unwrap();
+        assert_eq!(installed, dir.join("envkey"));
+        let source = sidecar_path(Tool::Cli).unwrap();
+        assert_eq!(
+            std::fs::read(&installed).unwrap().len(),
+            std::fs::read(&source).unwrap().len()
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&installed).unwrap().permissions().mode() & 0o777,
+                0o755
+            );
+        }
+        // atomicity: only the final name exists — no temp leftovers
+        let names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, [std::ffi::OsString::from("envkey")]);
+    }
+
+    #[test]
+    fn install_outdated_overwrites_existing_binary() {
+        let dir = temp_dir("outdated");
+        let target = dir.join("envkey");
+        std::fs::write(&target, "old 2.4.9 bytes").unwrap();
+        let installed = install_tool(
+            Tool::Cli,
+            &Status::Outdated {
+                installed: "2.4.9".into(),
+                bundled: bundled_version(Tool::Cli).into(),
+            },
+            &dir,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(installed, target);
+        assert_eq!(
+            std::fs::read(&target).unwrap().len(),
+            std::fs::read(sidecar_path(Tool::Cli).unwrap()).unwrap().len()
+        );
+    }
+
+    #[cfg(unix)] // the fake v1 is a sh script; windows cannot exec it
+    #[test]
+    fn envkey_source_v1_collision_installs_as_v2() {
+        let dir = temp_dir("v1");
+        let v1 = dir.join("envkey-source");
+        std::fs::write(&v1, "#!/bin/sh\necho 1.9.0\n").unwrap();
+        chmod_exec(&v1);
+        let installed = install_tool(Tool::EnvkeySource, &Status::Missing, &dir)
+            .unwrap()
+            .unwrap();
+        // TS :353-362: the bundled v2 must not overwrite the v1
+        assert_eq!(installed, dir.join("envkey-source-v2"));
+        assert_eq!(std::fs::read(&v1).unwrap(), b"#!/bin/sh\necho 1.9.0\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn es_alias_created_unless_already_on_path() {
+        let dir = temp_dir("es");
+        let source_bin = dir.join("envkey-source");
+        std::fs::write(&source_bin, "#!/bin/sh\necho 2.4.3\n").unwrap();
+        chmod_exec(&source_bin);
+        let fake_path = temp_dir("es-path");
+        // no `es` on the fake PATH -> link created, points at envkey-source
+        let link = install_es_alias(&dir, Some(fake_path.as_os_str())).expect("link created");
+        assert_eq!(link, dir.join("es"));
+        assert_eq!(std::fs::read_link(&link).unwrap(), source_bin);
+        // link already exists -> untouched (TS :405-407)
+        assert_eq!(install_es_alias(&dir, Some(fake_path.as_os_str())), None);
+        // an `es` already resolves on PATH -> no link (TS which('es') :388-403)
+        let dir2 = temp_dir("es2");
+        let source2 = dir2.join("envkey-source");
+        std::fs::write(&source2, "#!/bin/sh\n").unwrap();
+        chmod_exec(&source2);
+        let path_with_es = temp_dir("es-existing");
+        std::fs::write(path_with_es.join("es"), "").unwrap();
+        chmod_exec(&path_with_es.join("es"));
+        assert_eq!(install_es_alias(&dir2, Some(path_with_es.as_os_str())), None);
+        assert!(std::fs::symlink_metadata(dir2.join("es")).is_err());
+        // no envkey-source at all -> no dangling link (divergence from TS)
+        let dir3 = temp_dir("es3");
+        assert_eq!(install_es_alias(&dir3, Some(fake_path.as_os_str())), None);
+    }
+
+    #[test]
+    fn path_guidance_only_when_dir_off_path() {
+        let dir = temp_dir("guidance");
+        let on_path = std::ffi::OsString::from(format!("{}:/other", dir.display()));
+        assert!(path_guidance(&dir, Some(&on_path)).is_none());
+        let guidance = path_guidance(&dir, Some(std::ffi::OsStr::new("/other"))).unwrap();
+        assert!(guidance.contains(&dir.display().to_string()));
+        assert!(path_guidance(&dir, None).is_some());
+    }
+
+    /// Brief verification: real install from the real sidecars into a temp
+    /// HOME bin dir, then both binaries execute via PATH and print the
+    /// pinned versions (`PATH=$HOME/bin envkey --version` equivalent).
+    /// NEVER runs against the real HOME. Run with `cargo test -- --ignored`.
+    #[test]
+    #[ignore]
+    fn temp_home_install_then_execute_via_path() {
+        let home = PathBuf::from("/tmp/opencode/envk-52-home");
+        let bin = home.join("bin");
+        let _ = std::fs::remove_dir_all(&bin);
+        std::fs::create_dir_all(&bin).unwrap();
+
+        for tool in [Tool::Cli, Tool::EnvkeySource] {
+            let installed = install_tool(tool, &Status::Missing, &bin)
+                .expect("install")
+                .expect("Missing always installs");
+            println!("installed {}", installed.display());
+        }
+
+        for (name, want) in [
+            ("envkey", bundled_version(Tool::Cli)),
+            ("envkey-source", bundled_version(Tool::EnvkeySource)),
+        ] {
+            let output = std::process::Command::new(name)
+                .arg("--version")
+                .env("HOME", &home)
+                .env("PATH", &bin)
+                .output()
+                .unwrap_or_else(|e| panic!("`{name} --version` via PATH: {e}"));
+            let got = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            assert_eq!(got, want, "{name} --version");
+            println!("PATH={} {name} --version -> {got}", bin.display());
+        }
+
+        // the installed binaries flip the 5.1 check to Current
+        let status = check_status(
+            &[bin.join("envkey")],
+            bundled_version(Tool::Cli),
+            |p| p.exists(),
+            run_version,
+        );
+        assert_eq!(status, Status::Current);
+
+        println!(
+            "path guidance (temp bin dir is off the real PATH): {:?}",
+            path_guidance(&bin, std::env::var_os("PATH").as_deref())
+        );
     }
 }
