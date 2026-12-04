@@ -1,6 +1,8 @@
 pub mod bridge;
+pub mod cli_install;
 pub mod core_proc;
 pub mod ua_auth;
+pub mod version;
 
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::utils::config::Color;
