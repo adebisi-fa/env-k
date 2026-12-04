@@ -8,7 +8,7 @@ EnvKey upstream was wound down (cloud shut down 2025-02-01) and its desktop app 
 
 - Replace `public/app/client/electron` (1,705 lines of Electron main-process TS) with a new `src-tauri/` Rust shell.
 - The React UI (`public/app/client/ui`) and shared core (`public/app/core`) are unchanged except one file: the preload bridge is replaced by a TS shim implementing the same `window.electron` API over Tauri `invoke`/events, so the 19 UI call sites never change.
-- The CLI and envkey-source ship as bundled sidecar binaries, sourced at build time from the existing signed S3 release artifacts (`envkey-cli_2.5.0_*`, verified against the repo's `minisign.pub`).
+- The CLI and envkey-source ship as bundled sidecar binaries, sourced from a fork-hosted mirror of the frozen upstream artifacts (the upstream S3 bucket was deleted after the wind-down — see design Decision 3), pinned by sha256 with provenance recorded.
 - **BREAKING** Auto-update moves from electron-updater (`latest.yml` + blockmaps) to the Tauri updater plugin (signed `latest.json` manifest). Old Electron builds cannot update into a Tauri build; the fork starts a new version line at **3.0.0** and users install fresh.
 - **BREAKING** The cloud-billing Stripe window is removed (EnvKey Cloud no longer exists).
 - App identity renames to `envk` (window title, binary names, updater feed); README identifies it as a fork of envkey/envkey.
