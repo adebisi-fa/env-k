@@ -840,6 +840,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-shell",
  "time",
+ "tokio",
  "webkit2gtk",
  "xsalsa20poly1305",
 ]

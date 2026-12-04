@@ -42,6 +42,8 @@ pub fn run() {
             let handle = app.handle().clone();
             std::thread::spawn(move || match core_proc::start_core(&handle) {
                 Ok(_) => {
+                    // TS startCore ends by starting checkAliveLoop (task 4.1).
+                    core_proc::spawn_monitor(handle.clone());
                     if let Err(err) = ua_auth::attach_user_agent(&handle) {
                         eprintln!("[envk] could not attach UA-authenticated user agent: {err}");
                     }

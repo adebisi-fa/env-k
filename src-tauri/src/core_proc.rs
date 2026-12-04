@@ -13,14 +13,16 @@
 //!   after 60 s (the TS skips the timeout under NODE_ENV=development; we
 //!   always enforce it per the task brief).
 //!
-//! Task 4.1 (crash monitoring) and 4.2 (version-upgrade stop/restart) extend
-//! this module; `is_alive` and `spawn_core_daemon` are kept separable for them.
+//! Task 4.1 adds the crash monitor (`run_monitor` / `spawn_monitor`); task
+//! 4.2 (version-upgrade stop/restart) extends this module; `is_alive` and
+//! `spawn_core_daemon` are kept separable for it.
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 use tauri_plugin_shell::process::CommandEvent;
 use tauri_plugin_shell::ShellExt;
 
@@ -34,6 +36,8 @@ const CORE_START_TIMEOUT: Duration = Duration::from_secs(60);
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
 /// TS `isAlive()` default timeout, used for the already-running check.
 const ADOPT_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
+/// TS CHECK_ALIVE_INTERVAL (`checkAliveLoop` poll period).
+const CHECK_ALIVE_INTERVAL: Duration = Duration::from_millis(2000);
 
 /// Ensure a core process answers the health check: adopt one that is already
 /// running (TS `isAlive` early-return; the version-comparison restart is task
@@ -65,6 +69,79 @@ pub fn start_core(app: &AppHandle) -> Result<String, String> {
     }
 }
 
+/// TS `checkAliveLoop` (core_proc.ts:130-150): poll every `interval` while the
+/// core process answers; on death emit `lost-core-process`, restart (`start_core`
+/// — TS `startCore(true)`), and on success emit `core-process-alive` (the TS
+/// emits it inside `startCore`, line 122 — the restart path's only emit).
+///
+/// TS parity notes:
+/// - The TS reschedules via `setTimeout` only while alive; a rejected
+///   `await startCore(true)` leaves the loop unscheduled — monitoring silently
+///   stops after a failed restart. Mirrored: `restart` returning Err logs and
+///   returns.
+/// - The TS headless branch (`getWin()` falsy → `app.quit()`) has no Tauri
+///   equivalent: the window is the app; no window means the app is exiting.
+/// - The TS also emits `core-process-alive` on the *initial* `startCore`
+///   (lines 56/122). That emit belongs to the startup path, not this loop, and
+///   is a UI no-op there (`isStartingCore` starts false), so it is not ported.
+///
+/// Injectable seam (brief): `check` / `restart` / `emit` are parameters so
+/// `cargo test` drives alive→lost→alive without a real process or window;
+/// `interval` and the `stop` flag bound the loop in tests. Production uses
+/// `spawn_monitor`.
+pub fn run_monitor(
+    interval: Duration,
+    stop: &AtomicBool,
+    mut check: impl FnMut() -> bool,
+    mut restart: impl FnMut() -> Result<(), String>,
+    mut emit: impl FnMut(&str),
+) {
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        if check() {
+            // TS: setTimeout(checkAliveLoop, CHECK_ALIVE_INTERVAL)
+            std::thread::sleep(interval);
+            continue;
+        }
+        println!(
+            "[envk] core process died while UI is running. \
+             Notifying UI window and restarting core process..."
+        );
+        emit("lost-core-process");
+        match restart() {
+            // TS resumes the loop immediately after a successful restart
+            // (startCore calls checkAliveLoop() itself) — no extra sleep here.
+            Ok(()) => emit("core-process-alive"),
+            Err(err) => {
+                eprintln!("[envk] core process restart failed: {err} — health monitor stopped");
+                return;
+            }
+        }
+    }
+}
+
+/// Start the monitor thread once `start_core` has succeeded (the TS
+/// `startCore` ends by calling `checkAliveLoop`). Spawned exactly once at
+/// startup — the restart path calls `start_core` directly, never this.
+pub fn spawn_monitor(app: AppHandle) {
+    std::thread::spawn(move || {
+        let stop = AtomicBool::new(false); // never set: runs for the process lifetime
+        run_monitor(
+            CHECK_ALIVE_INTERVAL,
+            &stop,
+            || is_alive(ADOPT_CHECK_TIMEOUT).is_some(),
+            || start_core(&app).map(|_| ()),
+            |event| {
+                if let Err(err) = app.emit_to("main", event, ()) {
+                    eprintln!("[envk] emitting {event} failed: {err}");
+                }
+            },
+        );
+    });
+}
+
 /// TS `isAlive`: GET `/alive` on the status port, falling back to the main
 /// port. Returns the reported `cliVersion` when a core process answers.
 pub fn is_alive(timeout: Duration) -> Option<String> {
@@ -82,7 +159,8 @@ pub fn is_alive(timeout: Duration) -> Option<String> {
 
 /// Spawn the sidecar `envkey-cli core start` and wait for it to exit 0,
 /// mirroring the TS spawn (args, env replacement, ignored stdio). The CLI
-/// daemonizes the core process itself; we do not own the daemon pid (4.1).
+/// daemonizes the core process itself; we do not own the daemon pid — the
+/// monitor (4.1) watches `/alive`, not a pid.
 pub fn spawn_core_daemon(app: &AppHandle) -> Result<(), String> {
     let (mut rx, _child) = app
         .shell()
@@ -94,7 +172,31 @@ pub fn spawn_core_daemon(app: &AppHandle) -> Result<(), String> {
         .spawn()
         .map_err(|e| format!("spawning core start: {e}"))?;
 
-    while let Some(event) = rx.blocking_recv() {
+    // Bounded wait (2.3 carry-forward): the TS waits unbounded on
+    // `child.on("exit")`; a wedged `core start` would then hang this restart
+    // path (and the monitor) forever. Poll `try_recv` against the same 60 s
+    // budget as the alive poll — deliberate deviation from TS parity.
+    // (tokio 1.54 has no recv_timeout; blocking_recv can't be bounded.)
+    let deadline = Instant::now() + CORE_START_TIMEOUT;
+    loop {
+        let event = match rx.try_recv() {
+            Ok(event) => event,
+            // tokio's TryRecvError variants (tokio added as direct dep only
+            // to name this type)
+            Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) => {
+                return Err("Error starting core process daemon from CLI: no exit event".into());
+            }
+            Err(_) => {
+                if Instant::now() > deadline {
+                    return Err(format!(
+                        "Error starting core process daemon from CLI: no exit event within {}s",
+                        CORE_START_TIMEOUT.as_secs()
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(50));
+                continue;
+            }
+        };
         match event {
             CommandEvent::Terminated(payload) => {
                 return match payload.code {
@@ -117,7 +219,6 @@ pub fn spawn_core_daemon(app: &AppHandle) -> Result<(), String> {
             _ => {}
         }
     }
-    Err("Error starting core process daemon from CLI: no exit event".into())
 }
 
 /// Minimal plain-HTTP GET over loopback (no new dependency; the core process
@@ -142,6 +243,77 @@ fn http_get_ok(port: u16, path: &str, timeout: Duration) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
+
+    /// Drive `run_monitor` with a scripted check sequence: one scripted bool
+    /// per poll; the loop is stopped (and the test ends) once the script runs
+    /// out. A check past the end panics — proving the loop polled exactly the
+    /// expected number of times.
+    fn run_scripted(script: Vec<bool>, restart_result: Result<(), String>) -> (Vec<String>, usize) {
+        let script = Mutex::new(script);
+        let events: Mutex<Vec<String>> = Mutex::new(vec![]);
+        let restart_count = AtomicUsize::new(0);
+        let stop = AtomicBool::new(false);
+        run_monitor(
+            Duration::from_millis(1),
+            &stop,
+            || {
+                let mut s = script.lock().unwrap();
+                let alive = s.remove(0);
+                if s.is_empty() {
+                    stop.store(true, Ordering::Relaxed);
+                }
+                alive
+            },
+            || {
+                restart_count.fetch_add(1, Ordering::Relaxed);
+                restart_result.clone()
+            },
+            |e| events.lock().unwrap().push(e.to_string()),
+        );
+        (events.into_inner().unwrap(), restart_count.load(Ordering::Relaxed))
+    }
+
+    #[test]
+    fn check_alive_interval_matches_ts() {
+        assert_eq!(CHECK_ALIVE_INTERVAL, Duration::from_millis(2000));
+    }
+
+    #[test]
+    fn monitor_alive_lost_alive_event_order() {
+        // alive, alive (silent), dead -> restart -> alive, alive (stop)
+        let (events, restarts) = run_scripted(vec![true, true, false, true, true], Ok(()));
+        assert_eq!(events, ["lost-core-process", "core-process-alive"]);
+        assert_eq!(restarts, 1);
+    }
+
+    #[test]
+    fn monitor_emits_nothing_while_alive() {
+        let (events, restarts) = run_scripted(vec![true; 5], Ok(()));
+        assert!(events.is_empty(), "spurious events: {events:?}");
+        assert_eq!(restarts, 0);
+    }
+
+    #[test]
+    fn monitor_resumes_after_restart_second_crash_reemits() {
+        // a second death after a successful restart re-runs the lost/restart/
+        // alive sequence — the loop keeps running (TS: startCore reschedules)
+        let (events, restarts) = run_scripted(vec![true, false, true, false, true], Ok(()));
+        assert_eq!(
+            events,
+            ["lost-core-process", "core-process-alive", "lost-core-process", "core-process-alive"]
+        );
+        assert_eq!(restarts, 2);
+    }
+
+    #[test]
+    fn monitor_stops_after_failed_restart_without_alive_event() {
+        // exactly one check: a second poll would panic on the empty script
+        // (TS parity — a rejected startCore(true) never reschedules the loop)
+        let (events, restarts) = run_scripted(vec![false], Err("boom".into()));
+        assert_eq!(events, ["lost-core-process"]); // no core-process-alive lie
+        assert_eq!(restarts, 1);
+    }
 
     #[test]
     fn http_get_ok_parses_alive_response() {
