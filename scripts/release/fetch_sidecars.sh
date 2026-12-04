@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fetch upstream envkey-cli + envkey-source release artifacts, verify each
-# artifact's .minisig against the repo-root minisign.pub (fail closed: nothing
-# is extracted or installed unless every signature verifies), then install
+# artifact's committed sha256 pin and .minisig signature (fail closed: nothing
+# is installed unless every hash and signature verifies), then install
 # target-triple-named sidecar binaries into src-tauri/binaries/ for use as
 # Tauri externalBin entries.
 #
@@ -21,6 +21,26 @@ REPO_ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 # envkeysource-v2.4.3: <name>_<version>_<goos>_<goarch>.tar.gz (+ .minisig).
 CLI_VERSION=2.5.0
 SOURCE_VERSION=$(cat "$REPO_ROOT/releases/envkeysource/envkeysource-version.txt")
+
+# Committed sha256 anchors — no unpinned bytes are ever installed. Tarball pins
+# are checked before minisign; sidecar binary pins after extraction, before
+# install. Provenance:
+#  - CLI tarball: equals the AUR envkey-cli-bin 2.5.0 sha256sums_x86_64
+#    (independent third-party record of the upstream asset).
+#  - envkey-source: the canonical 2.4.3 tarball is unrecoverable (the upstream
+#    S3 bucket was deleted after the project wound down), so the binary bytes
+#    are pinned instead — identical to /usr/local/bin/envkey-source 2.4.3,
+#    installed by the upstream installer (minisign-verified at install time).
+#    Tarball layout evidence: public/sdks/envkey-source/install.sh extracts
+#    envkey-source(.exe) at the tarball root.
+# Add pins for other targets when artifacts surface; unpinned = refuse to install.
+TARBALL_PINS=(
+  "envkey-cli_2.5.0_linux_amd64.tar.gz=bd23f646dbc1fa2c87ad4586338fffe3c09ea42b64237031c5f3a580c27f30dd"
+)
+BINARY_PINS=(
+  "envkey-cli-x86_64-unknown-linux-gnu=1e92f5ff8fd3fc9701f10a1fa0e7a1ea5306758608de9d7d2d124f86f5980691"
+  "envkey-source-x86_64-unknown-linux-gnu=76a356adccc1c97ca9495143e872d03a77885e7178437544fc7ec0786508d0a1"
+)
 
 TARGET=${1:-$(rustc -vV | sed -n 's/^host: //p')}
 EXE=""
@@ -44,10 +64,26 @@ ARTIFACTS=(
   "envkeysource envkey-source $SOURCE_VERSION envkey-source"
 )
 
+get_pin() { # get_pin <key> <pin entries...> — print the pinned hash for <key>
+  local key=$1 entry
+  shift
+  for entry in "$@"; do
+    [[ $entry == "$key="* ]] && { echo "${entry#*=}"; return 0; }
+  done
+  return 1
+}
+
+check_sha256() { # check_sha256 <file> <expected hash>
+  echo "$2  $1" | sha256sum -c - \
+    || { echo "fetch_sidecars: sha256 mismatch: $1" >&2; exit 1; }
+}
+
 # Phase 1: fetch + verify everything before installing anything (fail closed).
+SPECS=()
 for entry in "${ARTIFACTS[@]}"; do
   read -r project name version bin <<<"$entry"
   asset="${name}_${version}_${GO}.tar.gz"
+  sidecar="$name-$TARGET$EXE"
   url="https://envkey-releases.s3.amazonaws.com/${project}/release_artifacts/${version}/${asset}"
   if [[ -n ${ENVKEY_ARTIFACTS_DIR:-} ]]; then
     cp "$ENVKEY_ARTIFACTS_DIR/$asset" "$TMP/$asset"
@@ -56,18 +92,23 @@ for entry in "${ARTIFACTS[@]}"; do
     curl -fsSL --retry 3 -o "$TMP/$asset" "$url"
     curl -fsSL --retry 3 -o "$TMP/$asset.minisig" "$url.minisig"
   fi
+  if pin=$(get_pin "$asset" "${TARBALL_PINS[@]}"); then
+    check_sha256 "$TMP/$asset" "$pin"
+  fi
   minisign -Vm "$TMP/$asset" -p "$PUBKEY"
-done
-
-# Phase 2: every signature verified — extract and install.
-mkdir -p "$BIN_DIR"
-for entry in "${ARTIFACTS[@]}"; do
-  read -r project name version bin <<<"$entry"
-  asset="${name}_${version}_${GO}.tar.gz"
+  pin=$(get_pin "$sidecar" "${BINARY_PINS[@]}") \
+    || { echo "fetch_sidecars: no sha256 pin for $sidecar; refusing unpinned artifact" >&2; exit 1; }
   mkdir "$TMP/x-$name"
   tar -xzf "$TMP/$asset" -C "$TMP/x-$name"
   src=$(find "$TMP/x-$name" -type f \( -name "$bin" -o -name "$bin.exe" \) -print -quit)
   [[ -n $src ]] || { echo "fetch_sidecars: $bin not found in $asset" >&2; exit 1; }
-  install -m 755 "$src" "$BIN_DIR/$name-$TARGET$EXE"
-  echo "installed $BIN_DIR/$name-$TARGET$EXE"
+  check_sha256 "$src" "$pin"
+  SPECS+=("$src|$BIN_DIR/$sidecar")
+done
+
+# Phase 2: every hash and signature verified — install.
+mkdir -p "$BIN_DIR"
+for spec in "${SPECS[@]}"; do
+  install -m 755 "${spec%%|*}" "${spec##*|}"
+  echo "installed ${spec##*|}"
 done
