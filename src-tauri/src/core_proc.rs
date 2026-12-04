@@ -14,12 +14,14 @@
 //!   always enforce it per the task brief).
 //!
 //! Task 4.1 adds the crash monitor (`run_monitor` / `spawn_monitor`); task
-//! 4.2 (version-upgrade stop/restart) extends this module; `is_alive` and
-//! `spawn_core_daemon` are kept separable for it.
+//! 4.2 adds the stale-version upgrade (`version_is_older` /
+//! `escalate_stale_stop`), copied from the TS `startCore` stale branch
+//! (`core_proc.ts:20-52`) and `stop` (`core/src/lib/core_proc/index.ts:67-90`).
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter};
@@ -38,15 +40,59 @@ const POLL_INTERVAL: Duration = Duration::from_millis(200);
 const ADOPT_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 /// TS CHECK_ALIVE_INTERVAL (`checkAliveLoop` poll period).
 const CHECK_ALIVE_INTERVAL: Duration = Duration::from_millis(2000);
+/// TS `stop` maxWait for the core to die after GET /stop (index.ts:79).
+const STOP_MAX_WAIT: Duration = Duration::from_secs(7);
+/// TS `stop` fetch timeout (index.ts:69).
+const STOP_REQUEST_TIMEOUT: Duration = Duration::from_millis(2000);
+/// Bounded wait for the one-shot `envkey-cli --version` (not in the TS — the
+/// TS reads its bundled version from package.json at build time).
+const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Ensure a core process answers the health check: adopt one that is already
-/// running (TS `isAlive` early-return; the version-comparison restart is task
+/// running at the bundled version (TS `isAlive` early-return), replace one
+/// running an older version (TS stale branch, `core_proc.ts:20-52` — task
 /// 4.2), otherwise spawn the bundled daemon and poll until it is alive.
 /// Returns the core process's reported `cliVersion`.
 pub fn start_core(app: &AppHandle) -> Result<String, String> {
     if let Some(version) = is_alive(ADOPT_CHECK_TIMEOUT) {
-        println!("[envk] core process already running (v{version}) — adopting");
-        return Ok(version);
+        match bundled_version(app) {
+            Ok(bundled) if version_is_older(&version, &bundled) => {
+                println!(
+                    "[envk] core process is running an outdated version \
+                     (v{version} < bundled v{bundled}). Stopping and retrying..."
+                );
+                // We never own the daemon pid: `core start` daemonizes and the
+                // CLI exits (see spawn_core_daemon), so rung 2 is None and the
+                // lsof listener kill covers it.
+                if !escalate_stale_stop(
+                    None,
+                    stop_core_http,
+                    || is_alive(ADOPT_CHECK_TIMEOUT).is_some(),
+                    kill_pid,
+                    kill_listeners_on_main_port,
+                    std::thread::sleep,
+                ) {
+                    return Err(
+                        "Couldn't stop EnvKey core process that is running an outdated version."
+                            .into(),
+                    );
+                }
+                // fall through: spawn the bundled daemon below
+            }
+            Ok(_) => {
+                println!("[envk] core process already running (v{version}) — adopting");
+                return Ok(version);
+            }
+            Err(err) => {
+                // Can't determine the bundled version — adopt rather than
+                // kill a possibly-current core (TS semver.valid guard spirit).
+                eprintln!(
+                    "[envk] could not determine bundled CLI version ({err}) \
+                     — adopting running core v{version}"
+                );
+                return Ok(version);
+            }
+        }
     }
 
     println!("[envk] starting core process daemon via CLI");
@@ -157,6 +203,168 @@ pub fn is_alive(timeout: Duration) -> Option<String> {
         })
 }
 
+/// Bundled sidecar version, from `envkey-cli --version` (prints e.g. `2.5.0`),
+/// run ONCE at startup and cached (brief). The TS equivalent is the build-time
+/// `import { version } from "../../cli/package.json"`.
+fn bundled_version(app: &AppHandle) -> Result<String, String> {
+    static CACHED: OnceLock<String> = OnceLock::new();
+    if let Some(version) = CACHED.get() {
+        return Ok(version.clone());
+    }
+
+    let (mut rx, _child) = app
+        .shell()
+        .sidecar("envkey-cli")
+        .map_err(|e| format!("resolving sidecar: {e}"))?
+        .args(["--version"])
+        .env_clear()
+        .spawn()
+        .map_err(|e| format!("spawning --version: {e}"))?;
+
+    let mut out = String::new();
+    let deadline = Instant::now() + VERSION_TIMEOUT;
+    loop {
+        match rx.try_recv() {
+            Ok(CommandEvent::Stdout(bytes)) => out.push_str(&String::from_utf8_lossy(&bytes)),
+            Ok(CommandEvent::Terminated(payload)) if payload.code == Some(0) => break,
+            Ok(CommandEvent::Terminated(payload)) => {
+                return Err(format!("`--version` exited with code {:?}", payload.code));
+            }
+            Ok(CommandEvent::Error(msg)) => return Err(format!("`--version` failed: {msg}")),
+            Ok(_) => {}
+            Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) => break,
+            Err(_) => {
+                if Instant::now() > deadline {
+                    return Err(format!("`--version` timed out ({}s)", VERSION_TIMEOUT.as_secs()));
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    }
+    let version = out.trim().lines().next().unwrap_or("").trim().to_string();
+    if version_tuple(&version).is_none() {
+        return Err(format!("unparseable `--version` output {version:?}"));
+    }
+    let _ = CACHED.set(version.clone());
+    Ok(version)
+}
+
+/// Parse a version into numeric components, dropping any `-prerelease`/`+build`
+/// suffix. `None` if any component is non-numeric (TS `semver.valid` guard).
+fn version_tuple(version: &str) -> Option<Vec<u64>> {
+    let core = version.split(['-', '+']).next()?;
+    let parts: Vec<u64> = core
+        .split('.')
+        .map(|p| p.trim().parse::<u64>().ok())
+        .collect::<Option<_>>()?;
+    (!parts.is_empty()).then_some(parts)
+}
+
+/// TS `semver.gt(cliVersion, alive)`: true iff `running` is strictly older
+/// than `bundled`. Semver-ish tuple compare (brief: no new dep); missing
+/// components pad with zeros ("2.5" == "2.5.0"). An unparseable `running`
+/// version is never older — the TS adopts it (`semver.valid(alive)` guard,
+/// core_proc.ts:20). Known divergence: a running prerelease of the bundled
+/// version ("2.5.0-beta" vs "2.5.0") compares equal and is adopted; the TS
+/// semver would replace it.
+fn version_is_older(running: &str, bundled: &str) -> bool {
+    let (Some(mut r), Some(mut b)) = (version_tuple(running), version_tuple(bundled)) else {
+        return false;
+    };
+    let len = r.len().max(b.len());
+    r.resize(len, 0);
+    b.resize(len, 0);
+    r < b
+}
+
+/// TS `stop` (core/src/lib/core_proc/index.ts:67-90): GET `/stop` on the main
+/// port (2 s timeout); if it answered, poll `isAlive(200)` every 20 ms until
+/// the core is gone, giving up after 7 s. True iff the core stopped.
+fn stop_core_http() -> bool {
+    if http_get_ok(CORE_PROC_MAIN_PORT, "/stop", STOP_REQUEST_TIMEOUT).is_none() {
+        return false;
+    }
+    let start = Instant::now();
+    while is_alive(Duration::from_millis(200)).is_some() {
+        if start.elapsed() > STOP_MAX_WAIT {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    true
+}
+
+/// TS stale-version escalation ladder (`core_proc.ts:25-52`), plus the brief's
+/// owned-pid kill between the graceful stop and the port kill:
+/// 1. graceful HTTP stop;
+/// 2. kill the owned pid, if we spawned it (never in production — the CLI
+///    daemonizes; kept as the task-text rung and a tested seam);
+/// 3. last-resort kill of the listeners on the main port (`lsof`);
+/// then stop again and retry `stop` up to 4 times with TS backoff
+/// `500 * (i + 2)` ms. Returns true iff the core is down (TS
+/// `stopRes || !(await isAlive())`, line 46) — caller then starts bundled.
+///
+/// Injectable seams (brief): `stop_http` / `alive` / `kill_pid` /
+/// `kill_port` / `sleep` so `cargo test` drives every branch without a real
+/// process.
+fn escalate_stale_stop(
+    owned_pid: Option<u32>,
+    mut stop_http: impl FnMut() -> bool,
+    mut alive: impl FnMut() -> bool,
+    mut kill_pid: impl FnMut(u32),
+    mut kill_port: impl FnMut(),
+    mut sleep: impl FnMut(Duration),
+) -> bool {
+    let mut stop_res = stop_http();
+    if !stop_res || alive() {
+        if let Some(pid) = owned_pid {
+            kill_pid(pid);
+        }
+        kill_port();
+        stop_res = stop_http();
+    }
+    let mut i = 0;
+    while !stop_res || alive() {
+        sleep(Duration::from_millis(500 * (i + 2)));
+        stop_res = stop_http();
+        i += 1;
+        if i > 3 {
+            break;
+        }
+    }
+    stop_res || !alive()
+}
+
+/// SIGKILL a pid (`fkill force: true` semantics).
+fn kill_pid(pid: u32) {
+    if let Err(err) = std::process::Command::new("kill").args(["-9", &pid.to_string()]).status() {
+        eprintln!("[envk] kill -9 {pid} failed: {err}");
+    }
+}
+
+/// Last-resort kill of whatever listens on the main port. `lsof` per the task
+/// text, narrowed with `-sTCP:LISTEN`: plain `-ti :PORT` also matches
+/// client-side (and TIME_WAIT) sockets — including this app's own health-check
+/// sockets — and would SIGKILL the app itself. TS `fkill(':port')` resolves
+/// listeners only (kill-port uses `-sTCP:LISTEN` under the hood), so this
+/// matches TS semantics. Note the split `-t -iTCP:PORT` flags: combined
+/// `-ti -iTCP:PORT` makes `-i` swallow the next arg as its spec and match
+/// every listener on the host (verified on host).
+fn kill_listeners_on_main_port() {
+    let Ok(out) = std::process::Command::new("lsof")
+        .args(["-t", &format!("-iTCP:{CORE_PROC_MAIN_PORT}"), "-sTCP:LISTEN"])
+        .output()
+    else {
+        eprintln!("[envk] lsof not available for last-resort port kill");
+        return;
+    };
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        if let Ok(pid) = line.trim().parse::<u32>() {
+            kill_pid(pid);
+        }
+    }
+}
+
 /// Spawn the sidecar `envkey-cli core start` and wait for it to exit 0,
 /// mirroring the TS spawn (args, env replacement, ignored stdio). The CLI
 /// daemonizes the core process itself; we do not own the daemon pid — the
@@ -243,6 +451,7 @@ fn http_get_ok(port: u16, path: &str, timeout: Duration) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicUsize;
     use std::sync::Mutex;
 
     /// Drive `run_monitor` with a scripted check sequence: one scripted bool
@@ -313,6 +522,108 @@ mod tests {
         let (events, restarts) = run_scripted(vec![false], Err("boom".into()));
         assert_eq!(events, ["lost-core-process"]); // no core-process-alive lie
         assert_eq!(restarts, 1);
+    }
+
+    #[test]
+    fn version_is_older_matches_ts_semver_gt() {
+        assert!(version_is_older("1.0.0", "2.5.0"));
+        assert!(version_is_older("2.4.9", "2.5.0"));
+        assert!(version_is_older("1.0.0-beta", "2.5.0")); // suffix dropped
+        assert!(!version_is_older("2.5.0", "2.5.0"));
+        assert!(!version_is_older("3.0.0", "2.5.0")); // newer running: adopt
+        assert!(!version_is_older("2.10.0", "2.9.0")); // tuple, not string cmp
+        assert!(!version_is_older("2.5", "2.5.0")); // zero-pad missing parts
+        assert!(!version_is_older("garbage", "2.5.0")); // TS semver.valid guard
+    }
+
+    /// Drive `escalate_stale_stop` with scripted stop/alive results (a call
+    /// past the end panics — proving exact call counts) and record the kills
+    /// and sleeps. Returns (outcome, stop_calls, killed_pids, port_kills, sleeps).
+    fn run_escalation(
+        stops: Vec<bool>,
+        alives: Vec<bool>,
+        owned: Option<u32>,
+    ) -> (bool, usize, Vec<u32>, usize, Vec<Duration>) {
+        let mut stops = stops.into_iter();
+        let mut alives = alives.into_iter();
+        let mut killed = vec![];
+        let mut port_kills = 0;
+        let mut sleeps = vec![];
+        let mut stop_calls = 0;
+        let ok = escalate_stale_stop(
+            owned,
+            || {
+                stop_calls += 1;
+                stops.next().expect("stop_http called past script")
+            },
+            || alives.next().expect("alive called past script"),
+            |pid| killed.push(pid),
+            || port_kills += 1,
+            |d| sleeps.push(d),
+        );
+        (ok, stop_calls, killed, port_kills, sleeps)
+    }
+
+    #[test]
+    fn escalation_graceful_stop_first_try_never_kills() {
+        // stop ok; alive checked twice (post-stop guard + loop condition), both false
+        let (ok, stops, killed, port_kills, sleeps) =
+            run_escalation(vec![true], vec![false, false], None);
+        assert!(ok);
+        assert_eq!((stops, killed.len(), port_kills), (1, 0, 0));
+        assert!(sleeps.is_empty());
+    }
+
+    #[test]
+    fn escalation_kills_port_after_failed_graceful_stop() {
+        // stop false -> short-circuit (no alive) -> port kill -> stop ok
+        let (ok, stops, killed, port_kills, sleeps) = run_escalation(vec![false, true], vec![false], None);
+        assert!(ok);
+        assert_eq!((stops, killed.len(), port_kills), (2, 0, 1));
+        assert!(sleeps.is_empty());
+    }
+
+    #[test]
+    fn escalation_kills_when_stop_ok_but_core_still_alive() {
+        // TS `!stopRes || (await isAlive())`: stop true but alive true still fires the kill
+        let (ok, stops, _, port_kills, _) = run_escalation(vec![true, true], vec![true, false], None);
+        assert!(ok);
+        assert_eq!((stops, port_kills), (2, 1));
+    }
+
+    #[test]
+    fn escalation_owned_pid_killed_before_port_kill() {
+        let (ok, _, killed, port_kills, _) = run_escalation(vec![false, true], vec![false], Some(4242));
+        assert!(ok);
+        assert_eq!(killed, [4242]); // rung 2 before rung 3 (lsof)
+        assert_eq!(port_kills, 1);
+    }
+
+    #[test]
+    fn escalation_recovers_via_retry_loop_with_ts_backoff() {
+        // stop fails twice (kill after the first), retry loop sleeps TS
+        // 500*(0+2) then stop succeeds; alive checked once (loop condition,
+        // short-circuited away while stop_res is false)
+        let (ok, stops, _, port_kills, sleeps) =
+            run_escalation(vec![false, false, true], vec![false], None);
+        assert!(ok);
+        assert_eq!((stops, port_kills), (3, 1));
+        assert_eq!(sleeps, [Duration::from_millis(1000)]);
+    }
+
+    #[test]
+    fn escalation_gives_up_after_bounded_retries() {
+        // everything fails: 1 + 1 + 4 stops (TS i>3 break), TS backoffs
+        // 500*(i+2) = 1000,1500,2000,2500 ms; one final alive check (the
+        // loop condition short-circuits on !stop_res) -> Err path
+        let (ok, stops, _, port_kills, sleeps) =
+            run_escalation(vec![false; 6], vec![true], None);
+        assert!(!ok, "must report failure so start_core errors, not spawn over a live port");
+        assert_eq!((stops, port_kills), (6, 1));
+        assert_eq!(
+            sleeps,
+            [1000, 1500, 2000, 2500].map(|ms| Duration::from_millis(ms))
+        );
     }
 
     #[test]
