@@ -29,6 +29,17 @@
 //!   `Current`, never `Outdated` — we do not downgrade a user's install.
 //!   Unparseable / failing `--version` is `Unknown` (the TS would reinstall
 //!   over it); 5.4 decides what to do with `Unknown`.
+//! - Divergence (controller ruling, replaces the TS first-existing
+//!   `getBinPath` scan): with the fork's two-dir model (system dir + `~/bin`
+//!   install target) first-existing spawns an unbounded family of
+//!   Outdated→install→Outdated loops — a stale or v1 candidate in the dir
+//!   that wins the scan outranks the fresh install forever. `check_status`
+//!   is version-major instead: `--version` on ALL existing candidates, the
+//!   NEWEST decides the verdict, tie → earlier candidate (system dir first);
+//!   unreadable candidates are skipped, all-unreadable → `Unknown`.
+//!   Loop-class proof: the scenario tests (v1-collision, stale user `-v2`,
+//!   outdated system install, missing, current) each end with re-check =
+//!   `Current` after one install.
 //!
 //! 5.2 adds the offline install path (`install_tool` / `install_bundled_tools`),
 //! ported from the TS `install` (:337-461) + `copyExecFiles` (:466-599):
@@ -119,14 +130,12 @@ fn user_bin_dir() -> PathBuf {
     home.map_or_else(|| PathBuf::from("bin"), |h| PathBuf::from(h).join("bin"))
 }
 
-/// Candidate install locations, in priority order (TS `getBinPath`
-/// :281-314 + `getWindowsBin` :463). Unix adds the user bin dir (the
-/// install target) AFTER `/usr/local/bin`, so an existing system install
-/// still wins the check (controller ruling). The `-v2` name tier checks
-/// before the plain tier ACROSS dirs (TS :286-307 checked `-v2` first for
-/// exactly this): a v1 at `/usr/local/bin/envkey-source` must not outrank
-/// an installed `~/bin/envkey-source-v2`, or the check would report
-/// `Outdated` forever (Outdated→install→Outdated loop).
+/// Candidate locations (TS `getBinPath` :281-314 + `getWindowsBin` :463):
+/// unix `/usr/local/bin` then the user bin install target (controller
+/// ruling); win32 `~/bin`. Since `check_status` is version-major, this
+/// order is only the TIE-BREAK: system dir first within each name tier
+/// (equal-version system installs still win), `-v2` tier before the plain
+/// tier (TS :286-307).
 pub fn candidate_paths(tool: Tool) -> Vec<PathBuf> {
     let dirs: Vec<PathBuf> = if cfg!(windows) {
         vec![user_bin_dir()]
@@ -147,31 +156,62 @@ pub fn candidate_paths(tool: Tool) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Pure decision (the injectable seam): first existing candidate wins; its
-/// `--version` output is compared to `bundled`. No FS or process access —
-/// production wires the real ones in `check_tool`.
+/// Pure decision (the injectable seam): version-major over ALL existing
+/// candidates (controller ruling — replaces the TS first-existing
+/// `getBinPath` scan, see module docs: first-existing + two-dir install
+/// spawns reinstall loops). Each existing candidate's `--version` is read;
+/// the NEWEST decides the verdict, ties keep the earlier candidate (system
+/// dir first). Candidates whose `--version` fails or is unparseable are
+/// skipped — a broken sibling must not sink the check — and only if NO
+/// existing candidate answers does the verdict become `Unknown`.
+/// Newest < bundled → `Outdated`; newest >= bundled → `Current` (never
+/// downgrade). No FS or process access — production wires the real ones in
+/// `check_tool`.
 pub fn check_status(
     candidates: &[PathBuf],
     bundled: &str,
     mut exists: impl FnMut(&Path) -> bool,
     mut read_version: impl FnMut(&Path) -> Result<String, String>,
 ) -> Status {
-    let Some(bin) = candidates.iter().find(|p| exists(p)) else {
-        return Status::Missing;
-    };
-    let installed = match read_version(bin) {
-        Ok(version) => version,
-        Err(err) => {
-            return Status::Unknown {
-                reason: format!("`{}` --version failed: {err}", bin.display()),
-            }
+    let mut newest: Option<(PathBuf, String)> = None;
+    let mut unreadable: Vec<String> = Vec::new();
+    let mut any_existing = false;
+    for bin in candidates {
+        if !exists(bin) {
+            continue;
         }
-    };
-    if version_tuple(&installed).is_none() {
-        return Status::Unknown {
-            reason: format!("unparseable `--version` output {installed:?}"),
+        any_existing = true;
+        let version = match read_version(bin) {
+            Ok(version) => version,
+            Err(err) => {
+                unreadable.push(format!("`{}` --version failed: {err}", bin.display()));
+                continue;
+            }
         };
+        if version_tuple(&version).is_none() {
+            unreadable.push(format!(
+                "unparseable `--version` output {version:?} from {}",
+                bin.display()
+            ));
+            continue;
+        }
+        // strictly newer wins; a tie keeps the earlier candidate
+        let replace = match &newest {
+            None => true,
+            Some((_, best)) => version_is_older(best, &version),
+        };
+        if replace {
+            newest = Some((bin.clone(), version));
+        }
     }
+    if !any_existing {
+        return Status::Missing;
+    }
+    let Some((_, installed)) = newest else {
+        return Status::Unknown {
+            reason: unreadable.join("; "),
+        };
+    };
     if version_is_older(&installed, bundled) {
         return Status::Outdated {
             installed,
@@ -356,6 +396,46 @@ fn install_target(tool: Tool, bin_dir: &Path, v1_scan_dirs: &[PathBuf]) -> PathB
     bin_dir.join(install_name(tool, v2))
 }
 
+/// Install one tool from its bundled sidecar into `bin_dir`, honoring the
+/// 5.1 verdict: ONLY `Missing | Outdated` install (binding rule — `Current`,
+/// including a newer installed version, and `Unknown` never touch the
+/// filesystem; 5.4 decides what to do with `Unknown`). Returns the installed
+/// path, or `None` when no install was needed.
+pub fn install_tool(
+    tool: Tool,
+    status: &Status,
+    bin_dir: &Path,
+) -> Result<Option<PathBuf>, String> {
+    install_tool_scanned(tool, status, bin_dir, &v1_scan_dirs(bin_dir))
+}
+
+/// Seam form (hermetic tests): the v1 scan dirs are injected so unit tests
+/// never read — let alone exec — the real host candidate dirs.
+fn install_tool_scanned(
+    tool: Tool,
+    status: &Status,
+    bin_dir: &Path,
+    scan_dirs: &[PathBuf],
+) -> Result<Option<PathBuf>, String> {
+    match status {
+        Status::Missing | Status::Outdated { .. } => {}
+        Status::Current | Status::Unknown { .. } => return Ok(None),
+    }
+    let source = sidecar_path(tool).ok_or_else(|| {
+        format!(
+            "bundled sidecar for {tool:?} not found (target triple {:?})",
+            target_triple()
+        )
+    })?;
+    let target = install_target(tool, bin_dir, scan_dirs);
+    install_binary(&source, &target)?;
+    println!("[envk] installed {} -> {}", source.display(), target.display());
+    if tool == Tool::EnvkeySource {
+        install_es_alias(bin_dir, std::env::var_os("PATH").as_deref());
+    }
+    Ok(Some(target))
+}
+
 /// Port of TS `which("es")` (:390-398): does `name` resolve to a runnable
 /// file on `path_var`? (Windows mirrors `which`'s PATHEXT handling with the
 /// common executable extensions.)
@@ -445,35 +525,6 @@ pub fn path_guidance(bin_dir: &Path, path_var: Option<&OsStr>) -> Option<String>
             )
         }
     })
-}
-
-/// Install one tool from its bundled sidecar into `bin_dir`, honoring the
-/// 5.1 verdict: ONLY `Missing | Outdated` install (binding rule — `Current`,
-/// including a newer installed version, and `Unknown` never touch the
-/// filesystem; 5.4 decides what to do with `Unknown`). Returns the installed
-/// path, or `None` when no install was needed.
-pub fn install_tool(
-    tool: Tool,
-    status: &Status,
-    bin_dir: &Path,
-) -> Result<Option<PathBuf>, String> {
-    match status {
-        Status::Missing | Status::Outdated { .. } => {}
-        Status::Current | Status::Unknown { .. } => return Ok(None),
-    }
-    let source = sidecar_path(tool).ok_or_else(|| {
-        format!(
-            "bundled sidecar for {tool:?} not found (target triple {:?})",
-            target_triple()
-        )
-    })?;
-    let target = install_target(tool, bin_dir, &v1_scan_dirs(bin_dir));
-    install_binary(&source, &target)?;
-    println!("[envk] installed {} -> {}", source.display(), target.display());
-    if tool == Tool::EnvkeySource {
-        install_es_alias(bin_dir, std::env::var_os("PATH").as_deref());
-    }
-    Ok(Some(target))
 }
 
 /// What `install_bundled_tools` did.
@@ -844,51 +895,215 @@ mod tests {
         let v1 = dir.join("envkey-source");
         std::fs::write(&v1, "#!/bin/sh\necho 1.9.0\n").unwrap();
         chmod_exec(&v1);
-        let installed = install_tool(Tool::EnvkeySource, &Status::Missing, &dir)
-            .unwrap()
-            .unwrap();
+        // scan dirs injected (hermetic): the v1 sits in the install dir
+        let installed =
+            install_tool_scanned(Tool::EnvkeySource, &Status::Missing, &dir, &[dir.clone()])
+                .unwrap()
+                .unwrap();
         // TS :353-362: the bundled v2 must not overwrite the v1
         assert_eq!(installed, dir.join("envkey-source-v2"));
         assert_eq!(std::fs::read(&v1).unwrap(), b"#!/bin/sh\necho 1.9.0\n");
     }
 
-    #[cfg(unix)] // fake v1 is a sh script; windows cannot exec it
-    #[test]
-    fn v1_in_system_dir_forces_v2_and_closes_check_loop() {
-        // re-review scenario: v1 at (fake) /usr/local/bin, install target
-        // is the user bin dir. The v2 decision must see the v1 across ALL
-        // candidate dirs — plain-named install would leave the check
-        // finding the v1 first forever (Outdated→install→Outdated loop).
-        let sys = temp_dir("loop-sys");
-        let user = temp_dir("loop-user");
-        let v1 = sys.join("envkey-source");
-        std::fs::write(&v1, "#!/bin/sh\necho 1.9.0\n").unwrap();
-        chmod_exec(&v1);
-        // the v2 decision sees the v1 in the system dir, not just bin_dir
-        assert!(envkey_source_v1_found(&[sys.clone(), user.clone()]));
-        // bundled lands as envkey-source-v2 in the user bin dir
-        let target = install_target(Tool::EnvkeySource, &user, &[sys.clone(), user.clone()]);
-        assert_eq!(target, user.join("envkey-source-v2"));
-        install_binary(&sidecar_path(Tool::EnvkeySource).unwrap(), &target).unwrap();
-        // re-check with production-shaped candidates (-v2 tier first,
-        // system dir first within each tier): the -v2 shadows the v1
-        let candidates = [
+    /// Production candidate shape for envkey-source with fake dirs — the
+    /// loop-class scenario tests stay hermetic (no real host dir is read
+    /// or execed; fake binaries are sh scripts, installs copy the real
+    /// sidecar).
+    #[cfg(unix)]
+    fn source_candidates(sys: &Path, user: &Path) -> Vec<PathBuf> {
+        vec![
             sys.join("envkey-source-v2"),
             user.join("envkey-source-v2"),
             sys.join("envkey-source"),
             user.join("envkey-source"),
-        ];
-        assert_eq!(
+        ]
+    }
+
+    #[cfg(unix)]
+    fn fake_bin(dir: &Path, name: &str, version: &str) -> PathBuf {
+        let path = dir.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\necho {version}\n")).unwrap();
+        chmod_exec(&path);
+        path
+    }
+
+    /// Loop-class scenario 1 (round-2 finding): v1 at the fake system dir,
+    /// nothing in the user bin — initial check `Outdated` (newest = v1),
+    /// one install lands `envkey-source-v2` in the user bin (the v1
+    /// decision sees ALL candidate dirs), re-check = `Current`.
+    #[cfg(unix)]
+    #[test]
+    fn v1_in_system_dir_forces_v2_and_closes_check_loop() {
+        let sys = temp_dir("loop1-sys");
+        let user = temp_dir("loop1-user");
+        let v1 = fake_bin(&sys, "envkey-source", "1.9.0");
+        let check = || {
             check_status(
-                &candidates,
+                &source_candidates(&sys, &user),
                 bundled_version(Tool::EnvkeySource),
                 |p| p.exists(),
                 run_version,
-            ),
-            Status::Current
-        );
+            )
+        };
+        assert!(matches!(check(), Status::Outdated { .. }));
+        let installed = install_tool_scanned(
+            Tool::EnvkeySource,
+            &Status::Missing,
+            &user,
+            &[sys.clone(), user.clone()],
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(installed, user.join("envkey-source-v2"));
+        assert_eq!(check(), Status::Current);
         // the v1 is never overwritten
         assert_eq!(std::fs::read(&v1).unwrap(), b"#!/bin/sh\necho 1.9.0\n");
+    }
+
+    /// Loop-class scenario 2 (round-3 finding): stale `~/bin/envkey-source-v2`
+    /// older than bundled, no v1 anywhere — first-existing would find the
+    /// stale `-v2` forever; version-major installs the plain name and the
+    /// re-check is `Current`.
+    #[cfg(unix)]
+    #[test]
+    fn stale_user_v2_installs_plain_and_closes_loop() {
+        let sys = temp_dir("loop2-sys");
+        let user = temp_dir("loop2-user");
+        fake_bin(&user, "envkey-source-v2", "2.4.2");
+        let check = || {
+            check_status(
+                &source_candidates(&sys, &user),
+                bundled_version(Tool::EnvkeySource),
+                |p| p.exists(),
+                run_version,
+            )
+        };
+        assert!(matches!(check(), Status::Outdated { .. }));
+        let installed = install_tool_scanned(
+            Tool::EnvkeySource,
+            &Status::Missing,
+            &user,
+            &[sys.clone(), user.clone()],
+        )
+        .unwrap()
+        .unwrap();
+        // no v1 anywhere -> plain name (the v2 decision stays v1-conditional)
+        assert_eq!(installed, user.join("envkey-source"));
+        assert_eq!(check(), Status::Current); // newest 2.4.3 beats stale 2.4.2
+    }
+
+    /// Loop-class scenario 3 (ruling-induced): outdated plain `envkey` at
+    /// the fake system dir, nothing in the user bin — install goes to the
+    /// user bin, re-check = `Current` (newest wins across dirs).
+    #[cfg(unix)]
+    #[test]
+    fn outdated_system_cli_installs_user_bin_and_closes_loop() {
+        let sys = temp_dir("loop3-sys");
+        let user = temp_dir("loop3-user");
+        fake_bin(&sys, "envkey", "2.4.9");
+        let check = || {
+            check_status(
+                &[sys.join("envkey"), user.join("envkey")],
+                bundled_version(Tool::Cli),
+                |p| p.exists(),
+                run_version,
+            )
+        };
+        assert!(matches!(check(), Status::Outdated { .. }));
+        let installed = install_tool_scanned(
+            Tool::Cli,
+            &Status::Outdated {
+                installed: "2.4.9".into(),
+                bundled: bundled_version(Tool::Cli).into(),
+            },
+            &user,
+            &[sys.clone(), user.clone()],
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(installed, user.join("envkey"));
+        assert_eq!(check(), Status::Current);
+    }
+
+    /// Regression scenario 4: no candidates -> `Missing` -> install ->
+    /// `Current`.
+    #[cfg(unix)]
+    #[test]
+    fn missing_then_install_then_current() {
+        let sys = temp_dir("loop4-sys");
+        let user = temp_dir("loop4-user");
+        let check = || {
+            check_status(
+                &[sys.join("envkey"), user.join("envkey")],
+                bundled_version(Tool::Cli),
+                |p| p.exists(),
+                run_version,
+            )
+        };
+        assert_eq!(check(), Status::Missing);
+        install_tool_scanned(
+            Tool::Cli,
+            &Status::Missing,
+            &user,
+            &[sys.clone(), user.clone()],
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(check(), Status::Current);
+    }
+
+    /// Regression scenario 5: newest candidate == bundled -> `Current`,
+    /// install does nothing (the host-smoke case: `/usr/local/bin` 2.5.0).
+    #[cfg(unix)]
+    #[test]
+    fn current_candidate_reports_current_and_skips_install() {
+        let sys = temp_dir("loop5-sys");
+        let user = temp_dir("loop5-user");
+        let bundled = bundled_version(Tool::Cli);
+        fake_bin(&sys, "envkey", bundled);
+        let check = || {
+            check_status(
+                &[sys.join("envkey"), user.join("envkey")],
+                bundled,
+                |p| p.exists(),
+                run_version,
+            )
+        };
+        assert_eq!(check(), Status::Current);
+        assert_eq!(
+            install_tool_scanned(
+                Tool::Cli,
+                &Status::Current,
+                &user,
+                &[sys.clone(), user.clone()]
+            )
+            .unwrap(),
+            None
+        );
+        // nothing written
+        assert_eq!(std::fs::read_dir(&user).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn unreadable_candidates_are_skipped_not_fatal() {
+        // ruling: a broken sibling must not sink the check
+        let fs = [
+            ("/usr/local/bin/envkey", Err("Permission denied")),
+            ("/home/u/bin/envkey", Ok("2.5.0")),
+        ];
+        assert_eq!(
+            check(&["/usr/local/bin/envkey", "/home/u/bin/envkey"], "2.5.0", &fs),
+            Status::Current
+        );
+        // all existing candidates unreadable (exec error or garbage) -> Unknown
+        let fs = [
+            ("/usr/local/bin/envkey", Err("boom")),
+            ("/home/u/bin/envkey", Ok("garbage output")),
+        ];
+        assert!(matches!(
+            check(&["/usr/local/bin/envkey", "/home/u/bin/envkey"], "2.5.0", &fs),
+            Status::Unknown { .. }
+        ));
     }
 
     #[cfg(unix)]
