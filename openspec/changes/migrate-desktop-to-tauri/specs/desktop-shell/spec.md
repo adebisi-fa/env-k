@@ -18,11 +18,11 @@ The app SHALL open one main window sized to about 95% of the primary display wor
 - **THEN** the window opens at the minimum size 850x650
 
 ### Requirement: Bundled UI only
-The main window SHALL load only the UI bundled with the app; it MUST not navigate to or load remote web content.
+The main window SHALL load only UI bundled with the app or served by the app's own local core process; it MUST not navigate to or load remote (non-local) web content.
 
 #### Scenario: Normal start
 - **WHEN** the app finishes startup
-- **THEN** the displayed UI originates from app-bundled files and no remote document is loaded in the main window
+- **THEN** the displayed UI originates from app-bundled files or the local core process and no remote document is loaded in the main window
 
 ### Requirement: Single instance
 The app SHALL allow a single running instance; launching a second instance SHALL focus the existing window instead of opening another.
