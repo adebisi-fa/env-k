@@ -2,7 +2,7 @@
 
 ## 1. Fork bootstrap
 
-- [ ] 1.1 Rebrand `README.md` to envk (title, one-line "fork of envkey/envkey", install docs pointing at fork artifacts) and verify the README states fork lineage and no EnvKey Cloud signup references remain
+- [x] 1.1 Rebrand `README.md` to envk (title, one-line "fork of envkey/envkey", install docs pointing at fork artifacts) and verify the README states fork lineage and no EnvKey Cloud signup references remain
 - [ ] 1.2 Run `npm ci` at repo root and build the UI (`webpack` in `public/app/client/ui`) and verify the UI bundle output directory exists with the built assets
 - [ ] 1.3 Add `@tauri-apps/cli` and `@tauri-apps/api` to root devDependencies and verify `npx tauri --version` prints a 2.x version
 
