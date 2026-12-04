@@ -109,7 +109,7 @@ done
 date_rfc3339=$(date -u +%FT%TZ)
 jq -n --arg version "$VERSION" --arg date "$date_rfc3339" --arg notes "$NOTES" \
   --argjson platforms "$platforms" \
-  '{version: $version, date: $date, notes: $notes, platforms: $platforms}' \
+  '{version: $version, date: $date, pub_date: $date, notes: $notes, platforms: $platforms}' \
   > "$BUNDLES_DIR/latest.json"
 
 echo "make_update_feed: wrote $BUNDLES_DIR/latest.json ($signed_count platform(s))" >&2
