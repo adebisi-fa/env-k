@@ -79,7 +79,7 @@ fi
 
 # Set Version
 if [[ -z "${ENVKEY_CLI_VERSION}" ]]; then  
-  VERSION=$(curl -s "https://$BUCKET.s3.amazonaws.com/latest/cli-version.txt")
+  VERSION=$(curl -s "$BASE_URL/latest/cli-version.txt")
 else
   VERSION=$ENVKEY_CLI_VERSION
   echo "Using custom version $VERSION"
