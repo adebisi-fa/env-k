@@ -11,7 +11,7 @@
 - [x] 2.1 Scaffold `src-tauri/` (`tauri.conf.json`: productName `envk`, version `3.0.0`, `frontendDist` → built UI dist, main window max 1400x800 / min 850x650 / centered / bg `#404040`, default capabilities) and verify `npx tauri dev` opens a window rendering the built UI
 - [x] 2.2 Write `scripts/release/fetch_sidecars.sh` to download upstream `envkey-cli_2.5.0_<platform>.tar.gz` and envkey-source, verify each `.minisig` against `minisign.pub`, and place target-triple-named binaries in `src-tauri/binaries/` registered as `externalBin`; verify `minisign -V` passes for both and `tauri dev` still builds
 - [x] 2.3 Implement `core_proc::start_core` (spawn sidecar `core` subcommand, poll `http://127.0.0.1:19047` health, 60s timeout) and verify a dev launch reaches the UI login screen with the core process answering
-- [ ] 2.4 Set the window User-Agent `EnvKeyCoreProc|envk|<token>` (token via `keyring` crate) before navigation and verify the core process accepts an authenticated request end to end — SPIKE GATE: if WKWebView applies the UA too late, implement the UI fetch-wrapper fallback from design.md Decision 5 and record the outcome in design.md
+- [x] 2.4 Set the window User-Agent `EnvKeyCoreProc|envk|<token>` (token via `keyring` crate) before navigation and verify the core process accepts an authenticated request end to end — SPIKE GATE: if WKWebView applies the UA too late, implement the UI fetch-wrapper fallback from design.md Decision 5 and record the outcome in design.md
 
 ## 3. Bridge
 
