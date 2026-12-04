@@ -18,3 +18,19 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-shell = "2"
+pbkdf2 = "0.13.0"
+sha2 = "0.11.3"
+aes = "0.9.4"
+cbc = { version = "0.2.1", features = ["alloc"] }
+xsalsa20poly1305 = { version = "0.9.1", features = ["getrandom"] }
+base64 = "0.23.1"
+reqwest = { version = "0.13.5", default-features = false }
+
+# OS credential store, mirroring key_store.ts `needsKeytar` (keytar is only
+# used by the CLI on macOS/Windows; Linux uses the file fallback below).
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+keyring = "3"
+
+# Raw webkit2gtk handle for the runtime UA set (tauri has no UA setter).
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+webkit2gtk = "3.1"

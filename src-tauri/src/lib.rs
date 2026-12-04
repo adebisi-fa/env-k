@@ -1,10 +1,14 @@
 pub mod core_proc;
+pub mod ua_auth;
 
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
+use tauri::utils::config::Color;
+use tauri::{WebviewUrl, WebviewWindowBuilder};
 
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        .manage(ua_auth::AppState::default())
         .setup(|app| {
             // App menu: version label (disabled) + update check, wired for real in task 6.1.
             let version_item = MenuItemBuilder::with_id("version", "v3.0.0")
@@ -17,15 +21,32 @@ pub fn run() {
                 .build()?;
             app.set_menu(menu)?;
 
+            // The window moved from tauri.conf.json to here so it can carry the
+            // bridge stub as an initialization script (runs before any page
+            // script; replaced by the real bridge in task 3.2). Properties
+            // mirror the old config entry.
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+                .title("envk")
+                .inner_size(1400.0, 800.0)
+                .min_inner_size(850.0, 650.0)
+                .center()
+                .background_color(Color(0x40, 0x40, 0x40, 255))
+                .initialization_script(include_str!("bridge_stub.js"))
+                .build()?;
+
             // Start the bundled core process at launch (spec: core-process start
-            // on launch). Runs off the main thread because start_core blocks up
-            // to 60 s; the UI's own preloader polls the same health endpoint.
+            // on launch), then attach the UA-authenticated reload (task 2.4).
+            // Runs off the main thread because start_core blocks up to 60 s;
+            // the UI's own preloader covers the gap with the splash.
             // Error dialog on failure is task 4.3 — log only for now.
             let handle = app.handle().clone();
-            std::thread::spawn(move || {
-                if let Err(err) = core_proc::start_core(&handle) {
-                    eprintln!("[envk] core process failed to start: {err}");
+            std::thread::spawn(move || match core_proc::start_core(&handle) {
+                Ok(_) => {
+                    if let Err(err) = ua_auth::attach_user_agent(&handle) {
+                        eprintln!("[envk] could not attach UA-authenticated user agent: {err}");
+                    }
                 }
+                Err(err) => eprintln!("[envk] core process failed to start: {err}"),
             });
             Ok(())
         })
@@ -38,6 +59,7 @@ pub fn run() {
                 println!("[envk] menu: Check for Updates clicked — TODO(task 6.1)");
             }
         })
+        .invoke_handler(tauri::generate_handler![ua_auth::core_proc_http])
         .run(tauri::generate_context!())
         .expect("error while running envk");
 }

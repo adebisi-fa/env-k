@@ -8,17 +8,6 @@
     "frontendDist": "../src-tauri/frontend-dist"
   },
   "app": {
-    "windows": [
-      {
-        "title": "envk",
-        "width": 1400,
-        "height": 800,
-        "minWidth": 850,
-        "minHeight": 650,
-        "center": true,
-        "backgroundColor": "#404040"
-      }
-    ],
     "security": {
       "csp": null
     }
