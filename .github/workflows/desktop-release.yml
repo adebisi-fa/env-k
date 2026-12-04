@@ -95,8 +95,13 @@ jobs:
           echo "::warning::No committed sha256 sidecar pin for ${{ matrix.target }} — fetch_sidecars.sh will refuse it and this leg is expected to fail (continue-on-error) until pins are added."
 
       # Fail-fast for unpinned legs, before the expensive Node/UI steps.
+      # The upstream envkey S3 bucket is dead (404s), so a bare fetch here always
+      # dies cryptically on curl; require the mirror explicitly.
       - name: Fetch sidecar binaries (sha256-pinned + minisign-verified)
-        run: scripts/release/fetch_sidecars.sh "${{ matrix.target }}"
+        run: |
+          [ -n "${ENVKEY_ARTIFACTS_DIR:-}" ] \
+            || { echo "::error::upstream envkey S3 bucket is dead (404) — set ENVKEY_ARTIFACTS_DIR to the fork artifact mirror; the fetch cannot succeed without it"; exit 1; }
+          scripts/release/fetch_sidecars.sh "${{ matrix.target }}"
 
       - uses: actions/setup-node@v4
         with:
@@ -113,27 +118,30 @@ jobs:
           (cd public/app/client/ui && NODE_OPTIONS=--openssl-legacy-provider npx webpack)
           scripts/assemble_frontend_dist.sh
 
-      # tauri-action uploads every produced bundle to the run as an artifact
-      # (no release is created — no tagName/releaseId passed; publishing is task 7.3).
+      # uploadWorkflowArtifacts defaults to FALSE in v1, and with no
+      # tagName/releaseId the action uploads nothing unless it is set — this
+      # flag is what puts the bundles on the run. Release/S3 publishing is 7.3.
       - name: Build and bundle (tauri-action)
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          appName: envk
+          uploadWorkflowArtifacts: true
           args: --target ${{ matrix.target }}
 
       - name: Sign bundles and emit updater feed fragment
         if: env.TAURI_SIGNING_PRIVATE_KEY != ''
         run: |
           key=$(mktemp)
-          printf '%s' "$TAURI_SIGNING_PRIVATE_KEY" | base64 -d > "$key"
+          trap 'rm -f "$key"' EXIT
+          # openssl base64 -A: single-line base64, portable across GNU/BSD
+          # (GNU `base64 -d` is not the macOS syntax).
+          printf '%s' "$TAURI_SIGNING_PRIVATE_KEY" | openssl base64 -d -A > "$key"
           scripts/release/make_update_feed.sh \
             --version "$(jq -r .version src-tauri/tauri.conf.json)" \
             --bundles-dir "src-tauri/target/${{ matrix.target }}/release/bundle" \
             --base-url "https://envk-releases.s3.amazonaws.com/desktop" \
             --key "$key"
-          rm -f "$key"
 
       - name: Updater signing skipped (signer secret absent)
         if: env.TAURI_SIGNING_PRIVATE_KEY == ''

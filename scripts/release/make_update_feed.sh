@@ -54,6 +54,7 @@ done
 [ -d "$BUNDLES_DIR" ] || die "bundles-dir not a directory: $BUNDLES_DIR"
 [ -f "$KEY" ]         || die "key file not found: $KEY"
 command -v jq >/dev/null || die "jq is required"
+command -v openssl >/dev/null || die "openssl is required"
 
 # Absolute paths (the signer runs from REPO_ROOT, so bundle paths must be absolute).
 BUNDLES_DIR=$(cd "$BUNDLES_DIR" && pwd)
@@ -92,8 +93,10 @@ for file in "$BUNDLES_DIR"/*; do
 
   # Sign with the fork key. The key file is base64-encoded into the env var the
   # signer reads (tauri's `-k` wants base64 of the key file); never echoed.
+  # `openssl base64 -A` = single-line base64 like GNU `base64 -w0`, but also
+  # works on macOS/BSD (all three CI runners ship openssl).
   # `--app-version` binds version:X into the trusted comment.
-  ( cd "$REPO_ROOT" && TAURI_SIGNING_PRIVATE_KEY="$(base64 -w0 "$KEY")" \
+  ( cd "$REPO_ROOT" && TAURI_SIGNING_PRIVATE_KEY="$(openssl base64 -A -in "$KEY")" \
       npx tauri signer sign -p "" --app-version "$VERSION" "$file" ) >/dev/null
   [ -f "$file.sig" ] || die "signer produced no signature for $b"
   sig=$(cat "$file.sig")
