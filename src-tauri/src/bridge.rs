@@ -303,7 +303,7 @@ fn append_log_line(log_dir: &Path, line: &str) -> std::io::Result<()> {
 /// The desktop logger: same line to stdout and the app-log file (the TS
 /// `log()` writes to both). App-log dir per the brief: `tauri::path`
 /// `LogDir` (no 2.x Rust logger exists).
-fn desktop_log(app: &AppHandle, msg: &str, data: Option<&Value>) {
+pub(crate) fn desktop_log(app: &AppHandle, msg: &str, data: Option<&Value>) {
     let line = logger_line(&now_iso(), msg, data);
     println!("{line}");
     match app

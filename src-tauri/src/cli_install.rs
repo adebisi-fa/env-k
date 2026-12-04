@@ -95,10 +95,26 @@
 //! (minisign-fork.pub) is trusted for every version, the upstream key only
 //! for the pinned version the fork mirrors; the install.sh scripts carry the
 //! same policy and no longer skip verification when minisign is absent.
+//!
+//! 5.4 wires the startup trigger (`startup_install_check`): the TS fires
+//! `installMissingOrOutdatedCliTools` unawaited after window creation and
+//! before core start (startup.ts:11, main.ts:77-85) — mirrored as a
+//! background thread from `setup()` (lib.rs), so the window paint never
+//! waits on it. `Unknown` verdicts are logged and skipped, never treated as
+//! `Missing`. The TS `started/finished-cli-tools-install` webContents sends
+//! have no UI handler (dead in the preload bridge) — log lines instead.
+//! Dev-only `ENVK_CANDIDATE_DIRS` (debug builds) overrides the candidate
+//! dirs so the no-CLI launch is provable on hosts with a real system
+//! install. `run_version` gained a 5 s bound (5.1 minor).
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
+use serde_json::json;
+use tauri::AppHandle;
+
+use crate::bridge::desktop_log;
 use crate::version::{version_is_older, version_tuple};
 
 /// The two installable tools (TS `"cli" | "envkeysource"`, cli_tools.ts:232).
@@ -147,6 +163,23 @@ fn user_bin_dir() -> PathBuf {
     home.map_or_else(|| PathBuf::from("bin"), |h| PathBuf::from(h).join("bin"))
 }
 
+/// Candidate dirs for the check. Dev-only override `ENVK_CANDIDATE_DIRS`
+/// (colon-separated, `#[cfg(debug_assertions)]`): the 5.4 no-CLI-installed
+/// launch cannot be proven on a host whose real `/usr/local/bin` has
+/// envkey — point the override at an empty dir and the check sees
+/// `Missing`. Production path unchanged.
+fn candidate_dirs() -> Vec<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(dirs) = std::env::var_os("ENVK_CANDIDATE_DIRS") {
+        return std::env::split_paths(&dirs).collect();
+    }
+    if cfg!(windows) {
+        vec![user_bin_dir()]
+    } else {
+        vec![PathBuf::from("/usr/local/bin"), user_bin_dir()]
+    }
+}
+
 /// Candidate locations (TS `getBinPath` :281-314 + `getWindowsBin` :463):
 /// unix `/usr/local/bin` then the user bin install target (controller
 /// ruling); win32 `~/bin`. Since `check_status` is version-major, this
@@ -154,11 +187,7 @@ fn user_bin_dir() -> PathBuf {
 /// (equal-version system installs still win), `-v2` tier before the plain
 /// tier (TS :286-307).
 pub fn candidate_paths(tool: Tool) -> Vec<PathBuf> {
-    let dirs: Vec<PathBuf> = if cfg!(windows) {
-        vec![user_bin_dir()]
-    } else {
-        vec![PathBuf::from("/usr/local/bin"), user_bin_dir()]
-    };
+    let dirs = candidate_dirs();
     let ext = if cfg!(windows) { ".exe" } else { "" };
     let names: Vec<String> = match tool {
         Tool::Cli => vec![format!("envkey{ext}")],
@@ -248,18 +277,54 @@ pub fn check_tool(tool: Tool) -> Status {
     )
 }
 
+/// Bounded wait for `--version` (5.1 minor closed here: the 5.4 startup
+/// check runs on a background thread, and an unbounded exec could park it
+/// forever). Same deadline shape as `core_proc::bundled_version`.
+const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// TS `getCurrentVersion` (:316-334): `"<bin>" --version`, trimmed stdout;
-/// non-zero exit is an error. The TS `exec` has no timeout, neither does
-/// this — 5.4 runs the check on a background thread.
+/// non-zero exit is an error. Bounded by `VERSION_TIMEOUT` (the TS `exec`
+/// has no timeout — a hung candidate binary would otherwise hang the
+/// startup check thread).
 fn run_version(bin: &Path) -> Result<String, String> {
-    let output = std::process::Command::new(bin)
+    let mut child = std::process::Command::new(bin)
         .arg("--version")
-        .output()
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
         .map_err(|err| err.to_string())?;
-    if !output.status.success() {
-        return Err(format!("exited with {}", output.status));
+    let stdout = child.stdout.take();
+    let child = std::sync::Arc::new(std::sync::Mutex::new(child));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker_child = child.clone();
+    std::thread::spawn(move || {
+        // read_to_end first (no lock held): a hung child blocks here, and
+        // the timeout path can still reach the child through the mutex.
+        let mut buf = Vec::new();
+        if let Some(mut stdout) = stdout {
+            let _ = std::io::Read::read_to_end(&mut stdout, &mut buf);
+        }
+        let status = worker_child
+            .lock()
+            .map_err(|_| "version worker lock poisoned".to_string())
+            .and_then(|mut child| child.wait().map_err(|err| err.to_string()));
+        let _ = tx.send((buf, status));
+    });
+    match rx.recv_timeout(VERSION_TIMEOUT) {
+        Ok((buf, Ok(status))) if status.success() => {
+            Ok(String::from_utf8_lossy(&buf).trim().to_string())
+        }
+        Ok((_, Ok(status))) => Err(format!("exited with {status}")),
+        Ok((_, Err(err))) => Err(err),
+        Err(_) => {
+            // kill so the worker's read unblocks and the child is reaped;
+            // try_lock so the caller is bounded even if the worker holds it
+            if let Ok(mut child) = child.try_lock() {
+                let _ = child.kill();
+            }
+            Err(format!("`--version` timed out ({}s)", VERSION_TIMEOUT.as_secs()))
+        }
     }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
 /// Tauri sidecar stem — the `externalBin` names in tauri.conf.json.
@@ -596,6 +661,87 @@ pub fn install_bundled_tools(
     })
 }
 
+// ---- startup trigger (5.4) ----
+
+/// Separable trigger decision: install ONLY on `Missing | Outdated`.
+/// `Unknown` is logged and skipped — never treated as `Missing` (5.1
+/// deferred this policy to 5.4); `Current` never touches the filesystem
+/// (5.2 binding rule). Mirrors `install_tool`'s gate, which stays the
+/// enforcement point; this is the caller's decision + logging input.
+pub fn should_install(status: &Status) -> bool {
+    matches!(status, Status::Missing | Status::Outdated { .. })
+}
+
+fn tool_name(tool: Tool) -> &'static str {
+    match tool {
+        Tool::Cli => "envkey",
+        Tool::EnvkeySource => "envkey-source",
+    }
+}
+
+fn log_verdict(app: &AppHandle, tool: Tool, status: &Status) {
+    let name = tool_name(tool);
+    let msg = match status {
+        Status::Missing => format!("CLI check: {name} missing"),
+        Status::Current => format!("CLI check: {name} current"),
+        Status::Outdated { installed, bundled } => {
+            format!("CLI check: {name} outdated (installed {installed} < bundled {bundled})")
+        }
+        Status::Unknown { reason } => format!(
+            "CLI check: {name} status Unknown ({reason}) — skipping install (Unknown is never treated as Missing)"
+        ),
+    };
+    desktop_log(app, &msg, None);
+}
+
+/// 5.4 startup trigger — port of `installMissingOrOutdatedCliTools`
+/// (cli_tools.ts:23-105). The TS fires it UNAWAITED from `startup()`
+/// (startup.ts:11) right after `createWindow` (main.ts:77-79) and before
+/// `startCore`, so the window paint never waits on it; the fork mirrors the
+/// timing with a `std::thread::spawn` from `setup()` (lib.rs). The TS runs
+/// its checks via `Promise.all`; sequential here — same background-thread
+/// non-blocking property, fewer moving parts.
+///
+/// TS UI messages: the `started-cli-tools-install` /
+/// `finished-cli-tools-install` webContents sends (:65, :86) have NO
+/// handler in the preload bridge or the UI (dead sends) — the fork logs
+/// the substantive lines instead; the substantive TS log lines are kept
+/// verbatim. Autocomplete (`installCliAutocomplete`, :87-97) is not ported
+/// (writes shell rc files; out of the 5.4 brief).
+pub fn startup_install_check(app: &AppHandle) {
+    let cli = check_tool(Tool::Cli);
+    let envkeysource = check_tool(Tool::EnvkeySource);
+    log_verdict(app, Tool::Cli, &cli);
+    log_verdict(app, Tool::EnvkeySource, &envkeysource);
+
+    if !should_install(&cli) && !should_install(&envkeysource) {
+        desktop_log(app, "CLI tools already installed", None); // TS :103
+        return;
+    }
+    desktop_log(
+        app,
+        "CLI and/or envkey-source either not installed or not on latest version. \
+         Installation/update will be attempted in background now.",
+        None,
+    ); // TS :67-69
+    match install_bundled_tools(&cli, &envkeysource) {
+        Ok(outcome) => {
+            desktop_log(
+                app,
+                "CLI tools were installed on startup", // TS :84
+                Some(&json!({ "installed": outcome.installed })),
+            );
+            // 5.2 carry-forward: surface PATH guidance in the app log
+            if let Some(guidance) = &outcome.path_guidance {
+                desktop_log(app, guidance, None);
+            }
+        }
+        Err(err) => {
+            desktop_log(app, "CLI tools failed to install on startup", Some(&json!({ "err": err }))); // TS :100
+        }
+    }
+}
+
 // ---- download (5.3): signed artifact path ----
 
 /// Placeholder for the fork's own release storage — the upstream
@@ -866,6 +1012,21 @@ mod tests {
         // pins (CLI 2.5.0, envkey-source 2.4.3).
         assert_eq!(bundled_version(Tool::Cli), "2.5.0");
         assert_eq!(bundled_version(Tool::EnvkeySource), "2.4.3");
+    }
+
+    #[test]
+    fn startup_trigger_installs_only_missing_or_outdated() {
+        // 5.4 policy: Unknown is logged + skipped, never treated as Missing;
+        // Current (incl. newer-installed) never touches the filesystem.
+        assert!(should_install(&Status::Missing));
+        assert!(should_install(&Status::Outdated {
+            installed: "1.0.0".into(),
+            bundled: "2.0.0".into()
+        }));
+        assert!(!should_install(&Status::Current));
+        assert!(!should_install(&Status::Unknown {
+            reason: "boom".into()
+        }));
     }
 
     #[test]

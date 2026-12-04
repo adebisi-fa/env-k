@@ -36,6 +36,15 @@ pub fn run() {
                 .background_color(Color(0x40, 0x40, 0x40, 255))
                 .build()?;
 
+            // 5.4: background CLI install check. TS trigger timing:
+            // startup.ts:11 fires installMissingOrOutdatedCliTools()
+            // unawaited right after createWindow (main.ts:77) and before
+            // startCore — mirrored here: window built above, this thread
+            // starts before the core thread, and neither the paint nor the
+            // core start waits on it.
+            let install_app = app.handle().clone();
+            std::thread::spawn(move || cli_install::startup_install_check(&install_app));
+
             // Start the bundled core process at launch (spec: core-process start
             // on launch), then attach the UA-authenticated reload (task 2.4).
             // Runs off the main thread because start_core blocks up to 60 s;
