@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Overrides: ENVKEY_SOURCE_BUCKET, ENVKEY_SOURCE_VERSION
+# Overrides: ENVKEY_SOURCE_BASE_URL, ENVKEY_SOURCE_BUCKET, ENVKEY_SOURCE_VERSION
 
 set -e
 
@@ -10,7 +10,11 @@ PLATFORM=
 ARCH=
 BUCKET=
 VERSION=
-MINISIGN_PUBKEY=RWQ5lgVbbidOxaoIEsqZjbI6hHdS5Ri/SrDk9rNFFgiQZ4COuk6Li2HK
+# Fork key: signs every fork artifact. The upstream key stays trusted, but
+# only for the pinned upstream release the fork mirrors (below).
+MINISIGN_PUBKEY=RWQRY45/0xIMW3fXl1/FMObUEpz52SoCyJp2+bwGEBcsddlnPu12gnpk
+UPSTREAM_MINISIGN_PUBKEY=RWQ5lgVbbidOxaoIEsqZjbI6hHdS5Ri/SrDk9rNFFgiQZ4COuk6Li2HK
+PINNED_UPSTREAM_VERSION=2.4.3
 
 # Set platform
 case "$(uname -s)" in
@@ -65,6 +69,14 @@ else
   echo "Using custom bucket $BUCKET"
 fi
 
+# Set base URL
+if [[ -z "${ENVKEY_SOURCE_BASE_URL}" ]]; then
+  BASE_URL="https://$BUCKET.s3.amazonaws.com"
+else
+  BASE_URL=${ENVKEY_SOURCE_BASE_URL%/}
+  echo "Using custom base URL $BASE_URL"
+fi
+
 # Set Version
 if [[ -z "${ENVKEY_SOURCE_VERSION}" ]]; then  
   VERSION=$(curl -s "https://$BUCKET.s3.amazonaws.com/latest/envkeysource-version.txt")
@@ -87,7 +99,7 @@ cleanup () {
 }
 
 download_envkey () {
-  url="https://$BUCKET.s3.amazonaws.com/envkeysource/release_artifacts/${VERSION}/envkey-source_${VERSION}_${PLATFORM}_${ARCH}.tar.gz"
+  url="$BASE_URL/envkeysource/release_artifacts/${VERSION}/envkey-source_${VERSION}_${PLATFORM}_${ARCH}.tar.gz"
 
   mkdir envkey_source_install_tmp
   cd envkey_source_install_tmp
@@ -95,13 +107,26 @@ download_envkey () {
   echo "Downloading envkey-source tarball from $url"
   curl -s -L -o envkey-source.tar.gz "${url}"
 
-  if [ -x "$(command -v minisign)" ]; then
-    echo "minisign is installed--verifying artifact signature"
-    curl -s -L -o envkey-source.tar.gz.minisig "${url}.minisig"
-    { minisign -Vm envkey-source.tar.gz -P $MINISIGN_PUBKEY || { echo "Error: envkey-source.tar.gz signature invalid. Exiting with error." >&2; cleanup; exit 1; }; } && echo envkey-source.tar.gz verified
-  else 
-    echo "minisign is not installed--won't verify artifact signature"
+  # fail closed: no minisign, no install
+  if ! [ -x "$(command -v minisign)" ]; then
+    echo "Error: minisign is not installed. Refusing to install an unverified artifact -- install minisign and re-run." >&2
+    cleanup
+    exit 1
   fi
+  echo "minisign is installed--verifying artifact signature"
+  curl -s -L -o envkey-source.tar.gz.minisig "${url}.minisig"
+  verified=false
+  if minisign -Vm envkey-source.tar.gz -P "$MINISIGN_PUBKEY"; then
+    verified=true
+  elif [ "$VERSION" = "$PINNED_UPSTREAM_VERSION" ] && minisign -Vm envkey-source.tar.gz -P "$UPSTREAM_MINISIGN_PUBKEY"; then
+    verified=true
+  fi
+  if [ "$verified" != true ]; then
+    echo "Error: envkey-source.tar.gz signature invalid. Exiting with error." >&2
+    cleanup
+    exit 1
+  fi
+  echo envkey-source.tar.gz verified
 
   tar zxf envkey-source.tar.gz 1> /dev/null
 

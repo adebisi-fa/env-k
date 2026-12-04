@@ -90,6 +90,11 @@
 //! two-phase verify-then-install discipline as fetch_sidecars.sh and 2.2).
 //! Every failure (missing .minisig, bad signature, untrusted or unparseable
 //! key, tampered bytes) fails closed with the final path never created.
+//!
+//! 5.5 makes the trust list version-aware (`trusted_keys_for`): the fork key
+//! (minisign-fork.pub) is trusted for every version, the upstream key only
+//! for the pinned version the fork mirrors; the install.sh scripts carry the
+//! same policy and no longer skip verification when minisign is absent.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -649,12 +654,44 @@ pub fn artifact_urls(tool: Tool, version: &str) -> Option<(String, String)> {
     artifact_urls_with_base(&releases_base_url(), tool, version)
 }
 
-/// Keys trusted for artifact signatures (minisign.pub file contents). The
-/// upstream key is trusted for the pinned 2.5.0/2.4.3 artifacts; **5.5 adds
-/// the fork key as one more entry here** — `verify_artifact` accepts a
-/// signature from ANY key in the list, so that is a one-line change.
-pub fn trusted_artifact_keys() -> Vec<&'static str> {
-    vec![include_str!("../../minisign.pub")]
+/// The fork's minisign public key (`minisign-fork.pub` at the repo root;
+/// the secret lives outside the repo — CI secret store once it exists).
+/// Trusted for every artifact the fork publishes.
+const FORK_PUBLIC_KEY: &str = include_str!("../../minisign-fork.pub");
+
+/// The upstream EnvKey key (`minisign.pub` at the repo root). Trusted ONLY
+/// for the pinned version the fork mirrors — those artifacts predate the
+/// fork key (5.5 trust policy).
+const UPSTREAM_PUBLIC_KEY: &str = include_str!("../../minisign.pub");
+
+/// Version-aware trust policy (5.5): pinned version → `[fork, upstream]`,
+/// any other version → `[fork]` — an upstream-signed artifact for a version
+/// the fork did not mirror is rejected. Key material is parameters so the
+/// policy is testable with throwaway stand-in keys (the real secret is never
+/// used in tests).
+fn trusted_keys_for_version<'a>(
+    version: &str,
+    pinned: &str,
+    fork: &'a str,
+    upstream: &'a str,
+) -> Vec<&'a str> {
+    if version == pinned {
+        vec![fork, upstream]
+    } else {
+        vec![fork]
+    }
+}
+
+/// Keys trusted for `tool`'s `version` artifact signature (minisign.pub
+/// file contents, any-of). `pinned` is `bundled_version` — the version
+/// `fetch_sidecars.sh` mirrors from upstream (CLI 2.5.0, envkey-source 2.4.3).
+pub fn trusted_keys_for(tool: Tool, version: &str) -> Vec<&'static str> {
+    trusted_keys_for_version(
+        version,
+        bundled_version(tool),
+        FORK_PUBLIC_KEY,
+        UPSTREAM_PUBLIC_KEY,
+    )
 }
 
 /// Verify `bytes` against `minisig` (the text of an `<asset>.minisig` file)
@@ -791,7 +828,7 @@ pub fn download_and_install(tool: Tool, version: &str, bin_dir: &Path) -> Result
         version,
         bin_dir,
         &v1_scan_dirs(bin_dir),
-        &trusted_artifact_keys(),
+        &trusted_keys_for(tool, version),
         http_fetch,
     )
 }
@@ -1476,14 +1513,19 @@ mod tests {
 
     /// A signed fake release: (asset tarball, .minisig text, signer).
     fn signed_release(tool: Tool) -> (Vec<u8>, String, Signer) {
+        let signer = Signer::generate();
+        let (tarball, sig) = signed_release_with(tool, &signer);
+        (tarball, sig, signer)
+    }
+
+    fn signed_release_with(tool: Tool, signer: &Signer) -> (Vec<u8>, String) {
         let (inner_name, inner_bytes) = match tool {
             Tool::Cli => ("envkey", b"fake-new-cli".as_slice()),
             Tool::EnvkeySource => ("envkey-source", b"fake-new-source".as_slice()),
         };
         let tarball = tar_gz(inner_name, inner_bytes);
-        let signer = Signer::generate();
         let sig = signer.sign(&tarball);
-        (tarball, sig, signer)
+        (tarball, sig)
     }
 
     /// Stub storage: match on URL suffix (see `release_paths`); absent ->
@@ -1496,7 +1538,12 @@ mod tests {
     /// rejection is total: Err (mentioning `why`), the final install path
     /// never created, and the bin dir left completely empty (no temp
     /// leftovers either).
-    fn assert_rejected(tool: Tool, files: Vec<(String, Vec<u8>)>, trusted: &[String], why: &str) {
+    fn assert_rejected(
+        tool: Tool,
+        files: Vec<(String, Vec<u8>)>,
+        trusted: &[impl AsRef<str>],
+        why: &str,
+    ) {
         let dir = temp_dir("dl-reject");
         let result = download_verify_install(
             tool,
@@ -1546,12 +1593,13 @@ mod tests {
     }
 
     #[test]
-    fn embedded_upstream_key_is_parseable() {
-        // fail-closed sanity: if the shipped key did not parse, every
+    fn embedded_trusted_keys_are_parseable() {
+        // fail-closed sanity: if a shipped key did not parse, every
         // download would die in verify_artifact
-        let key = trusted_artifact_keys().into_iter().next().unwrap();
-        let line = key.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap();
-        minisign_verify::PublicKey::from_base64(line).expect("embedded upstream key parses");
+        for key in [FORK_PUBLIC_KEY, UPSTREAM_PUBLIC_KEY] {
+            let line = key.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap();
+            minisign_verify::PublicKey::from_base64(line).expect("embedded key parses");
+        }
     }
 
     #[test]
@@ -1658,6 +1706,113 @@ mod tests {
             &[upstream.public_key().as_str(), fork.public_key().as_str()]
         )
         .is_ok());
+    }
+
+    // ---- version-aware trust (5.5) ----
+
+    #[test]
+    fn trust_policy_pinned_adds_upstream_otherwise_fork_only() {
+        assert_eq!(
+            trusted_keys_for_version("2.5.0", "2.5.0", "FORK", "UPSTREAM"),
+            ["FORK", "UPSTREAM"]
+        );
+        assert_eq!(
+            trusted_keys_for_version("2.5.1", "2.5.0", "FORK", "UPSTREAM"),
+            ["FORK"]
+        );
+    }
+
+    #[test]
+    fn production_trust_policy_uses_pinned_bundled_versions() {
+        // pinned (== bundled) -> [fork, upstream]; anything else -> [fork]
+        for tool in [Tool::Cli, Tool::EnvkeySource] {
+            assert_eq!(
+                trusted_keys_for(tool, bundled_version(tool)),
+                [FORK_PUBLIC_KEY, UPSTREAM_PUBLIC_KEY]
+            );
+            assert_eq!(trusted_keys_for(tool, "9.9.9"), [FORK_PUBLIC_KEY]);
+        }
+    }
+
+    /// The three required cases run end-to-end through
+    /// `download_verify_install` with the policy list and throwaway
+    /// stand-in keys (the real fork secret is never used in tests).
+
+    #[test]
+    fn fork_signed_artifact_installs_at_non_pinned_version() {
+        let fork = Signer::generate();
+        let upstream = Signer::generate(); // throwaway upstream stand-in
+        let (tarball, sig) = signed_release_with(Tool::Cli, &fork);
+        let fork_pk = fork.public_key();
+        let upstream_pk = upstream.public_key();
+        let keys = trusted_keys_for_version("9.9.9", "2.5.0", &fork_pk, &upstream_pk);
+        assert_eq!(keys.len(), 1, "non-pinned version is fork-expected");
+        let (asset_path, sig_path) = release_paths(Tool::Cli, "9.9.9");
+        let dir = temp_dir("trust-fork");
+        let target = download_verify_install(
+            Tool::Cli,
+            "9.9.9",
+            &dir,
+            &[dir.clone()],
+            &keys,
+            stub_storage(vec![(asset_path, tarball), (sig_path, sig.into_bytes())]),
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"fake-new-cli");
+    }
+
+    #[test]
+    fn unsigned_artifact_rejected_by_trust_policy() {
+        let fork = Signer::generate();
+        let upstream = Signer::generate();
+        let fork_pk = fork.public_key();
+        let upstream_pk = upstream.public_key();
+        let keys = trusted_keys_for_version("9.9.9", "2.5.0", &fork_pk, &upstream_pk);
+        let (tarball, _sig, _signer) = signed_release(Tool::Cli);
+        let (asset_path, _sig_path) = release_paths(Tool::Cli, "9.9.9");
+        // asset present, .minisig absent (404) -> fail closed, nothing written
+        assert_rejected(Tool::Cli, vec![(asset_path, tarball)], &keys, "signature not found");
+    }
+
+    #[test]
+    fn upstream_signed_rejected_when_version_not_pinned() {
+        let fork = Signer::generate();
+        let upstream = Signer::generate();
+        let (tarball, sig) = signed_release_with(Tool::Cli, &upstream);
+        let fork_pk = fork.public_key();
+        let upstream_pk = upstream.public_key();
+        let keys = trusted_keys_for_version("9.9.9", "2.5.0", &fork_pk, &upstream_pk);
+        let (asset_path, sig_path) = release_paths(Tool::Cli, "9.9.9");
+        assert_rejected(
+            Tool::Cli,
+            vec![(asset_path, tarball), (sig_path, sig.into_bytes())],
+            &keys,
+            "did not verify",
+        );
+    }
+
+    #[test]
+    fn upstream_signed_installs_at_pinned_version() {
+        // the fallback half of the policy: upstream key still works for the
+        // pinned artifacts the fork mirrors
+        let fork = Signer::generate();
+        let upstream = Signer::generate();
+        let (tarball, sig) = signed_release_with(Tool::Cli, &upstream);
+        let fork_pk = fork.public_key();
+        let upstream_pk = upstream.public_key();
+        let keys = trusted_keys_for_version("2.5.0", "2.5.0", &fork_pk, &upstream_pk);
+        let (asset_path, sig_path) = release_paths(Tool::Cli, "2.5.0");
+        let dir = temp_dir("trust-pinned");
+        let target = download_verify_install(
+            Tool::Cli,
+            "2.5.0",
+            &dir,
+            &[dir.clone()],
+            &keys,
+            stub_storage(vec![(asset_path, tarball), (sig_path, sig.into_bytes())]),
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"fake-new-cli");
     }
 
     /// Optional smoke (brief): the real `http_fetch` (reqwest) against a
