@@ -36,9 +36,13 @@
 //!   `Current` verdict — including a *newer* installed version — and
 //!   `Unknown` never touch the filesystem. Porting TS's `status != Current`
 //!   would silently reintroduce the downgrade.
-//! - Target dir (`install` :364-377): darwin/linux `/usr/local/bin`, win32
-//!   `~/bin` — the same dir `candidate_paths` reads, so a completed install
-//!   flips the next check to `Current`.
+//! - Target dir: `~/bin` on ALL platforms — deliberate deviation from the
+//!   TS `install` switch (:364-377, darwin/linux `/usr/local/bin`): the task
+//!   text says "user bin dir" and non-root users cannot sudo into
+//!   `/usr/local/bin` (controller ruling). `candidate_paths` keeps
+//!   `/usr/local/bin` first on unix so existing system installs still win,
+//!   and includes the user bin dir so a completed install flips the next
+//!   check to `Current` (no Missing→install→Missing loop).
 //! - v1 collision (`install` :353-362 + `getBinPath` :286-307): when a v1
 //!   `envkey-source` is installed the bundled v2 lands as
 //!   `envkey-source-v2` (the TS renames the source file first; picking the
@@ -53,8 +57,9 @@
 //!   (sudo-prompt `mklink`, admin-gated in the TS) is skipped, marked below.
 //! - PATH handling: the TS edits no shell rc files and never touches PATH —
 //!   no rc mutation here either; `path_guidance` returns guidance text when
-//!   the bin dir is not on PATH (unix `/usr/local/bin` normally is; win32
-//!   `~/bin` is not).
+//!   the bin dir is not on PATH and `install_bundled_tools` surfaces it
+//!   (the user bin dir is commonly off PATH on unix and win32 alike — the TS
+//!   never needed guidance because it installed to `/usr/local/bin`).
 //! - Not ported: `envkey-keytar.node` copy (:482 — Electron CLI packaging
 //!   artifact; the sidecar CLI is self-contained), shell autocomplete
 //!   (:87-97, :196-220 — runs the installed CLI, writes shell rc; 5.4
@@ -98,32 +103,41 @@ pub fn bundled_version(tool: Tool) -> &'static str {
     raw.trim()
 }
 
-/// win32 user bin dir — TS `getWindowsBin` (:463):
-/// `path.resolve(os.homedir(), "bin")`; os.homedir() reads USERPROFILE on
-/// win32.
-fn windows_bin_dir() -> PathBuf {
-    std::env::var_os("USERPROFILE")
-        .or_else(|| std::env::var_os("HOME"))
-        .map_or_else(|| PathBuf::from("bin"), |home| PathBuf::from(home).join("bin"))
+/// User bin dir `~/bin` — TS `getWindowsBin` (:463) on win32
+/// (`os.homedir()` reads USERPROFILE there); the fork's unix install
+/// target too (controller ruling: task text "user bin dir", no sudo
+/// dependency).
+fn user_bin_dir() -> PathBuf {
+    let home = if cfg!(windows) {
+        std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))
+    } else {
+        std::env::var_os("HOME")
+    };
+    home.map_or_else(|| PathBuf::from("bin"), |h| PathBuf::from(h).join("bin"))
 }
 
 /// Candidate install locations, in priority order (TS `getBinPath`
 /// :281-314 + `getWindowsBin` :463). envkey-source checks the `-v2` name
 /// first so a coexisting v1 install is not mistaken for the bundled tool.
+/// Unix adds the user bin dir (the install target) AFTER `/usr/local/bin`,
+/// so an existing system install still wins the check (controller ruling).
 pub fn candidate_paths(tool: Tool) -> Vec<PathBuf> {
-    let dir: PathBuf = if cfg!(windows) {
-        windows_bin_dir()
+    let dirs: Vec<PathBuf> = if cfg!(windows) {
+        vec![user_bin_dir()]
     } else {
-        PathBuf::from("/usr/local/bin")
+        vec![PathBuf::from("/usr/local/bin"), user_bin_dir()]
     };
     let ext = if cfg!(windows) { ".exe" } else { "" };
-    match tool {
-        Tool::Cli => vec![dir.join(format!("envkey{ext}"))],
+    let names: Vec<String> = match tool {
+        Tool::Cli => vec![format!("envkey{ext}")],
         Tool::EnvkeySource => vec![
-            dir.join(format!("envkey-source-v2{ext}")),
-            dir.join(format!("envkey-source{ext}")),
+            format!("envkey-source-v2{ext}"),
+            format!("envkey-source{ext}"),
         ],
-    }
+    };
+    dirs.iter()
+        .flat_map(|dir| names.iter().map(|name| dir.join(name)))
+        .collect()
 }
 
 /// Pure decision (the injectable seam): first existing candidate wins; its
@@ -239,16 +253,13 @@ pub fn sidecar_path(tool: Tool) -> Option<PathBuf> {
     dev.exists().then_some(dev)
 }
 
-/// Install target dir — TS `install` platform switch (:364-377):
-/// darwin/linux `/usr/local/bin`, win32 `~/bin`. The TS `default:` throw for
-/// unsupported platforms is unreachable here (the fork builds only these
-/// three). Same dir the 5.1 `candidate_paths` check reads.
+/// Install target dir — `~/bin` on all platforms (controller ruling: the
+/// task text says "user bin dir"; the TS darwin/linux `/usr/local/bin`
+/// switch (:364-377) would need sudo for non-root users — see module docs).
+/// Always among the `candidate_paths` check locations, so a completed
+/// install flips the next check to `Current`.
 pub fn install_bin_dir() -> PathBuf {
-    if cfg!(windows) {
-        windows_bin_dir()
-    } else {
-        PathBuf::from("/usr/local/bin")
-    }
+    user_bin_dir()
 }
 
 /// Installed file name. `v2` implements the TS v1-collision rule
@@ -377,10 +388,11 @@ fn make_es_link(_target: &Path, _link: &Path) -> Option<PathBuf> {
 }
 
 /// PATH handling (brief: "mirror the TS"). The TS edits no shell rc files
-/// and never touches PATH: unix installs land in `/usr/local/bin` (already
-/// on every shell's PATH), win32 lands in `~/bin` with no handling at all.
-/// Ported decision: no rc mutation anywhere; when the install dir is not on
-/// `path_var`, return guidance text for 5.4 to show the user.
+/// and never touches PATH: it installed to `/usr/local/bin` (already on
+/// every shell's PATH), so it needed no guidance. The fork installs to
+/// `~/bin` (controller ruling), which is commonly off PATH on unix and
+/// win32 alike — so: no rc mutation anywhere, and when the install dir is
+/// not on `path_var`, return guidance text for the user.
 pub fn path_guidance(bin_dir: &Path, path_var: Option<&OsStr>) -> Option<String> {
     let on_path = std::env::split_paths(path_var.unwrap_or_default()).any(|p| p == bin_dir);
     (!on_path).then(|| {
@@ -428,17 +440,42 @@ pub fn install_tool(
     Ok(Some(target))
 }
 
+/// What `install_bundled_tools` did.
+#[derive(Debug)]
+pub struct InstallOutcome {
+    /// Binaries written this run (empty when everything was `Current`).
+    pub installed: Vec<PathBuf>,
+    /// Set when something was installed and the bin dir is not on PATH —
+    /// text for the UI (`~/bin` is commonly off PATH; the TS never needed
+    /// this because it installed to `/usr/local/bin`).
+    pub path_guidance: Option<String>,
+}
+
 /// Startup entry point for 5.4: install each tool whose 5.1 verdict says
 /// so, entirely from the bundled sidecars (offline). The TS wraps this in
 /// `started-cli-tools-install` / `finished-cli-tools-install` emits
 /// (:65, :86) — that is the 5.4 wiring's job, not this function's.
-pub fn install_bundled_tools(cli: &Status, envkeysource: &Status) -> Result<Vec<PathBuf>, String> {
+pub fn install_bundled_tools(
+    cli: &Status,
+    envkeysource: &Status,
+) -> Result<InstallOutcome, String> {
     let bin_dir = install_bin_dir();
     let mut installed = Vec::new();
     for (tool, status) in [(Tool::Cli, cli), (Tool::EnvkeySource, envkeysource)] {
         installed.extend(install_tool(tool, status, &bin_dir)?);
     }
-    Ok(installed)
+    // guidance only matters right after a write into a dir the user's
+    // terminals cannot see yet
+    let path_guidance = (!installed.is_empty())
+        .then(|| path_guidance(&bin_dir, std::env::var_os("PATH").as_deref()))
+        .flatten();
+    if let Some(text) = &path_guidance {
+        println!("[envk] {text}");
+    }
+    Ok(InstallOutcome {
+        installed,
+        path_guidance,
+    })
 }
 
 #[cfg(test)]
@@ -481,16 +518,24 @@ mod tests {
         if cfg!(windows) {
             return; // win32 dirs depend on USERPROFILE; logic is the same shape
         }
+        let home = PathBuf::from(std::env::var_os("HOME").expect("HOME set for tests"));
+        // system dir first (existing installs win), then the fork's user
+        // bin install target appended (controller ruling)
         assert_eq!(
             candidate_paths(Tool::Cli),
-            [PathBuf::from("/usr/local/bin/envkey")]
+            [
+                PathBuf::from("/usr/local/bin/envkey"),
+                home.join("bin/envkey"),
+            ]
         );
-        // -v2 checked first (TS cli_tools.ts:286-307)
+        // -v2 checked first within each dir (TS cli_tools.ts:286-307)
         assert_eq!(
             candidate_paths(Tool::EnvkeySource),
             [
                 PathBuf::from("/usr/local/bin/envkey-source-v2"),
-                PathBuf::from("/usr/local/bin/envkey-source")
+                PathBuf::from("/usr/local/bin/envkey-source"),
+                home.join("bin/envkey-source-v2"),
+                home.join("bin/envkey-source"),
             ]
         );
     }
@@ -634,11 +679,14 @@ mod tests {
     }
 
     #[test]
-    fn install_targets_match_ts() {
+    fn install_targets_match_spec() {
         if cfg!(windows) {
             return; // win32 dir depends on USERPROFILE; shape is the same
         }
-        assert_eq!(install_bin_dir(), PathBuf::from("/usr/local/bin"));
+        // controller ruling: user bin dir on all platforms (task text
+        // "copy to user bin dir"; no sudo dependency)
+        let home = PathBuf::from(std::env::var_os("HOME").expect("HOME set for tests"));
+        assert_eq!(install_bin_dir(), home.join("bin"));
         assert_eq!(install_name(Tool::Cli, false), "envkey");
         assert_eq!(install_name(Tool::EnvkeySource, false), "envkey-source");
         assert_eq!(install_name(Tool::EnvkeySource, true), "envkey-source-v2");
@@ -705,6 +753,29 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(names, [std::ffi::OsString::from("envkey")]);
+    }
+
+    /// No Missing→install→Missing loop when 5.4 wires check+install: the
+    /// install target is in the check's candidate list, and a fresh install
+    /// into a user bin dir reads back as `Current` (real sidecar copy, real
+    /// `--version` exec).
+    #[cfg(unix)] // windows cannot exec the copied binary on this host
+    #[test]
+    fn user_bin_install_is_found_by_check() {
+        assert!(candidate_paths(Tool::Cli).contains(&install_bin_dir().join("envkey")));
+        let dir = temp_dir("loop");
+        install_tool(Tool::Cli, &Status::Missing, &dir)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            check_status(
+                &[dir.join("envkey")],
+                bundled_version(Tool::Cli),
+                |p| p.exists(),
+                run_version,
+            ),
+            Status::Current
+        );
     }
 
     #[test]
@@ -817,10 +888,18 @@ mod tests {
             println!("PATH={} {name} --version -> {got}", bin.display());
         }
 
-        // the installed binaries flip the 5.1 check to Current
+        // the check finds both installs in the user bin dir — closes the
+        // loop (no Missing→install→Missing when 5.4 wires check+install)
         let status = check_status(
             &[bin.join("envkey")],
             bundled_version(Tool::Cli),
+            |p| p.exists(),
+            run_version,
+        );
+        assert_eq!(status, Status::Current);
+        let status = check_status(
+            &[bin.join("envkey-source-v2"), bin.join("envkey-source")],
+            bundled_version(Tool::EnvkeySource),
             |p| p.exists(),
             run_version,
         );
