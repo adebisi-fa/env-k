@@ -15,7 +15,7 @@
 
 ## 3. Bridge
 
-- [ ] 3.1 Implement bridge commands in `src-tauri/src/bridge.rs`: `choose_file_path`, `choose_file`, `choose_dir` (dialog plugin), `quit` (process plugin), `ui_logger` (append to app-log file), `report_error` (spawn sidecar `core report-error`), `report_error_dialog`; verify with `cargo test` for the log-append and CLI-spawn argument logic and a manual dialog smoke test
+- [x] 3.1 Implement bridge commands in `src-tauri/src/bridge.rs`: `choose_file_path`, `choose_file`, `choose_dir` (dialog plugin), `quit` (process plugin), `ui_logger` (append to app-log file), `report_error` (spawn sidecar `core report-error`), `report_error_dialog`; verify with `cargo test` for the log-append and CLI-spawn argument logic and a manual dialog smoke test
 - [ ] 3.2 Create `public/app/client/ui/src/lib/desktop_bridge.ts` assigning the `window.electron` shim over `invoke`/`listen` (drop `openStripeForm`/`closeStripeForm`/`registerCloseStripeFormHandler` and hide the billing entry points) and verify the UI builds and the 19 existing `window.electron` call sites are untouched (`git diff` shows no edits in `components/`)
 - [ ] 3.3 Wire shell→UI events (`upgrade-available|progress|complete|error`, `core-process-alive`, `lost-core-process`) with a dev-only emit-test command and verify each registered UI handler fires (visible in UI console/log)
 
