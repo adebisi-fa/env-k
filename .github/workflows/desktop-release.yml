@@ -14,6 +14,11 @@
 #    fork re-hosts the tarballs + .minisig files and the fetch step points
 #    ENVKEY_ARTIFACTS_DIR at that mirror (the script's documented mirror
 #    interface). Tracked in the task-7.1 report's unproven/blocked list.
+# 3. macOS codesign + notarization (task 7.2) is WIRED BUT UNPROVEN: no Apple
+#    Developer ID secrets exist for the fork yet. Without them the mac legs
+#    ship UNSIGNED, un-notarized bundles (a logged ::warning:: says so); the
+#    codesign/spctl/notarytool proof steps only run once the secrets exist and
+#    have never executed. See task-7.2-report.md.
 name: desktop-release
 
 on:
@@ -118,6 +123,39 @@ jobs:
           (cd public/app/client/ui && NODE_OPTIONS=--openssl-legacy-provider npx webpack)
           scripts/assemble_frontend_dist.sh
 
+      # macOS codesign + notarization wiring (task 7.2). tauri-cli reads the
+      # APPLE_* vars natively during bundling: with APPLE_CERTIFICATE (base64
+      # .p12) + APPLE_CERTIFICATE_PASSWORD it imports a temp keychain and signs
+      # with Developer ID; with APPLE_ID + APPLE_PASSWORD (app-specific) +
+      # APPLE_TEAM_ID it additionally notarizes + staples automatically.
+      # The vars must be ABSENT — not present-but-empty — when unconfigured:
+      # tauri-bundler checks var_os(), so an empty APPLE_CERTIFICATE makes it
+      # run `security import` on an empty .p12 and the mac leg dies. Hence the
+      # secrets are exported to $GITHUB_ENV here, only when non-empty, instead
+      # of being mapped at workflow level like the updater key. (secrets.* is
+      # not available in step `if:`, so the skip branch lives inside the step.)
+      - name: Configure macOS codesign + notarization
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          missing=()
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            val="${!v:-}"
+            [ -n "$val" ] || { missing+=("$v"); continue; }
+            # delimiter form: safe for multiline values in $GITHUB_ENV
+            printf '%s<<%s_EOF\n%s\n%s_EOF\n' "$v" "$v" "$val" "$v" >> "$GITHUB_ENV"
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::warning::Apple secret(s) unset: ${missing[*]} — whatever they cover is NOT done: no APPLE_CERTIFICATE(+PASSWORD) => bundles UNSIGNED; no APPLE_ID/APPLE_PASSWORD/APPLE_TEAM_ID => NOT notarized. Gatekeeper will block affected downloads."
+          else
+            echo "All Apple secrets present — tauri will codesign + notarize during bundle."
+          fi
+
       # uploadWorkflowArtifacts defaults to FALSE in v1, and with no
       # tagName/releaseId the action uploads nothing unless it is set — this
       # flag is what puts the bundles on the run. Release/S3 publishing is 7.3.
@@ -128,6 +166,46 @@ jobs:
         with:
           uploadWorkflowArtifacts: true
           args: --target ${{ matrix.target }}
+
+      # Post-build proof that signing ACTUALLY happened (task 7.2) — a green
+      # tauri build alone proves nothing. Gated on env.APPLE_CERTIFICATE, which
+      # only exists when the Configure step above exported a real secret, so
+      # these steps are skipped (not failed) on unsigned runs.
+      - name: Verify code signature (macOS)
+        if: runner.os == 'macOS' && env.APPLE_CERTIFICATE != ''
+        run: |
+          bundle_dir="src-tauri/target/${{ matrix.target }}/release/bundle/macos"
+          app="$bundle_dir/envk.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          # fail unless a Developer ID authority is actually on the bundle
+          codesign -dvv "$app" 2>&1 | grep -E '^(Authority|TeamIdentifier)='
+          spctl --assess --type execute --verbose=4 "$app"
+          dmg=("$bundle_dir"/*.dmg)
+          [ -e "${dmg[0]}" ] || { echo "::error::no .dmg found in $bundle_dir"; exit 1; }
+          spctl --assess --type install --verbose=4 "${dmg[0]}"
+
+      # Apple ACCEPTANCE proof — a submission existing is not enough; the
+      # status must be Accepted. notarytool history lists the team's
+      # submissions newest-first, so [0] is this run's; the two mac legs can
+      # interleave submissions, but both must be Accepted, so the check stays
+      # valid — it proves "an Accepted submission from this run window", not
+      # a per-artifact UUID match (per-artifact proof would need the submission
+      # UUID the bundler logs during build).
+      - name: Notarization status check (macOS)
+        if: runner.os == 'macOS' && env.APPLE_ID != '' && env.APPLE_PASSWORD != '' && env.APPLE_TEAM_ID != ''
+        run: |
+          json="$(xcrun notarytool history \
+            --apple-id "$APPLE_ID" \
+            --password "$APPLE_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" \
+            --output-format json)"
+          status="$(printf '%s' "$json" | jq -r '.submissions[0].status // "none"')"
+          if [ "$status" != "Accepted" ]; then
+            printf '%s\n' "$json"
+            echo "::error::latest notarytool submission status is \"$status\", expected \"Accepted\" — artifact NOT notarized"
+            exit 1
+          fi
+          echo "notarization Accepted: $(printf '%s' "$json" | jq -r '.submissions[0].id')"
 
       - name: Sign bundles and emit updater feed fragment
         if: env.TAURI_SIGNING_PRIVATE_KEY != ''
