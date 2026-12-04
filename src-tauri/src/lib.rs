@@ -2,18 +2,21 @@ pub mod bridge;
 pub mod cli_install;
 pub mod core_proc;
 pub mod ua_auth;
+pub mod updater;
 pub mod version;
 
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::utils::config::Color;
-use tauri::{WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        // config from tauri.conf.json plugins.updater (fork pubkey + feed)
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(ua_auth::AppState::default())
         .setup(|app| {
-            // App menu: version label (disabled) + update check, wired for real in task 6.1.
+            // App menu: version label (disabled) + update check (wired in 6.1).
             let version_item = MenuItemBuilder::with_id("version", "v3.0.0")
                 .enabled(false)
                 .build(app)?;
@@ -70,13 +73,17 @@ pub fn run() {
             }
             Ok(())
         })
-        .on_page_load(|_webview, event| {
+        .on_page_load(|webview, event| {
             println!("[envk] page load {:?} {}", event.event(), event.url());
+            // TS main.ts:83 — the update check loop starts after the UI
+            // loads (loadUi().then(...)), once (updater::LOOP_STARTED).
+            if event.event() == tauri::webview::PageLoadEvent::Finished {
+                updater::ensure_check_loop_started(webview.app_handle().clone());
+            }
         })
-        .on_menu_event(|_app, event| {
+        .on_menu_event(|app, event| {
             if event.id() == "check-updates" {
-                // TODO(task 6.1): wire to the updater
-                println!("[envk] menu: Check for Updates clicked — TODO(task 6.1)");
+                updater::check_from_menu(app.clone());
             }
         })
         .invoke_handler(tauri::generate_handler![

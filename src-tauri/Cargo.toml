@@ -44,6 +44,9 @@ tar = "0.4"
 rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
 # ISO-8601 timestamps for the logger line format (already in the lock).
 time = { version = "0.3", features = ["formatting", "macros"] }
+# auto-update check (6.1): feed + fork pubkey in tauri.conf.json
+# plugins.updater; verifies manifests with minisign (same keypair as 5.5).
+tauri-plugin-updater = "2.14.1"
 
 # OS credential store, mirroring key_store.ts `needsKeytar` (keytar is only
 # used by the CLI on macOS/Windows; Linux uses the file fallback below).
