@@ -27,7 +27,7 @@
 
 ## 5. CLI tool install
 
-- [ ] 5.1 Port the installed-vs-bundled version check for CLI and envkey-source to `cli_install.rs` and verify `cargo test` covers missing/outdated/current cases
+- [x] 5.1 Port the installed-vs-bundled version check for CLI and envkey-source to `cli_install.rs` and verify `cargo test` covers missing/outdated/current cases
 - [ ] 5.2 Implement offline install from bundled sidecars (copy to user bin dir, chmod, per-platform PATH handling) and verify with a temp-HOME run that `envkey` and `envkey-source` execute afterward
 - [ ] 5.3 Implement the S3 download path (reqwest + minisign-verify against the embedded pubkey, reject on mismatch) and verify `cargo test` rejects a tampered-artifact fixture before touching the filesystem
 - [ ] 5.4 Run the install check in the background at startup without blocking window render and verify a dev launch with no CLI installed shows the UI immediately and installs the CLI within seconds
