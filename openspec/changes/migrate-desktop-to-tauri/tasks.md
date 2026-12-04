@@ -37,7 +37,7 @@
 
 - [x] 6.1 Register the updater plugin (embedded pubkey, feed endpoint config) plus periodic check loop and menu "Check for Updates" with up-to-date feedback and verify a menu check against a local static feed reports "up to date"
 - [x] 6.2 Implement user-confirmed download/install with progress and error events to the UI and verify against a local feed serving a bumped build: progress events arrive, the app restarts into the new version, and a broken download yields an update-error event
-- [ ] 6.3 Write `scripts/release/make_update_feed.sh` (`tauri signer sign` each bundle, emit Tauri-format `latest.json` with `version/date/notes/platforms`) and verify the generated JSON parses and matches the schema the 6.2 flow consumes
+- [x] 6.3 Write `scripts/release/make_update_feed.sh` (`tauri signer sign` each bundle, emit Tauri-format `latest.json` with `version/date/notes/platforms`) and verify the generated JSON parses and matches the schema the 6.2 flow consumes
 
 ## 7. Packaging and release CI
 
