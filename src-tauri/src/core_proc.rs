@@ -321,6 +321,9 @@ fn escalate_stale_stop(
             kill_pid(pid);
         }
         kill_port();
+        // Deviation from TS core_proc.ts:34 (unconditional second stop): we only
+        // re-stop when the core is still alive — same outcome, skips ~7s of
+        // retry sleeps when the first stop already worked.
         stop_res = stop_http();
     }
     let mut i = 0;

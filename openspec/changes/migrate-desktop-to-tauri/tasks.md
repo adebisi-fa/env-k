@@ -22,7 +22,7 @@
 ## 4. Core process management
 
 - [x] 4.1 Implement the health-monitor loop (2s interval; on death emit `lost-core-process`, restart, emit `core-process-alive`) with an injectable health check and verify `cargo test` covers alive→lost→alive transitions
-- [ ] 4.2 Implement stale-version upgrade (query running core version; if older than bundled: graceful stop → kill owned pid → last-resort `lsof -ti :19047` kill → start bundled version) and verify by starting an old core manually, launching the app, and seeing the bundled version answer the health check
+- [x] 4.2 Implement stale-version upgrade (query running core version; if older than bundled: graceful stop → kill owned pid → last-resort `lsof -ti :19047` kill → start bundled version) and verify by starting an old core manually, launching the app, and seeing the bundled version answer the health check
 - [ ] 4.3 Show a native error dialog with failure details when the core process cannot start within timeout and verify by pointing the core path at a failing binary and observing the dialog instead of a silent exit
 
 ## 5. CLI tool install
