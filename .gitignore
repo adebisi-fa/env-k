@@ -78,6 +78,7 @@ go.mod.public
 # for testing app auto-detection with CLI
 .envkey
 # Tauri
+src-tauri/binaries/
 src-tauri/target/
 src-tauri/frontend-dist/
 src-tauri/gen/schemas/

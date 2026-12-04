@@ -26,6 +26,10 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "externalBin": [
+      "binaries/envkey-cli",
+      "binaries/envkey-source"
+    ],
     "icon": [
       "icons/64x64.png"
     ]
