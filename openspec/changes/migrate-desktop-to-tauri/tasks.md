@@ -42,7 +42,7 @@
 ## 7. Packaging and release CI
 
 - [x] 7.1 Add a CI workflow (3-OS matrix, `tauri-action`, sidecar fetch step, artifact upload) and verify one green run produces a Windows installer, macOS dmg/zip (x86_64 + aarch64), and Linux AppImage + deb
-- [ ] 7.2 Wire macOS codesign + notarization via repo secrets, skipping gracefully when absent, and verify the CI mac artifact notarizes (notarytool status accepted) when secrets are set
+- [x] 7.2 Wire macOS codesign + notarization via repo secrets, skipping gracefully when absent, and verify the CI mac artifact notarizes (notarytool status accepted) when secrets are set
 - [ ] 7.3 Add the feed publish step (upload bundles + `latest.json` per design default S3) and verify a clean install auto-updates to the published version from a prior build
 
 ## 8. Integration and platform hardening
