@@ -288,14 +288,16 @@ fn today() -> String {
 }
 
 /// Append one already-formatted line to `<log_dir>/<name>-<today>.log`
-/// (create dirs/file as needed, like `createAndOpenLogFile`).
+/// (create dirs/file as needed, like `createAndOpenLogFile`). The trailing
+/// newline is added here — `logger.ts` writes `JSON.stringify(logObj) + "\n"`,
+/// so callers pass the bare line.
 fn append_log_line(log_dir: &Path, line: &str) -> std::io::Result<()> {
     std::fs::create_dir_all(log_dir)?;
     let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(log_dir.join(format!("{LOG_NAME}-{}.log", today())))?;
-    file.write_all(line.as_bytes())
+    writeln!(file, "{line}")
 }
 
 /// The desktop logger: same line to stdout and the app-log file (the TS
@@ -348,14 +350,17 @@ pub async fn ui_logger(app: AppHandle, batch: Vec<UiLogEntry>) -> Result<(), Str
                 None => "There was an uncaught error in the EnvKey UI.".to_string(),
             };
             if on_blocking_thread(move || show_error_report_dialog_sync(&text)).await? {
-                // TS reportCallDelay=1000: wait, then spawn (on the blocking
-                // thread so the runtime worker stays free).
+                // TS reportCallDelay=1000, and execErrorReport is
+                // fire-and-forget (ui_logger.ts:41 unawaited): the wait and
+                // spawn run detached, a failed report never aborts the batch
+                // or rejects the invoke.
                 let app = app.clone();
-                on_blocking_thread(move || {
+                std::thread::spawn(move || {
                     std::thread::sleep(Duration::from_millis(1000));
-                    exec_error_report(&app, None, None, None)
-                })
-                .await??
+                    if let Err(err) = exec_error_report(&app, None, None, None) {
+                        eprintln!("[envk] error report failed: {err}");
+                    }
+                });
             }
         }
     }
@@ -586,13 +591,16 @@ mod tests {
 
     #[test]
     fn append_log_line_creates_dir_and_appends() {
+        // Raw lines in (no embedded newlines) — the newline separator must
+        // come from append_log_line itself (logger.ts writes json + "\n").
         let dir = std::env::temp_dir().join(format!("envk-bridge-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        append_log_line(&dir, "{\"a\":1}\n").unwrap();
-        append_log_line(&dir, "{\"a\":2}\n").unwrap();
+        append_log_line(&dir, "{\"a\":1}").unwrap();
+        append_log_line(&dir, "{\"a\":2}").unwrap();
         let name = format!("{LOG_NAME}-{}.log", today());
         let content = std::fs::read_to_string(dir.join(&name)).unwrap();
         assert_eq!(content, "{\"a\":1}\n{\"a\":2}\n");
+        assert_eq!(content.lines().count(), 2);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
