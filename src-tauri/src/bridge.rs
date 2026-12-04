@@ -455,6 +455,86 @@ pub async fn report_error_dialog(app: AppHandle, msg: String) -> Result<(), Stri
     Ok(())
 }
 
+// ---------------------------------------------------------- dev emit test
+
+/// Sample payload types for `emit_test_events` — shapes copied from
+/// `core/src/types/electron.ts` (`ClientUpgrade` / `AvailableClientUpgrade` /
+/// `ClientUpgradeProgress`), camelCase JSON keys via serde rename.
+#[cfg(debug_assertions)]
+#[derive(serde::Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientUpgrade {
+    /// TS `string | false` — `Value` stands in for the union.
+    current_version: Value,
+    next_version: String,
+    notes: Value,
+}
+
+#[cfg(debug_assertions)]
+#[derive(serde::Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct AvailableClientUpgrade {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    desktop: Option<ClientUpgrade>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cli: Option<ClientUpgrade>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    envkeysource: Option<ClientUpgrade>,
+}
+
+#[cfg(debug_assertions)]
+#[derive(serde::Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct UpgradeProgress {
+    downloaded_bytes: u64,
+    total_bytes: u64,
+}
+
+#[cfg(debug_assertions)]
+fn sample_upgrade_available() -> AvailableClientUpgrade {
+    AvailableClientUpgrade {
+        desktop: Some(ClientUpgrade {
+            current_version: json!("3.0.0"),
+            next_version: "3.0.1".into(),
+            notes: json!({ "en": "sample desktop upgrade notes" }),
+        }),
+        cli: Some(ClientUpgrade {
+            current_version: json!("2.5.0"),
+            next_version: "2.5.1".into(),
+            notes: json!({}),
+        }),
+        // omitted key proves skip_serializing_if (TS optional fields)
+        envkeysource: None,
+    }
+}
+
+#[cfg(debug_assertions)]
+fn sample_upgrade_progress() -> UpgradeProgress {
+    UpgradeProgress {
+        downloaded_bytes: 1_048_576,
+        total_bytes: 4_194_304,
+    }
+}
+
+/// Dev-only (task 3.3): emit one sample of each shell→UI event to the main
+/// window so the UI shim's `listen()` handlers can be exercised before the
+/// real producers land (4.1 core events, 6.x upgrade events). No monitoring
+/// or updater logic here. `upgrade-error` is emitted last: its root.tsx
+/// handler opens a blocking `alert()`, so every other console line is
+/// already in place when it does.
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub fn emit_test_events(app: AppHandle) -> Result<(), String> {
+    use tauri::Emitter;
+    app.emit_to("main", "upgrade-available", sample_upgrade_available())
+        .and_then(|_| app.emit_to("main", "upgrade-progress", sample_upgrade_progress()))
+        .and_then(|_| app.emit_to("main", "upgrade-complete", ()))
+        .and_then(|_| app.emit_to("main", "lost-core-process", ()))
+        .and_then(|_| app.emit_to("main", "core-process-alive", ()))
+        .and_then(|_| app.emit_to("main", "upgrade-error", ()))
+        .map_err(|e| e.to_string())
+}
+
 // ------------------------------------------------------------- dev smoke
 
 /// Dev-only dialog smoke, run from a plain thread when `ENVK_BRIDGE_SMOKE` is
@@ -659,6 +739,31 @@ mod tests {
         *LAST_UNCAUGHT_UI_ERROR_AT.lock().unwrap() =
             Some(Instant::now() - Duration::from_secs(10 * 60 + 1));
         assert!(uncaught_error_due());
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn emit_test_payloads_serialize_camel_case() {
+        // exact camelCase keys + values, envkeysource omitted (TS optional)
+        assert_eq!(
+            serde_json::to_value(sample_upgrade_available()).unwrap(),
+            json!({
+                "desktop": {
+                    "currentVersion": "3.0.0",
+                    "nextVersion": "3.0.1",
+                    "notes": { "en": "sample desktop upgrade notes" },
+                },
+                "cli": {
+                    "currentVersion": "2.5.0",
+                    "nextVersion": "2.5.1",
+                    "notes": {},
+                },
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(sample_upgrade_progress()).unwrap(),
+            json!({ "downloadedBytes": 1_048_576, "totalBytes": 4_194_304 })
+        );
     }
 
     #[test]

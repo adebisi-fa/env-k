@@ -75,6 +75,11 @@ pub fn run() {
             bridge::ui_logger,
             bridge::report_error,
             bridge::report_error_dialog,
+            // dev-only emit-test command (task 3.3); generate_handler! parses
+            // per-entry outer attrs onto the dispatch arm, so the command is
+            // absent from release builds entirely.
+            #[cfg(debug_assertions)]
+            bridge::emit_test_events,
         ])
         .run(tauri::generate_context!())
         .expect("error while running envk");

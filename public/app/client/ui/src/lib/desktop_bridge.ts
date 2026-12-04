@@ -144,11 +144,17 @@ const electron: ElectronWindow["electron"] = {
   reportErrorDialog: (msg) => fire("report_error_dialog", { msg }),
 
   registerLostCoreHandler: (handler) => {
-    listen("lost-core-process", () => handler()).catch(listenFailed);
+    listen("lost-core-process", () => {
+      console.log("on lost-core-process");
+      handler();
+    }).catch(listenFailed);
   },
 
   registerStartedCoreHandler: (handler) => {
-    listen("core-process-alive", () => handler()).catch(listenFailed);
+    listen("core-process-alive", () => {
+      console.log("on core-process-alive");
+      handler();
+    }).catch(listenFailed);
   },
 };
 
