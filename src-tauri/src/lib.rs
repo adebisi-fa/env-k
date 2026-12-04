@@ -1,7 +1,10 @@
+pub mod core_proc;
+
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_shell::init())
         .setup(|app| {
             // App menu: version label (disabled) + update check, wired for real in task 6.1.
             let version_item = MenuItemBuilder::with_id("version", "v3.0.0")
@@ -13,6 +16,17 @@ pub fn run() {
                 .items(&[&version_item, &check_updates_item])
                 .build()?;
             app.set_menu(menu)?;
+
+            // Start the bundled core process at launch (spec: core-process start
+            // on launch). Runs off the main thread because start_core blocks up
+            // to 60 s; the UI's own preloader polls the same health endpoint.
+            // Error dialog on failure is task 4.3 — log only for now.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                if let Err(err) = core_proc::start_core(&handle) {
+                    eprintln!("[envk] core process failed to start: {err}");
+                }
+            });
             Ok(())
         })
         .on_page_load(|_webview, event| {
