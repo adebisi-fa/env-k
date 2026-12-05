@@ -105,6 +105,31 @@ preserved.
 - **macOS: 29 PENDING-HOST, 1 IMPL-NO-RUNTIME-PROOF (C6), 2 with IMPL-GAP
   (S5/S6 — dock reopen not implemented).**
 
+## Visual Pass (Linux, task 8.2)
+
+Reference UX: Electron 13.2.1 is not runnable on this host
+(`node_modules/.bin/electron --version` → SIGTRAP under Node 24), so per the
+brief's fallback the Chromium reference is local Chromium (playwright
+chromium-1248) rendering the **same UI bundle** (`task-82-ref-*.png`) —
+engine-identical to Electron's render — plus the UI's own stylesheets.
+Sandboxed screens ran against a stub core-proc (fake state, no live data);
+the live org screen ran against the user's daemon and is **mosaic-masked**
+(ledger rule). Evidence `task-82-*.png` (gitignored workspace).
+
+| # | Item | Observed | Verdict |
+|---|---|---|---|
+| V1 | Menu-bar chrome | Pre-fix: menu bar renders transparent, dark splash (#404040) shows through, theme-colored menu text unreadable (Yaru and Adwaita dark). Electron draws its own light menu bar regardless of GTK theme | **FIXED** — GTK CSS provider pinning light chrome (bg #f6f5f4, text #2e2e2e, disabled #9b9995, hover #dcdad7) on the main window's style context in `src-tauri/src/lib.rs` (window-scoped on purpose — screen-scoped would restyle every GTK app's menubar in the session). Before/after: `task-82-menubar-before/after.png`, Adwaita before: `task-82-menubar-adwaita-before.png`, re-verified window-scoped + packaged asset-origin path: `task-82-menubar-scoped.png` |
+| V2 | Right-click context menu | Pre-fix: WebKitGTK browser menu (Back/Forward/Stop/Reload/Inspect Element) on right-click anywhere; Electron shows none | **FIXED** — `window.addEventListener("contextmenu", e => e.preventDefault())` in the isTauri block of `desktop_bridge.ts` (UI-only; the 19 `window.electron` call sites untouched). Before: `task-82-contextmenu-before.png`; after: `task-82-contextmenu-after.png` (right-clicked immediately before capture — nothing appears) |
+| V3 | Keyboard copy/paste/select-all | Ctrl+A/Ctrl+C/Ctrl+V round-trip works in inputs (type→select→copy→delete→paste) on live org search field and stub device-name field; unaffected by the V2 fix | **DOCUMENTED** (verified, no fix needed) — `task-82-paste.png`, `task-82-paste-live.png` |
+| V4 | Scrollbars | WebKitGTK honors the app's `::-webkit-scrollbar` styling: thin dark classic scrollbar, same as Chromium; no white GTK scrollbar, no overlay flicker | **DOCUMENTED** (matches) — `task-82-scrollbar.png` |
+| V5 | Form controls | Checkbox (SET DEVICE PASSPHRASE) renders as white rounded square identical to Chromium; text inputs and orange CTA buttons match ref | **DOCUMENTED** (matches) — `task-82-devicesettings.png` vs `task-82-ref-C3-devicesettings.png` |
+| V6 | Focus rings | Orange focus ring on focused input matches Chromium (locked-screen passphrase field) | **DOCUMENTED** (matches) — `task-82-locked.png` vs `task-82-ref-C5-locked.png` |
+| V7 | Text selection color | WebKitGTK selection highlight is grey-blue; Chromium shows blue in inputs | **DOCUMENTED** — app sets no selection color; both clearly visible; a CSS override would be a Chromium-centric cosmetic hack |
+| V8 | Font rendering/hinting | Same fonts/sizes/weights; sub-pixel hinting differences imperceptible at UI sizes (home screen pixel-comparable to Chromium ref) | **DOCUMENTED** — `task-82-menubar-after.png` vs `task-82-ref-C1-home.png` |
+| V9 | user-select on labels | Ctrl+A selects page text (labels, info boxes) same as Chromium; no spurious selection on buttons | **DOCUMENTED** (matches) — `task-82-selection.png` |
+| V10 | Window chrome | 10x10 utility window at (10,10) shows as a thin vertical line at the left screen edge (8.1 carry-forward); openbox title bar "envk" correct | **DOCUMENTED** — Xvfb/WM artifact present in every run incl. pre-8.2; not app code |
+| V11 | Screen-by-screen render | login/select-account, create-org flow (Choose Your Host), device-lock, recover, device-settings, live org (masked): layout intact, no broken controls, menu bar readable on all | **DOCUMENTED** — `task-82-{menubar-after,createorg,locked,recover,devicesettings,org-masked}.png`, live menu: `task-82-org-menubar.png` |
+
 ## Known gaps for win/mac (beyond runtime proof)
 
 1. **macOS dock reopen (S6)**: no `RunEvent::Reopen` handler; closing the last

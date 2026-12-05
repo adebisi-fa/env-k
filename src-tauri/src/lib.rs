@@ -70,6 +70,39 @@ pub fn run() {
                 .background_color(Color(0x40, 0x40, 0x40, 255))
                 .build()?;
 
+            // 8.2 visual pass: tao paints background_color on the GTK window
+            // node and the menu bar renders transparent, so the dark splash
+            // color shows through the menu bar and theme-colored menu text is
+            // unreadable (observed under Yaru and Adwaita). Electron draws its
+            // own light menu bar regardless of the GTK theme — pin the same
+            // light chrome here so the menu is readable under any theme.
+            #[cfg(target_os = "linux")]
+            if let Some(window) = app.get_webview_window("main") {
+                if let Ok(gtk_window) = window.gtk_window() {
+                    let provider = gtk::CssProvider::new();
+                    if gtk::prelude::CssProviderExt::load_from_data(
+                        &provider,
+                        b"menubar, menubar > menuitem {
+                             background-color: #f6f5f4; color: #2e2e2e;
+                           }
+                           menubar > menuitem:disabled { color: #9b9995; }
+                           menubar > menuitem:hover { background-color: #dcdad7; }",
+                    )
+                    .is_ok()
+                    {
+                        // Window-scoped on purpose: add_provider_for_screen
+                        // would restyle every other GTK app's menu bar in the
+                        // session. The tao menu bar is a child of this window,
+                        // so the window's style context covers it.
+                        gtk::prelude::StyleContextExt::add_provider(
+                            &gtk::prelude::WidgetExt::style_context(&gtk_window),
+                            &provider,
+                            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+                        );
+                    }
+                }
+            }
+
             // 5.4: background CLI install check. TS trigger timing:
             // startup.ts:11 fires installMissingOrOutdatedCliTools()
             // unawaited right after createWindow (main.ts:77) and before

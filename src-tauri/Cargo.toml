@@ -58,6 +58,9 @@ keyring = "3"
 # Raw webkit2gtk handle for the runtime UA set (tauri has no UA setter).
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 webkit2gtk = "3.1"
+# GTK menu-bar styling (8.2 visual pass). Same 0.19 gtk3 binding rfd/webkit2gtk
+# already pin — no new compile cost.
+gtk = "0.19"
 
 # WKWebView handle for the runtime UA set (macOS) — versions identical to the
 # ones wry/tauri already lock.

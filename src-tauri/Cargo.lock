@@ -1085,6 +1085,7 @@ dependencies = [
  "base64 0.23.1",
  "cbc",
  "flate2",
+ "gtk",
  "keyring",
  "minisign",
  "minisign-verify",

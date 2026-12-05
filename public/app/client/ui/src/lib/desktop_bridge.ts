@@ -192,4 +192,10 @@ if (isTauri) {
       headers: { "content-type": "application/json" },
     });
   };
+
+  // WebKitGTK shows its default browser context menu (Back/Reload/Inspect
+  // Element) on right-click; the Electron shell shows none. A canceled DOM
+  // contextmenu event makes WebKitGTK skip its native menu; keyboard
+  // copy/paste/select-all are unaffected (8.2 visual pass).
+  window.addEventListener("contextmenu", (e) => e.preventDefault());
 }
