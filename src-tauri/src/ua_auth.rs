@@ -16,10 +16,15 @@
 //!   tweetnacl `secretbox` (XSalsa20-Poly1305) of `CORE_PROC_AUTH_TOKEN`
 //!   under key = sha256(deviceKey.auth).
 //!
-//! Tauri/wry expose no runtime User-Agent setter, so on Linux we set it
-//! through the raw webkit2gtk handle (`PlatformWebview::inner`) and reload
-//! the window, guaranteeing the UA is in effect for the document load, all
-//! subrequests, and the websocket handshake.
+//! Tauri/wry expose no runtime User-Agent setter, so each platform goes
+//! through its raw webview handle and reloads the window, guaranteeing the UA
+//! is in effect for the document load, all subrequests, and the websocket
+//! handshake:
+//! - Linux/FreeBSD: webkit2gtk `WebKitSettings::set_user_agent`
+//!   (`PlatformWebview::inner`) + `load_uri`.
+//! - Windows: WebView2 `ICoreWebView2Settings3::SetUserAgent`
+//!   (`PlatformWebview::controller`) + `ICoreWebView2::Navigate`.
+//! - macOS: WKWebView `customUserAgent` (`PlatformWebview::inner`) + `reload`.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -113,13 +118,92 @@ fn reload_webview(webview: &tauri::webview::PlatformWebview, url: &str) {
     webkit2gtk::WebViewExt::load_uri(&webview.inner(), url);
 }
 
-// macOS/Windows: wry only lets the UA be set at webview creation; wiring the
-// creation-time UA (and WKWebView UA-timing verification) is a follow-up when
-// those platforms come into scope.
-#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+// macOS/Windows: wry only exposes the UA at webview creation, so set it on
+// the live webview through the platform handle, then reload (same
+// set-then-reload discipline as Linux). Compile-verified for both targets;
+// runtime behaviour (WKWebView UA timing, WebView2 Settings3 availability on
+// the installed runtime) awaits a real host — see the parity checklist.
+#[cfg(target_os = "windows")]
+fn set_webview_user_agent(webview: &tauri::webview::PlatformWebview, ua: &str) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
+    use windows_core::{Interface, PCWSTR};
+    // SetUserAgent lives on ICoreWebView2Settings3 (WebView2 runtime >= 92,
+    // Evergreen has shipped it since 2021); cast fails closed on older ones.
+    let wide = wide_string(ua);
+    // SAFETY: plain COM property getters on the live controller, called on
+    // the main thread inside with_webview (the thread that owns the webview).
+    let settings = unsafe {
+        webview
+            .controller()
+            .CoreWebView2()
+            .and_then(|core| core.Settings())
+    };
+    let settings = match settings {
+        Ok(settings) => settings,
+        Err(_) => return,
+    };
+    if let Ok(settings3) = settings.cast::<ICoreWebView2Settings3>() {
+        unsafe {
+            let _ = settings3.SetUserAgent(PCWSTR::from_raw(wide.as_ptr()));
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn reload_webview(webview: &tauri::webview::PlatformWebview, url: &str) {
+    use windows_core::PCWSTR;
+    let wide = wide_string(url);
+    // SAFETY: as in set_webview_user_agent — main-thread COM call.
+    if let Ok(core) = unsafe { webview.controller().CoreWebView2() } {
+        unsafe {
+            let _ = core.Navigate(PCWSTR::from_raw(wide.as_ptr()));
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn wide_string(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+#[cfg(target_os = "macos")]
+fn set_webview_user_agent(webview: &tauri::webview::PlatformWebview, ua: &str) {
+    use objc2_foundation::NSString;
+    use objc2_web_kit::WKWebView;
+    // SAFETY: `inner()` is the live WKWebView pointer for this window's
+    // webview, valid for the duration of the with_webview closure (main
+    // thread). customUserAgent applies to every request started after it.
+    let webview: &WKWebView = unsafe { &*(webview.inner().cast::<WKWebView>()) };
+    let ua = NSString::from_str(ua);
+    unsafe { webview.setCustomUserAgent(Some(&ua)) };
+}
+
+#[cfg(target_os = "macos")]
+fn reload_webview(webview: &tauri::webview::PlatformWebview, _url: &str) {
+    use objc2_web_kit::WKWebView;
+    // SAFETY: as above; reload() re-navigates the current document.
+    let webview: &WKWebView = unsafe { &*(webview.inner().cast::<WKWebView>()) };
+    unsafe {
+        webview.reload();
+    }
+}
+
+// Other unixes (dragonfly/netbsd/openbsd): no handle path implemented; the
+// fork ships three OSes.
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "macos",
+    target_os = "windows"
+)))]
 fn set_webview_user_agent(_webview: &tauri::webview::PlatformWebview, _ua: &str) {}
 
-#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "macos",
+    target_os = "windows"
+)))]
 fn reload_webview(_webview: &tauri::webview::PlatformWebview, _url: &str) {}
 
 /// `key_store.getCoreProcAuthToken`: device key `auth` -> encrypted token.

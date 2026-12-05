@@ -11,6 +11,15 @@ use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub fn run() {
     tauri::Builder::default()
+        // Spec (desktop-shell, single instance): a second launch shows and
+        // focuses the existing window instead of opening another. Must be the
+        // first plugin (plugin docs).
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_shell::init())
         // config from tauri.conf.json plugins.updater (fork pubkey + feed)
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -39,9 +48,23 @@ pub fn run() {
             // needed an init script; the stub is gone (task 3.2 — the bridge
             // is now the UI-side `window.electron` shim in the bundle), the
             // builder stays for the geometry. Properties mirror the old config.
+            // Size per spec (Electron main.ts:126-132 parity): ~95% of the
+            // primary display work area (logical px) capped at 1400x800;
+            // min_inner_size enforces the 850x650 floor on small displays.
+            let (width, height) = match app.primary_monitor() {
+                Ok(Some(monitor)) => {
+                    let scale = monitor.scale_factor();
+                    let work = monitor.work_area().size;
+                    (
+                        (work.width as f64 * 0.95 / scale).floor().min(1400.0),
+                        (work.height as f64 * 0.95 / scale).floor().min(800.0),
+                    )
+                }
+                _ => (1400.0, 800.0),
+            };
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("envk")
-                .inner_size(1400.0, 800.0)
+                .inner_size(width, height)
                 .min_inner_size(850.0, 650.0)
                 .center()
                 .background_color(Color(0x40, 0x40, 0x40, 255))
@@ -60,7 +83,6 @@ pub fn run() {
             // on launch), then attach the UA-authenticated reload (task 2.4).
             // Runs off the main thread because start_core blocks up to 60 s;
             // the UI's own preloader covers the gap with the splash.
-            // Error dialog on failure is task 4.3 — log only for now.
             let handle = app.handle().clone();
             std::thread::spawn(move || match core_proc::start_core(&handle) {
                 Ok(_) => {
@@ -70,7 +92,23 @@ pub fn run() {
                         eprintln!("[envk] could not attach UA-authenticated user agent: {err}");
                     }
                 }
-                Err(err) => eprintln!("[envk] core process failed to start: {err}"),
+                Err(err) => {
+                    // TS startup.ts:24-30 — log, then showErrorBox with the
+                    // failure details (unparented rfd dialog: the UI may never
+                    // have loaded), and continue; the TS does not quit, the UI
+                    // stays on the splash and no monitor is started.
+                    eprintln!("[envk] core process failed to start: {err}");
+                    bridge::desktop_log(
+                        &handle,
+                        "app ready start from core fail",
+                        Some(&serde_json::json!({ "err": err })),
+                    );
+                    rfd::MessageDialog::new()
+                        .set_title("EnvKey encountered an error on startup")
+                        .set_description(&err)
+                        .set_level(rfd::MessageLevel::Error)
+                        .show();
+                }
             });
 
             // Task 3.1 dialog smoke hook (debug builds only): opens each
