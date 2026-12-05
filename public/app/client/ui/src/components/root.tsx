@@ -29,7 +29,7 @@ import {
 import { SmallLoader, EnvkeyLogo } from "@images";
 import { ClientUpgradesAvailable, ClientUpgradeStatus } from "@ui";
 import { forceApplyPatch } from "@core/lib/utils/patch";
-import { version } from "../../../electron/package.json";
+import { version } from "../../../../../../src-tauri/tauri.conf.json";
 import { style } from "typestyle";
 import { ReportError } from "./base";
 

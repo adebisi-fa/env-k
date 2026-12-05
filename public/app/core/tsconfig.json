@@ -8,9 +8,6 @@
     "noErrorTruncation": true,
     "lib": ["es6", "es2016.array.include", "dom"]
   },
-  "include": [
-    "src",
-    "../../../node_modules/electron/electron.d.ts"
-  ],
+  "include": ["src"],
   "exclude": ["node_modules", "dist"]
 }

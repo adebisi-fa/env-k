@@ -1,7 +1,7 @@
 {
   "name": "envkey-core-process",
   "version": "2.0.0",
-  "description": "EnvKey client core server--listens on localhost for actions broadcasted by web ui, electron ui, or cli, manages local state cache, and serves ui files",
+  "description": "EnvKey client core server--listens on localhost for actions broadcasted by web ui, desktop ui, or cli, manages local state cache, and serves ui files",
   "author": "",
   "license": "MIT",
   "scripts": {
