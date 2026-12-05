@@ -49,7 +49,7 @@
 
 - [x] 8.1 Run the full parity checklist on Windows, macOS, and Linux against all five capability specs (shell, bridge, core process, CLI install, updates) and record pass/fail per scenario in the change notes
 - [x] 8.2 Do a WebKitGTK visual pass on Linux and verify cosmetic diffs are fixed or explicitly documented
-- [ ] 8.3 Delete `public/app/client/electron/`, the stripe form remnants, and the electron devDependencies after 8.1 passes, and verify desktop builds still succeed and no desktop-path file references electron
+- [x] 8.3 Delete `public/app/client/electron/`, the stripe form remnants, and the electron devDependencies after 8.1 passes, and verify desktop builds still succeed and no desktop-path file references electron
 
 ## Workflow follow-up
 
