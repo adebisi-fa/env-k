@@ -8,8 +8,12 @@ cross-platform or platform-gated, runtime unproven) or
 `IMPL-NO-RUNTIME-PROOF` (platform code implemented and compile-verified only).
 
 Evidence pointers: `E<n>` = task report in `.superpowers/sdd/tasks/`
-(task-*-report.md); `R-<name>` = run log committed next to this file's task
-report (`task-81-*.log/png`, UUID-masked).
+(task-*-report.md); `R-<name>` = run log kept next to that report
+(`task-81-*.log/png`, UUID-masked; gitignored workspace, not committed).
+Capture caveat: R-second2.log is empty and R-A/A2/B/runD lack the raw
+xwininfo/exit-marker output cited in S1/S2/S4/S5 — those rows were re-run and
+verified live (numbers match the sizing formula), but raw output wasn't
+preserved.
 
 ## Host prerequisites to finish Windows/macOS
 
