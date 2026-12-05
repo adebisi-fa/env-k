@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Generate a Tauri updater feed (`latest.json`) from built bundles: sign every
-# recognized bundle in a directory with `tauri signer sign` (fork minisign key)
-# and emit the static-format manifest the tauri-plugin-updater consumes
-# (`version` / `date` RFC3339 / `notes` / `platforms` keyed by updater target).
+# updater-installable artifact found under a bundle directory tree with
+# `tauri signer sign` (fork minisign key) and emit the static-format manifest
+# the tauri-plugin-updater consumes (`version` / `date` RFC3339 / `notes` /
+# `platforms` keyed by updater target).
 #
 # Usage:
 #   scripts/release/make_update_feed.sh --version X --bundles-dir DIR \
@@ -11,21 +12,36 @@
 #   --version      release version announced in the feed (also bound into each
 #                  signature's trusted comment via `--app-version`, matching the
 #                  plugin's require_signed_version format).
-#   --bundles-dir  directory of built bundles; `latest.json` is written here.
-#   --base-url     public download base; each bundle url = BASE_URL/<filename>
-#                  (a trailing slash is tolerated).
+#   --bundles-dir  tauri bundle root (e.g. target/<triple>/release/bundle),
+#                  scanned one level deep (tauri 2.13 emits into
+#                  bundle/appimage/, bundle/macos/, bundle/nsis/, ...);
+#                  `latest.json` is written here.
+#   --base-url     public download base; each feed url = BASE_URL/<basename>
+#                  (the CI publish job uploads bundles FLAT to that directory;
+#                  a trailing slash is tolerated).
 #   --key          path to the fork minisign secret key (e.g.
 #                  ~/.minisign-envk/envk-fork.sec). The key is base64-encoded
 #                  into TAURI_SIGNING_PRIVATE_KEY for the signer call and is
 #                  NEVER printed or copied into the repo.
 #   --notes        optional release notes string (default: empty).
 #
-# Bundle recognition maps Tauri bundle filenames to updater target keys
-# (`{os}-{arch}`, verified against tauri-plugin-updater's `target()`:
-# os in linux/darwin/windows, arch in i686/x86_64/armv7/aarch64). The fork's
-# matrix is windows-x86_64, darwin-x86_64, darwin-aarch64, linux-x86_64.
-# Unrecognized files are skipped with a warning; zero recognized bundles is an
-# error (an empty feed would silently mean "no update" for every platform).
+# Only artifacts the updater can INSTALL become feed entries (7.1 finding: the
+# plugin cannot install raw .dmg/.deb). Names VERIFIED against tauri-cli
+# 2.13.0 (local build 2026-12-05) + tauri-plugin-updater 2.14 sources:
+#   linux   <name>_<version>_<arch>.AppImage  (with createUpdaterArtifacts the
+#           v2 bundler signs the RAW AppImage — no .tar.gz is emitted; the
+#           plugin's install_appimage accepts the ELF directly)
+#   darwin  <name>_<version>_<arch>.app.tar.gz (the only format the mac
+#           updater can install; .dmg is download-only)
+#   windows <name>_<version>_<arch>-setup.exe / .msi (the installer IS the
+#           updater artifact)
+# Platform keys are `{os}-{arch}` (tauri-plugin-updater get_urls looks up
+# `{os}-{arch}-{installer}` first, then falls back to `{os}-{arch}` — the plain
+# key serves every installer). Download-only bundles (.dmg, .deb, .app.zip)
+# are skipped here but still uploaded to S3 by the publish job — they just
+# never become feed URLs. Unrecognized files are skipped with a warning; zero
+# recognized bundles is an error (an empty feed would silently mean "no
+# update" for every platform).
 set -euo pipefail
 
 REPO_ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
@@ -33,7 +49,7 @@ REPO_ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 VERSION="" BUNDLES_DIR="" BASE_URL="" KEY="" NOTES=""
 
 die() { echo "make_update_feed: $*" >&2; exit 1; }
-usage() { sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,/^set -eu/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -62,13 +78,14 @@ KEY=$(cd "$(dirname "$KEY")" && pwd)/$(basename "$KEY")
 BASE_URL=${BASE_URL%/}
 
 # Map a bundle filename to its updater target key, or return non-zero when the
-# filename carries no recognizable os+arch (caller warns + skips).
+# file is not an updater-installable artifact (caller warns + skips). See the
+# header for the exact tauri v2 updater artifact names per platform.
 platform_for_file() {
-  local b=$1 os="" arch=""
+  local b=$1 os arch
   case "$b" in
+    *.app.tar.gz) os=darwin ;;
+    *.AppImage) os=linux ;;
     *.exe|*.msi) os=windows ;;
-    *.app.tar.gz|*.dmg|*.app) os=darwin ;;
-    *.AppImage|*.deb|*.rpm) os=linux ;;
     *) return 1 ;;
   esac
   case "$b" in
@@ -83,13 +100,15 @@ platform_for_file() {
 
 platforms='{}'
 signed_count=0
-shopt -s nullglob
-for file in "$BUNDLES_DIR"/*; do
-  [ -f "$file" ] || continue
+# Recursive scan: tauri 2.13 emits bundles one level under the bundle root
+# (bundle/appimage/, bundle/macos/, bundle/nsis/, bundle/deb/). maxdepth 2 is
+# deliberate: bundle/appimage/tools/ holds the bundler's own linuxdeploy
+# *.AppImage helpers, which must never be signed into the feed.
+while IFS= read -r file; do
   b=$(basename "$file")
   case "$b" in *.sig|latest.json) continue ;; esac   # our own outputs
   platform=$(platform_for_file "$b") || {
-    echo "make_update_feed: skipping unrecognized file: $b" >&2; continue; }
+    echo "make_update_feed: not an updater artifact, skipping: $b" >&2; continue; }
 
   # Sign with the fork key. The key file is base64-encoded into the env var the
   # signer reads (tauri's `-k` wants base64 of the key file); never echoed.
@@ -105,7 +124,7 @@ for file in "$BUNDLES_DIR"/*; do
     '.[$k] = {url: $url, signature: $sig}' <<<"$platforms")
   signed_count=$((signed_count + 1))
   echo "make_update_feed: signed $b -> $platform" >&2
-done
+done < <(find "$BUNDLES_DIR" -maxdepth 2 -type f | sort)
 
 [ "$signed_count" -gt 0 ] || die "no recognized bundles in $BUNDLES_DIR (nothing to publish)"
 

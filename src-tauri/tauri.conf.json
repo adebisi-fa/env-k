@@ -22,7 +22,8 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "dmg", "zip", "appimage", "deb"],
+    "targets": ["nsis", "dmg", "appimage", "deb"],
+    "createUpdaterArtifacts": false,
     "externalBin": [
       "binaries/envkey-cli",
       "binaries/envkey-source"

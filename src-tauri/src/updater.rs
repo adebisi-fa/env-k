@@ -26,11 +26,15 @@
 //!
 //! The configured endpoint
 //! (`https://envk-releases.s3.amazonaws.com/desktop/latest.json`, design.md
-//! decision 4) is a PLACEHOLDER until task 7.3 creates the bucket: every
-//! check fails with `ReleaseNotFound` until then, logged only. Tests point
-//! the check at a local static feed with `ENVK_UPDATER_FEED_URL` (the
-//! signature still verifies against the embedded fork pubkey, so redirecting
-//! the feed cannot install anything the fork did not sign).
+//! decision 4) is still a PLACEHOLDER: the 7.3 publish wiring uploads the
+//! feed to `s3://$ENVK_RELEASES_BUCKET/desktop/latest.json` (CI var +
+//! secrets, `.github/workflows/desktop-release.yml` publish job), so when
+//! the fork creates the bucket its name goes in the `ENVK_RELEASES_BUCKET`
+//! var AND replaces `envk-releases` here. Until then every check fails with
+//! `ReleaseNotFound`, logged only. Tests point the check at a local static
+//! feed with `ENVK_UPDATER_FEED_URL` (the signature still verifies against
+//! the embedded fork pubkey, so redirecting the feed cannot install anything
+//! the fork did not sign).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;

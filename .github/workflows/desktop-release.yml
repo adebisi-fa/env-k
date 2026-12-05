@@ -2,7 +2,9 @@
 #
 # Each leg: fetch pinned sidecars -> build UI + assemble frontend-dist ->
 # tauri-action builds + bundles + uploads per-run artifacts -> optional updater
-# signing when the fork signer secret is configured.
+# signing when the fork signer secret is configured. A `publish` job then
+# merges the feed fragments and uploads bundles + latest.json to S3 when the
+# AWS credentials exist (task 7.3).
 #
 # HONESTY NOTES (see task-7.1-report.md for the full matrix):
 # 1. scripts/release/fetch_sidecars.sh refuses any target whose sidecar
@@ -19,6 +21,11 @@
 #    ship UNSIGNED, un-notarized bundles (a logged ::warning:: says so); the
 #    codesign/spctl/notarytool proof steps only run once the secrets exist and
 #    have never executed. See task-7.2-report.md.
+# 4. S3 publishing (task 7.3) is WIRED BUT UNPROVEN: no fork bucket and no
+#    AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY secrets exist yet. Without them
+#    the publish job logs a ::warning:: and does nothing; the aws commands
+#    have never executed. The feed GENERATOR and the local upgrade chain are
+#    proven (task-7.3-report.md); the S3 upload leg is not.
 name: desktop-release
 
 on:
@@ -49,19 +56,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # os | target triple | artifacts (bundle.targets: nsis,dmg,zip,appimage,deb)
+          # os | target triple | artifacts (bundle.targets: nsis,dmg,appimage,deb
+          # — `zip` is NOT a valid tauri-cli 2.13 target; mac updater artifact
+          # .app.tar.gz comes from the createUpdaterArtifacts override)
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-            sidecar_pinned: true    # AppImage + deb
+            sidecar_pinned: true    # AppImage (= updater artifact, signed) + deb
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             sidecar_pinned: false   # nsis .exe — blocked on windows_amd64 sidecar pins
           - os: macos-latest
             target: aarch64-apple-darwin
-            sidecar_pinned: false   # dmg + zip — blocked on darwin_arm64 sidecar pins
+            sidecar_pinned: false   # dmg (+ updater .app.tar.gz) — blocked on darwin_arm64 sidecar pins
           - os: macos-latest
             target: x86_64-apple-darwin
-            sidecar_pinned: false   # dmg + zip — cross-built on arm64 runner; darwin_amd64 pins missing
+            sidecar_pinned: false   # dmg (+ updater .app.tar.gz) — cross-built on arm64 runner; darwin_amd64 pins missing
     # Unpinned sidecar legs are expected to fail at the fetch step until their
     # sha256 pins are committed; tolerated so pinned legs can go green.
     continue-on-error: ${{ !matrix.sidecar_pinned }}
@@ -158,14 +167,23 @@ jobs:
 
       # uploadWorkflowArtifacts defaults to FALSE in v1, and with no
       # tagName/releaseId the action uploads nothing unless it is set — this
-      # flag is what puts the bundles on the run. Release/S3 publishing is 7.3.
+      # flag is what puts the bundles on the run.
+      # createUpdaterArtifacts stays FALSE in tauri.conf.json on purpose: with
+      # plugins.updater.pubkey configured, a true there makes EVERY build
+      # require TAURI_SIGNING_PRIVATE_KEY (verified locally: unsigned build
+      # dies "A public key has been found, but no private key"). The updater
+      # artifacts are enabled per-build via --config only when the signer
+      # secret exists — same "absent, not empty" honesty as the Apple vars.
+      # When enabled, tauri itself emits + signs the updater artifacts
+      # (linux: the raw .AppImage is signed in place, mac: <name>.app.tar.gz,
+      # windows: the nsis .exe is the updater artifact).
       - name: Build and bundle (tauri-action)
-        uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        uses: tauri-apps/tauri-action@v1
         with:
           uploadWorkflowArtifacts: true
-          args: --target ${{ matrix.target }}
+          args: --target ${{ matrix.target }}${{ env.TAURI_SIGNING_PRIVATE_KEY != '' && ' --config {"bundle":{"createUpdaterArtifacts":true}}' || '' }}
 
       # Post-build proof that signing ACTUALLY happened (task 7.2) — a green
       # tauri build alone proves nothing. Gated on env.APPLE_CERTIFICATE, which
@@ -207,9 +225,20 @@ jobs:
           fi
           echo "notarization Accepted: $(printf '%s' "$json" | jq -r '.submissions[0].id')"
 
+      # Feed fragments are only meaningful when the bucket they point at
+      # exists, so the bucket var is REQUIRED the moment a signer key exists
+      # (a fragment with a guessed URL would be published broken). base-url
+      # must match where the publish job uploads: s3://$ENVK_RELEASES_BUCKET/
+      # desktop/, served as https://$ENVK_RELEASES_BUCKET.s3.amazonaws.com/
+      # desktop/<basename> (make_update_feed.sh builds BASE_URL/<basename>
+      # and the publish job uploads bundles FLAT).
       - name: Sign bundles and emit updater feed fragment
         if: env.TAURI_SIGNING_PRIVATE_KEY != ''
+        env:
+          ENVK_RELEASES_BUCKET: ${{ vars.ENVK_RELEASES_BUCKET }}
         run: |
+          [ -n "${ENVK_RELEASES_BUCKET:-}" ] \
+            || { echo "::error::ENVK_RELEASES_BUCKET var is unset — feed URLs would point at a nonexistent bucket; set the var to the releases bucket (must match the tauri.conf.json updater endpoint)"; exit 1; }
           key=$(mktemp)
           trap 'rm -f "$key"' EXIT
           # openssl base64 -A: single-line base64, portable across GNU/BSD
@@ -218,18 +247,127 @@ jobs:
           scripts/release/make_update_feed.sh \
             --version "$(jq -r .version src-tauri/tauri.conf.json)" \
             --bundles-dir "src-tauri/target/${{ matrix.target }}/release/bundle" \
-            --base-url "https://envk-releases.s3.amazonaws.com/desktop" \
+            --base-url "https://${ENVK_RELEASES_BUCKET}.s3.amazonaws.com/desktop" \
             --key "$key"
 
       - name: Updater signing skipped (signer secret absent)
         if: env.TAURI_SIGNING_PRIVATE_KEY == ''
-        run: echo "::warning::TAURI_SIGNING_PRIVATE_KEY secret not set — bundles are left unsigned and no latest.json fragment is emitted (updater feed publishing is task 7.3)."
+        run: echo "::warning::TAURI_SIGNING_PRIVATE_KEY secret not set — no updater artifacts, bundles are left unsigned, no latest.json fragment is emitted, and the publish job will have nothing to publish."
 
-      - name: Upload signatures and feed fragment
+      # Everything the publish job needs: ALL bundles (the updater artifacts
+      # AND download-only bundles like .dmg/.deb — those ship to S3 too, they
+      # are just never feed URLs), the .sig files, and the latest.json
+      # fragment. The mac .app directory is a build input to the dmg, not a
+      # release artifact — excluded.
+      - name: Upload release payload
         if: env.TAURI_SIGNING_PRIVATE_KEY != ''
         uses: actions/upload-artifact@v4
         with:
-          name: updater-${{ matrix.target }}
+          name: release-${{ matrix.target }}
           path: |
-            src-tauri/target/${{ matrix.target }}/release/bundle/**/*.sig
-            src-tauri/target/${{ matrix.target }}/release/bundle/latest.json
+            src-tauri/target/${{ matrix.target }}/release/bundle/**
+            !src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app/**
+
+  # Task 7.3: publish every leg's bundles + one MERGED updater feed to
+  # s3://$ENVK_RELEASES_BUCKET/desktop/. Merge is required: each leg's
+  # latest.json fragment carries only its own platform key, so per-leg
+  # uploads would let the last leg win and hide every other platform's
+  # update. The updater looks platforms up by {os}-{arch} (plugin get_urls),
+  # so the union of fragments is the correct single feed.
+  #
+  # Gating mirrors 7.2's honest pattern: secrets.* is NOT available in step
+  # `if:`, so a probe step maps the secrets to step env, tests them with
+  # [ -n ], and records the verdict in a step output; every later step is
+  # `if: steps.creds.outputs.enabled == 'true'`. Unconfigured => warned skip,
+  # never a failure.
+  publish:
+    name: publish bundles + updater feed to S3
+    needs: desktop
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check publish credentials
+        id: creds
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          ENVK_RELEASES_BUCKET: ${{ vars.ENVK_RELEASES_BUCKET }}
+        run: |
+          missing=()
+          for v in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY ENVK_RELEASES_BUCKET; do
+            [ -n "${!v:-}" ] || missing+=("$v")
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::warning::release publishing disabled — unset: ${missing[*]} (bundles stay on the run only)"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "all publish credentials present — will upload to s3://${ENVK_RELEASES_BUCKET}/desktop/"
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Configure AWS credentials
+        if: steps.creds.outputs.enabled == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          # The tauri.conf.json endpoint uses the region-less
+          # s3.amazonaws.com form (us-east-1 only). Set ENVK_RELEASES_REGION
+          # if the bucket ever lives elsewhere — and update the endpoint.
+          aws-region: ${{ vars.ENVK_RELEASES_REGION || 'us-east-1' }}
+
+      - name: Download release payloads
+        if: steps.creds.outputs.enabled == 'true'
+        id: download
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: payloads
+
+      - name: Nothing to publish notice
+        if: steps.creds.outputs.enabled == 'true' && steps.download.outcome != 'success'
+        run: echo "::warning::no release-* payloads on this run (legs failed or the signer secret was absent) — nothing published"
+
+      - name: Merge feed and sync to S3
+        if: steps.creds.outputs.enabled == 'true' && steps.download.outcome == 'success'
+        env:
+          ENVK_RELEASES_BUCKET: ${{ vars.ENVK_RELEASES_BUCKET }}
+        run: |
+          set -euo pipefail
+          # 7.1 concern 5: never announce a version the tag disagrees with.
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag_ver="${GITHUB_REF_NAME#desktop-v}"
+            conf_ver="$(jq -r .version src-tauri/tauri.conf.json)"
+            [ "$tag_ver" = "$conf_ver" ] \
+              || { echo "::error::tag desktop-v${tag_ver} != tauri.conf.json version ${conf_ver} — refusing to publish a mismatched feed"; exit 1; }
+          fi
+
+          mapfile -t fragments < <(find payloads -name latest.json | sort)
+          [ "${#fragments[@]}" -gt 0 ] \
+            || { echo "::error::no latest.json fragments in the payloads — nothing to publish"; exit 1; }
+          versions="$(jq -rs '[.[].version] | unique | join(",")' "${fragments[@]}")"
+          case "$versions" in
+            *,*) echo "::error::feed fragments disagree on version (${versions}) — refusing" >&2; exit 1 ;;
+          esac
+
+          # One feed carrying every platform (union of the fragments).
+          jq -s '{version: .[0].version, date: .[0].date, pub_date: .[0].pub_date,
+                 notes: .[0].notes,
+                 platforms: (reduce .[].platforms as $p ({}; . + $p))}' \
+            "${fragments[@]}" > latest.json
+          echo "feed: version ${versions}, platforms: $(jq -r '.platforms | keys | join(" ")' latest.json)"
+
+          # Bundles upload FLAT — make_update_feed.sh builds feed URLs as
+          # BASE_URL/<basename>, so every artifact must sit directly under
+          # s3://$ENVK_RELEASES_BUCKET/desktop/.
+          mkdir -p flat
+          find payloads -type f ! -name latest.json -exec cp -t flat/ {} +
+          # public-read: the 6.1 client fetches feed + artifacts
+          # unauthenticated (bucket must allow public-read ACLs).
+          aws s3 sync flat "s3://${ENVK_RELEASES_BUCKET}/desktop/" --acl public-read
+          # no-cache so a published update is visible immediately.
+          aws s3 cp latest.json "s3://${ENVK_RELEASES_BUCKET}/desktop/latest.json" \
+            --acl public-read --cache-control 'no-cache'
+          echo "published $(find flat -type f | wc -l) artifact(s) + latest.json to s3://${ENVK_RELEASES_BUCKET}/desktop/"
