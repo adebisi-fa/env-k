@@ -56,9 +56,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # os | target triple | artifacts (bundle.targets: nsis,dmg,appimage,deb
-          # — `zip` is NOT a valid tauri-cli 2.13 target; mac updater artifact
-          # .app.tar.gz comes from the createUpdaterArtifacts override)
+          # os | target triple | artifacts (bundle.targets: nsis,dmg,app,appimage,deb
+          # — `zip` is NOT a valid tauri-cli 2.13 target; `app` is REQUIRED for the
+          # mac updater artifact: tauri-bundler only creates <name>.app.tar.gz when
+          # the .app package type is built (bundle.rs:252), and intersects targets
+          # with the runner platform (settings.rs:1255) so `app` is a no-op on
+          # linux/windows)
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             sidecar_pinned: true    # AppImage (= updater artifact, signed) + deb
@@ -67,10 +70,10 @@ jobs:
             sidecar_pinned: false   # nsis .exe — blocked on windows_amd64 sidecar pins
           - os: macos-latest
             target: aarch64-apple-darwin
-            sidecar_pinned: false   # dmg (+ updater .app.tar.gz) — blocked on darwin_arm64 sidecar pins
+            sidecar_pinned: false   # dmg + .app.tar.gz (updater) — blocked on darwin_arm64 sidecar pins
           - os: macos-latest
             target: x86_64-apple-darwin
-            sidecar_pinned: false   # dmg (+ updater .app.tar.gz) — cross-built on arm64 runner; darwin_amd64 pins missing
+            sidecar_pinned: false   # dmg + .app.tar.gz (updater) — cross-built on arm64 runner; darwin_amd64 pins missing
     # Unpinned sidecar legs are expected to fail at the fetch step until their
     # sha256 pins are committed; tolerated so pinned legs can go green.
     continue-on-error: ${{ !matrix.sidecar_pinned }}
@@ -257,8 +260,9 @@ jobs:
       # Everything the publish job needs: ALL bundles (the updater artifacts
       # AND download-only bundles like .dmg/.deb — those ship to S3 too, they
       # are just never feed URLs), the .sig files, and the latest.json
-      # fragment. The mac .app directory is a build input to the dmg, not a
-      # release artifact — excluded.
+      # fragment. Excluded: the mac .app directory (build input to the dmg/
+      # updater tar.gz, not a release artifact) and bundle/appimage/tools/
+      # (the bundler's ~300 MB linuxdeploy helpers — must never ship).
       - name: Upload release payload
         if: env.TAURI_SIGNING_PRIVATE_KEY != ''
         uses: actions/upload-artifact@v4
@@ -267,6 +271,7 @@ jobs:
           path: |
             src-tauri/target/${{ matrix.target }}/release/bundle/**
             !src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app/**
+            !src-tauri/target/${{ matrix.target }}/release/bundle/**/tools/**
 
   # Task 7.3: publish every leg's bundles + one MERGED updater feed to
   # s3://$ENVK_RELEASES_BUCKET/desktop/. Merge is required: each leg's
