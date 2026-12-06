@@ -337,21 +337,30 @@ through the core lib (`fetchState` / `dispatchCore` / WS), i.e. routes 1/3/4/8 a
 ## Session / flow: login → select env → read/write vars
 
 All steps are `POST /action` unless noted; `context.client.clientName` is `"app"` (UI)
-or `"cli"` (CLI). Action type constants: `types/client/action_type.ts`.
+or `"cli"` (CLI). Action type constants: `types/client/action_type.ts` (client actions)
+and `types/api/action_type.ts` (API-backed actions, dispatched through the same route).
 
 1. **Bring up core** — `envkey-cli core start` (or Tauri `start_core`); poll
    `GET /alive` → `{cliVersion}`.
 2. **Read state** — `GET /state?clientId=<uuid>` → `Client.State`. If `locked: true`,
    unlock: `POST /action UNLOCK_DEVICE {passphrase}` (response diffs are the patch from
    `lockedState` to the unlocked state).
-3. **Login (UI, no accounts yet)** — email flow: `VERIFY_EMAIL {email}` → server emails
-   a code → `VERIFY_EMAIL_CODE` → `CREATE_SESSION {accountId, emailVerificationToken}`;
-   or SSO: `CREATE_EXTERNAL_AUTH_SESSION_FOR_LOGIN` → `OPEN_URL {url}` (301, opens
-   browser) → `START_EXTERNAL_AUTH_SESSION` → `CREATE_SESSION {accountId,
-   externalAuthSessionId}`. Success adds `orgUserAccounts[accountId]` (with
+3. **Login (UI, no accounts yet)** — email flow: `CREATE_EMAIL_VERIFICATION {email}`
+   (remote server emails a code) → `CHECK_EMAIL_TOKEN_VALID {email, code}` (returns the
+   `emailVerificationToken`) → `CREATE_SESSION {accountId, emailVerificationToken}`
+   (`ui/src/components/shared/auth/verify_email.tsx:119,98`,
+   `ui/src/components/home/sign_in.tsx:62`). Or SSO:
+   `CREATE_EXTERNAL_AUTH_SESSION_FOR_LOGIN` (`sign_in_saml.tsx:161`) — the **core
+   process itself** opens the browser at the provider `authUrl`
+   (`openExternalUrl`, `core_process/src/handlers/external_providers.ts:491,620`) and
+   polls the provider in the background; when the dispatch resolves,
+   `state.completedExternalAuth` is set → `CREATE_SESSION {accountId,
+   externalAuthSessionId}` (`sign_in_saml.tsx:104`). No client-dispatched `OPEN_URL`
+   is involved in login. Success adds `orgUserAccounts[accountId]` (with
    `privkey`) to core state and connects the org websocket to the remote API.
-   **Login (CLI)** — `envkey accounts sign-in` drives the same actions; CLI-key
-   machines instead run `AUTHENTICATE_CLI_KEY {cliKey}`.
+   **Login (CLI)** — `envkey accounts sign-in` drives the same actions
+   (`cli/src/lib/auth.ts:301,336,369,431`); CLI-key machines instead run
+   `AUTHENTICATE_CLI_KEY {cliKey}`.
 4. **Select account** — UI sets local `accountId`; `GET /state?clientId=…&accountIdOrCliKey=<accountId>`
    returns the merged state with that account's `graph` (apps, environments, roles).
    `REFRESH_SESSION` re-syncs the graph when `graphUpdatedAt` is stale.
