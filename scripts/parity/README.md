@@ -24,6 +24,9 @@ scripts/parity/
   selfcheck-go-shape.sh  direct-executable dummy with different stderr passes
   run_cases.js   runs inside the container (core + accept-invite + cases or replay specs)
   normalize.js   scrub rules + manifest generation
+  record_signed_payloads.sh  request-body recorder for the signed API payloads
+  record_signed_payloads.js  sandbox flow used by the recorder
+  gen_signed_payloads.ts     raw captures -> crypto/testdata/signed_payloads.json
   verify.sh      2 captures diff + replay + state-isolation proof
   fixtures/      the corpus: manifest.json + <group>/<case-id>/{spec.json,stdout.txt,stderr.txt,exit-code,files/}
   .state/        gitignored: seed.json (invite tokens) + seed.sql (DB snapshot) + proxy-config
@@ -480,6 +483,44 @@ note?}`; `{{seed.*}}` placeholders substitute from `.state/seed.json`,
 `cwd: "{{workdir}}"` = fixed per-case sandbox workdir; insert cases in
 execution order and keep read-before-write), run `setup.sh` if seed state
 changed, then `capture.sh` + `verify.sh`, commit regenerated `fixtures/`.
+
+## Signed-payload fixtures (Go CLI port, task 2.2)
+
+The signed API payload classes are gated by
+`public/sdks/envkey-source/crypto/testdata/signed_payloads.json`:
+
+- **config update**: `UPDATE_ENVS.payload.encryptedByTrustChain` (device-signed
+  `UserTrustChain`)
+- **access grant**: `GENERATE_KEY.payload.signedTrustedRoot` (generated-keyable
+  signed `RootTrustChain`)
+
+NaCl ed25519 signing is deterministic, so the Go test proves **byte equality**
+with the captured TS signature, not just verification success. The fixture
+stores the decoded signed message (the exact `JSON.stringify` bytes the
+signature covers), the ordered chain entries, and the signer privkey.
+
+```
+scripts/parity/record_signed_payloads.sh   # recapture + regenerate fixture
+cd public/sdks/envkey-source && \
+  GOROOT=/home/adebisi-fa/.local/go go test ./crypto/... -run TestSignedPayload -v
+```
+
+Recording mechanism: the script patches a **copy** of the nginx proxy conf in
+`.state/proxy-config/` with a JSON `log_format` containing `$request_body`,
+reloads the proxy, runs the TS flows in the throwaway capture container, then
+restores the proxy conf and removes the recorder log. Bodies are committed with
+`meta` removed (auth token/client/session metadata/`graphUpdatedAt`); the signed
+payload and the rest of the action body are exactly as sent. Reruns change key
+material and ciphertext bytes by design (fresh sandbox device/server keys).
+
+The scripted flow is `branch create` + `servers create --branch` (GENERATE_KEY;
+its key set also signs the device trust chain), then `envs set --branch` +
+`envs commit <app> <branch>` (UPDATE_ENVS). To reach the UPDATE_ENVS signed
+path, the recorder deletes the branch environment's `env`-part key rows from
+the synthetic DB between stages and clears the core cache: the commit then
+regenerates the key and wraps it for the branch's server keyable. The seed
+snapshot restores the mutation on the next run; `cases.json`/fixtures are
+untouched.
 
 ## Crypto interop fixtures (Go CLI port, task 2.1)
 
