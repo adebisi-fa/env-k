@@ -1,0 +1,378 @@
+# Desktop release build matrix for the Tauri app (change migrate-desktop-to-tauri, task 7.1).
+#
+# Each leg: fetch pinned sidecars -> build UI + assemble frontend-dist ->
+# tauri-action builds + bundles + uploads per-run artifacts -> optional updater
+# signing when the fork signer secret is configured. A `publish` job then
+# merges the feed fragments and uploads bundles + latest.json to S3 when the
+# AWS credentials exist (task 7.3).
+#
+# HONESTY NOTES (see task-7.1-report.md for the full matrix):
+# 1. scripts/release/fetch_sidecars.sh refuses any target whose sidecar
+#    binaries have no committed sha256 pin (only x86_64-unknown-linux-gnu is
+#    pinned today). Unpinned legs FAIL at the fetch step and are marked
+#    continue-on-error below; remove the tolerance per leg as pins land.
+# 2. The upstream envkey S3 bucket is gone — both 2.5.0/2.4.3 linux_amd64
+#    asset URLs return 404 (checked 2026-12-04). NO leg can go green until the
+#    fork re-hosts the tarballs + .minisig files and the fetch step points
+#    ENVKEY_ARTIFACTS_DIR at that mirror (the script's documented mirror
+#    interface). Tracked in the task-7.1 report's unproven/blocked list.
+# 3. macOS codesign + notarization (task 7.2) is WIRED BUT UNPROVEN: no Apple
+#    Developer ID secrets exist for the fork yet. Without them the mac legs
+#    ship UNSIGNED, un-notarized bundles (a logged ::warning:: says so); the
+#    codesign/spctl/notarytool proof steps only run once the secrets exist and
+#    have never executed. See task-7.2-report.md.
+# 4. S3 publishing (task 7.3) is WIRED BUT UNPROVEN: no fork bucket and no
+#    AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY secrets exist yet. Without them
+#    the publish job logs a ::warning:: and does nothing; the aws commands
+#    have never executed. The feed GENERATOR and the local upgrade chain are
+#    proven (task-7.3-report.md); the S3 upload leg is not.
+name: desktop-release
+
+on:
+  push:
+    tags:
+      - 'desktop-v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write # upload-artifact (ours + tauri-action's built-in bundle upload)
+
+env:
+  # Referenced by name only; never defined in this repo yet (task 7.1 ruling).
+  # TAURI_SIGNING_PRIVATE_KEY holds the base64 of the fork minisign .sec file
+  # (the format `tauri signer` expects; make_update_feed.sh re-encodes the
+  # decoded file it is given). The password secret is passed through for
+  # interface parity — make_update_feed.sh currently signs with an empty
+  # password (`-p ""`).
+  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+jobs:
+  desktop:
+    name: ${{ matrix.os }} / ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # os | target triple | artifacts (bundle.targets: nsis,dmg,app,appimage,deb
+          # — `zip` is NOT a valid tauri-cli 2.13 target; `app` is REQUIRED for the
+          # mac updater artifact: tauri-bundler only creates <name>.app.tar.gz when
+          # the .app package type is built (bundle.rs:252), and intersects targets
+          # with the runner platform (settings.rs:1255) so `app` is a no-op on
+          # linux/windows)
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            sidecar_pinned: true    # AppImage (= updater artifact, signed) + deb
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            sidecar_pinned: false   # nsis .exe — blocked on windows_amd64 sidecar pins
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            sidecar_pinned: false   # dmg + .app.tar.gz (updater) — blocked on darwin_arm64 sidecar pins
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            sidecar_pinned: false   # dmg + .app.tar.gz (updater) — cross-built on arm64 runner; darwin_amd64 pins missing
+    # Unpinned sidecar legs are expected to fail at the fetch step until their
+    # sha256 pins are committed; tolerated so pinned legs can go green.
+    continue-on-error: ${{ !matrix.sidecar_pinned }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      # Same apt set as the local dev host (task 2.x reports), plus minisign
+      # (fetch_sidecars.sh verifies signatures) and patchelf (AppImage bundling).
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev \
+            libssl-dev libayatana-appindicator3-dev librsvg2-dev \
+            patchelf minisign
+
+      - name: Install minisign (macOS)
+        if: runner.os == 'macOS'
+        run: brew install minisign
+
+      - name: Install minisign (Windows)
+        if: runner.os == 'Windows'
+        run: choco install minisign --no-progress -y
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Unpinned sidecar target notice
+        if: '!matrix.sidecar_pinned'
+        run: |
+          echo "::warning::No committed sha256 sidecar pin for ${{ matrix.target }} — fetch_sidecars.sh will refuse it and this leg is expected to fail (continue-on-error) until pins are added."
+
+      # Fail-fast for unpinned legs, before the expensive Node/UI steps.
+      # The upstream envkey S3 bucket is dead (404s), so a bare fetch here always
+      # dies cryptically on curl; require the mirror explicitly.
+      - name: Fetch sidecar binaries (sha256-pinned + minisign-verified)
+        run: |
+          [ -n "${ENVKEY_ARTIFACTS_DIR:-}" ] \
+            || { echo "::error::upstream envkey S3 bucket is dead (404) — set ENVKEY_ARTIFACTS_DIR to the fork artifact mirror; the fetch cannot succeed without it"; exit 1; }
+          scripts/release/fetch_sidecars.sh "${{ matrix.target }}"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      # tauri.conf.json has no beforeBuildCommand; frontendDist is assembled
+      # here instead (webpack 4 needs the legacy OpenSSL provider on Node 17+).
+      - name: Build UI and assemble frontend dist
+        run: |
+          (cd public/app/client/ui && NODE_OPTIONS=--openssl-legacy-provider npx webpack)
+          scripts/assemble_frontend_dist.sh
+
+      # macOS codesign + notarization wiring (task 7.2). tauri-cli reads the
+      # APPLE_* vars natively during bundling: with APPLE_CERTIFICATE (base64
+      # .p12) + APPLE_CERTIFICATE_PASSWORD it imports a temp keychain and signs
+      # with Developer ID; with APPLE_ID + APPLE_PASSWORD (app-specific) +
+      # APPLE_TEAM_ID it additionally notarizes + staples automatically.
+      # The vars must be ABSENT — not present-but-empty — when unconfigured:
+      # tauri-bundler checks var_os(), so an empty APPLE_CERTIFICATE makes it
+      # run `security import` on an empty .p12 and the mac leg dies. Hence the
+      # secrets are exported to $GITHUB_ENV here, only when non-empty, instead
+      # of being mapped at workflow level like the updater key. (secrets.* is
+      # not available in step `if:`, so the skip branch lives inside the step.)
+      - name: Configure macOS codesign + notarization
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          missing=()
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            val="${!v:-}"
+            [ -n "$val" ] || { missing+=("$v"); continue; }
+            # delimiter form: safe for multiline values in $GITHUB_ENV
+            printf '%s<<%s_EOF\n%s\n%s_EOF\n' "$v" "$v" "$val" "$v" >> "$GITHUB_ENV"
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::warning::Apple secret(s) unset: ${missing[*]} — whatever they cover is NOT done: no APPLE_CERTIFICATE(+PASSWORD) => bundles UNSIGNED; no APPLE_ID/APPLE_PASSWORD/APPLE_TEAM_ID => NOT notarized. Gatekeeper will block affected downloads."
+          else
+            echo "All Apple secrets present — tauri will codesign + notarize during bundle."
+          fi
+
+      # uploadWorkflowArtifacts defaults to FALSE in v1, and with no
+      # tagName/releaseId the action uploads nothing unless it is set — this
+      # flag is what puts the bundles on the run.
+      # createUpdaterArtifacts stays FALSE in tauri.conf.json on purpose: with
+      # plugins.updater.pubkey configured, a true there makes EVERY build
+      # require TAURI_SIGNING_PRIVATE_KEY (verified locally: unsigned build
+      # dies "A public key has been found, but no private key"). The updater
+      # artifacts are enabled per-build via --config only when the signer
+      # secret exists — same "absent, not empty" honesty as the Apple vars.
+      # When enabled, tauri itself emits + signs the updater artifacts
+      # (linux: the raw .AppImage is signed in place, mac: <name>.app.tar.gz,
+      # windows: the nsis .exe is the updater artifact).
+      - name: Build and bundle (tauri-action)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        uses: tauri-apps/tauri-action@v1
+        with:
+          uploadWorkflowArtifacts: true
+          args: --target ${{ matrix.target }}${{ env.TAURI_SIGNING_PRIVATE_KEY != '' && ' --config {"bundle":{"createUpdaterArtifacts":true}}' || '' }}
+
+      # Post-build proof that signing ACTUALLY happened (task 7.2) — a green
+      # tauri build alone proves nothing. Gated on env.APPLE_CERTIFICATE, which
+      # only exists when the Configure step above exported a real secret, so
+      # these steps are skipped (not failed) on unsigned runs.
+      - name: Verify code signature (macOS)
+        if: runner.os == 'macOS' && env.APPLE_CERTIFICATE != ''
+        run: |
+          bundle_dir="src-tauri/target/${{ matrix.target }}/release/bundle/macos"
+          app="$bundle_dir/envk.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          # fail unless a Developer ID authority is actually on the bundle
+          codesign -dvv "$app" 2>&1 | grep -E '^(Authority|TeamIdentifier)='
+          spctl --assess --type execute --verbose=4 "$app"
+          dmg=("$bundle_dir"/*.dmg)
+          [ -e "${dmg[0]}" ] || { echo "::error::no .dmg found in $bundle_dir"; exit 1; }
+          spctl --assess --type install --verbose=4 "${dmg[0]}"
+
+      # Apple ACCEPTANCE proof — a submission existing is not enough; the
+      # status must be Accepted. notarytool history lists the team's
+      # submissions newest-first, so [0] is this run's; the two mac legs can
+      # interleave submissions, but both must be Accepted, so the check stays
+      # valid — it proves "an Accepted submission from this run window", not
+      # a per-artifact UUID match (per-artifact proof would need the submission
+      # UUID the bundler logs during build).
+      - name: Notarization status check (macOS)
+        if: runner.os == 'macOS' && env.APPLE_ID != '' && env.APPLE_PASSWORD != '' && env.APPLE_TEAM_ID != ''
+        run: |
+          json="$(xcrun notarytool history \
+            --apple-id "$APPLE_ID" \
+            --password "$APPLE_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" \
+            --output-format json)"
+          status="$(printf '%s' "$json" | jq -r '.submissions[0].status // "none"')"
+          if [ "$status" != "Accepted" ]; then
+            printf '%s\n' "$json"
+            echo "::error::latest notarytool submission status is \"$status\", expected \"Accepted\" — artifact NOT notarized"
+            exit 1
+          fi
+          echo "notarization Accepted: $(printf '%s' "$json" | jq -r '.submissions[0].id')"
+
+      # Feed fragments are only meaningful when the bucket they point at
+      # exists, so the bucket var is REQUIRED the moment a signer key exists
+      # (a fragment with a guessed URL would be published broken). base-url
+      # must match where the publish job uploads: s3://$ENVK_RELEASES_BUCKET/
+      # desktop/, served as https://$ENVK_RELEASES_BUCKET.s3.amazonaws.com/
+      # desktop/<basename> (make_update_feed.sh builds BASE_URL/<basename>
+      # and the publish job uploads bundles FLAT).
+      - name: Sign bundles and emit updater feed fragment
+        if: env.TAURI_SIGNING_PRIVATE_KEY != ''
+        env:
+          ENVK_RELEASES_BUCKET: ${{ vars.ENVK_RELEASES_BUCKET }}
+        run: |
+          [ -n "${ENVK_RELEASES_BUCKET:-}" ] \
+            || { echo "::error::ENVK_RELEASES_BUCKET var is unset — feed URLs would point at a nonexistent bucket; set the var to the releases bucket (must match the tauri.conf.json updater endpoint)"; exit 1; }
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          # openssl base64 -A: single-line base64, portable across GNU/BSD
+          # (GNU `base64 -d` is not the macOS syntax).
+          printf '%s' "$TAURI_SIGNING_PRIVATE_KEY" | openssl base64 -d -A > "$key"
+          scripts/release/make_update_feed.sh \
+            --version "$(jq -r .version src-tauri/tauri.conf.json)" \
+            --bundles-dir "src-tauri/target/${{ matrix.target }}/release/bundle" \
+            --base-url "https://${ENVK_RELEASES_BUCKET}.s3.amazonaws.com/desktop" \
+            --key "$key"
+
+      - name: Updater signing skipped (signer secret absent)
+        if: env.TAURI_SIGNING_PRIVATE_KEY == ''
+        run: echo "::warning::TAURI_SIGNING_PRIVATE_KEY secret not set — no updater artifacts, bundles are left unsigned, no latest.json fragment is emitted, and the publish job will have nothing to publish."
+
+      # Everything the publish job needs: ALL bundles (the updater artifacts
+      # AND download-only bundles like .dmg/.deb — those ship to S3 too, they
+      # are just never feed URLs), the .sig files, and the latest.json
+      # fragment. Excluded: the mac .app directory (build input to the dmg/
+      # updater tar.gz, not a release artifact) and bundle/appimage/tools/
+      # (the bundler's ~300 MB linuxdeploy helpers — must never ship).
+      - name: Upload release payload
+        if: env.TAURI_SIGNING_PRIVATE_KEY != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: |
+            src-tauri/target/${{ matrix.target }}/release/bundle/**
+            !src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app/**
+            !src-tauri/target/${{ matrix.target }}/release/bundle/**/tools/**
+
+  # Task 7.3: publish every leg's bundles + one MERGED updater feed to
+  # s3://$ENVK_RELEASES_BUCKET/desktop/. Merge is required: each leg's
+  # latest.json fragment carries only its own platform key, so per-leg
+  # uploads would let the last leg win and hide every other platform's
+  # update. The updater looks platforms up by {os}-{arch} (plugin get_urls),
+  # so the union of fragments is the correct single feed.
+  #
+  # Gating mirrors 7.2's honest pattern: secrets.* is NOT available in step
+  # `if:`, so a probe step maps the secrets to step env, tests them with
+  # [ -n ], and records the verdict in a step output; every later step is
+  # `if: steps.creds.outputs.enabled == 'true'`. Unconfigured => warned skip,
+  # never a failure.
+  publish:
+    name: publish bundles + updater feed to S3
+    needs: desktop
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check publish credentials
+        id: creds
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          ENVK_RELEASES_BUCKET: ${{ vars.ENVK_RELEASES_BUCKET }}
+        run: |
+          missing=()
+          for v in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY ENVK_RELEASES_BUCKET; do
+            [ -n "${!v:-}" ] || missing+=("$v")
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::warning::release publishing disabled — unset: ${missing[*]} (bundles stay on the run only)"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "all publish credentials present — will upload to s3://${ENVK_RELEASES_BUCKET}/desktop/"
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Configure AWS credentials
+        if: steps.creds.outputs.enabled == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          # The tauri.conf.json endpoint uses the region-less
+          # s3.amazonaws.com form (us-east-1 only). Set ENVK_RELEASES_REGION
+          # if the bucket ever lives elsewhere — and update the endpoint.
+          aws-region: ${{ vars.ENVK_RELEASES_REGION || 'us-east-1' }}
+
+      - name: Download release payloads
+        if: steps.creds.outputs.enabled == 'true'
+        id: download
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: payloads
+
+      - name: Nothing to publish notice
+        if: steps.creds.outputs.enabled == 'true' && steps.download.outcome != 'success'
+        run: echo "::warning::no release-* payloads on this run (legs failed or the signer secret was absent) — nothing published"
+
+      - name: Merge feed and sync to S3
+        if: steps.creds.outputs.enabled == 'true' && steps.download.outcome == 'success'
+        env:
+          ENVK_RELEASES_BUCKET: ${{ vars.ENVK_RELEASES_BUCKET }}
+        run: |
+          set -euo pipefail
+          # 7.1 concern 5: never announce a version the tag disagrees with.
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag_ver="${GITHUB_REF_NAME#desktop-v}"
+            conf_ver="$(jq -r .version src-tauri/tauri.conf.json)"
+            [ "$tag_ver" = "$conf_ver" ] \
+              || { echo "::error::tag desktop-v${tag_ver} != tauri.conf.json version ${conf_ver} — refusing to publish a mismatched feed"; exit 1; }
+          fi
+
+          mapfile -t fragments < <(find payloads -name latest.json | sort)
+          [ "${#fragments[@]}" -gt 0 ] \
+            || { echo "::error::no latest.json fragments in the payloads — nothing to publish"; exit 1; }
+          versions="$(jq -rs '[.[].version] | unique | join(",")' "${fragments[@]}")"
+          case "$versions" in
+            *,*) echo "::error::feed fragments disagree on version (${versions}) — refusing" >&2; exit 1 ;;
+          esac
+
+          # One feed carrying every platform (union of the fragments).
+          jq -s '{version: .[0].version, date: .[0].date, pub_date: .[0].pub_date,
+                 notes: .[0].notes,
+                 platforms: (reduce .[].platforms as $p ({}; . + $p))}' \
+            "${fragments[@]}" > latest.json
+          echo "feed: version ${versions}, platforms: $(jq -r '.platforms | keys | join(" ")' latest.json)"
+
+          # Bundles upload FLAT — make_update_feed.sh builds feed URLs as
+          # BASE_URL/<basename>, so every artifact must sit directly under
+          # s3://$ENVK_RELEASES_BUCKET/desktop/.
+          mkdir -p flat
+          find payloads -type f ! -name latest.json -exec cp -t flat/ {} +
+          # public-read: the 6.1 client fetches feed + artifacts
+          # unauthenticated (bucket must allow public-read ACLs).
+          aws s3 sync flat "s3://${ENVK_RELEASES_BUCKET}/desktop/" --acl public-read
+          # no-cache so a published update is visible immediately.
+          aws s3 cp latest.json "s3://${ENVK_RELEASES_BUCKET}/desktop/latest.json" \
+            --acl public-read --cache-control 'no-cache'
+          echo "published $(find flat -type f | wc -l) artifact(s) + latest.json to s3://${ENVK_RELEASES_BUCKET}/desktop/"

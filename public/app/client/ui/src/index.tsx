@@ -1,3 +1,4 @@
+import "./lib/desktop_bridge";
 import "./ui_logger";
 import React from "react";
 import ReactDOM from "react-dom";

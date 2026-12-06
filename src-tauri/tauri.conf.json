@@ -1,0 +1,35 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "envk",
+  "version": "3.0.0",
+  "identifier": "com.envk.desktop",
+  "build": {
+    "beforeDevCommand": "bash $(git rev-parse --show-toplevel)/scripts/assemble_frontend_dist.sh",
+    "frontendDist": "../src-tauri/frontend-dist"
+  },
+  "app": {
+    "security": {
+      "csp": null
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXkgNUIwQzEyRDM3RjhFNjMxMQpSV1FSWTQ1LzB4SU1XM2ZYbDEvRk1PYlVFcHo1MlNvQ3lKcDIrYndHRUJjc2RkbG5QdTEyZ25wawo=",
+      "endpoints": [
+        "https://envk-releases.s3.amazonaws.com/desktop/latest.json"
+      ]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "dmg", "app", "appimage", "deb"],
+    "createUpdaterArtifacts": false,
+    "externalBin": [
+      "binaries/envkey-cli",
+      "binaries/envkey-source"
+    ],
+    "icon": [
+      "icons/64x64.png"
+    ]
+  }
+}

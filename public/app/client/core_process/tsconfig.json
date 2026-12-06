@@ -4,9 +4,6 @@
     "declaration": true,
     "outDir": "dist"
   },
-  "include": [
-    ".",
-    "../../../../node_modules/electron/electron.d.ts"
-, "../shared/src/env.ts"  ],
+  "include": [".", "../shared/src/env.ts"],
   "exclude": ["node_modules", "dist"]
 }

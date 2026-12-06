@@ -1,0 +1,80 @@
+[package]
+name = "envk"
+version = "3.0.0"
+description = "envk desktop app (Tauri)"
+edition = "2021"
+
+# The lib name is what main.rs links against; cdylib/staticlib are needed by
+# the mobile targets later, rlib keeps `cargo test` working on desktop.
+[lib]
+name = "envk_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# direct dep only for mpsc::error::TryRecvError in core_proc (type already in
+# the tree via tauri; feature set unchanged)
+tokio = { version = "1", features = ["sync"] }
+tauri-plugin-shell = "2"
+# second launch focuses the existing window (desktop-shell single-instance spec)
+tauri-plugin-single-instance = "2"
+pbkdf2 = "0.13.0"
+sha2 = "0.11.3"
+aes = "0.9.4"
+cbc = { version = "0.2.1", features = ["alloc"] }
+xsalsa20poly1305 = { version = "0.9.1", features = ["getrandom"] }
+base64 = "0.23.1"
+# blocking: the 5.3 download path is sync (5.4 runs it on a background
+# thread); rustls: the release-storage base URL is https (ua_auth's local
+# core API never needed TLS, the download path does).
+reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "rustls"] }
+# minisign signature verification for downloaded artifacts (5.3) — pure Rust,
+# no C deps (brief: do NOT shell out to the minisign binary).
+minisign-verify = "0.3"
+# tar.gz extraction of the verified artifact — same tarball layout
+# fetch_sidecars.sh unpacks with system tar (flate2 already in the lock).
+flate2 = "1"
+tar = "0.4"
+# Native dialogs (task 3.1). gtk3 feature pins gtk-sys 0.19 — the same gtk3
+# binding webkit2gtk 3.1 uses (rfd's default xdg-portal backend would spawn
+# out-of-process choosers; gtk3 keeps them in-process like Electron).
+rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
+# ISO-8601 timestamps for the logger line format (already in the lock).
+time = { version = "0.3", features = ["formatting", "macros"] }
+# auto-update check (6.1): feed + fork pubkey in tauri.conf.json
+# plugins.updater; verifies manifests with minisign (same keypair as 5.5).
+tauri-plugin-updater = "2.14.1"
+
+# OS credential store, mirroring key_store.ts `needsKeytar` (keytar is only
+# used by the CLI on macOS/Windows; Linux uses the file fallback below).
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+keyring = "3"
+
+# Raw webkit2gtk handle for the runtime UA set (tauri has no UA setter).
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+webkit2gtk = "3.1"
+# GTK menu-bar styling (8.2 visual pass). Same 0.19 gtk3 binding rfd/webkit2gtk
+# already pin — no new compile cost.
+gtk = "0.19"
+
+# WKWebView handle for the runtime UA set (macOS) — versions identical to the
+# ones wry/tauri already lock.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = "0.3"
+objc2-web-kit = "0.3"
+
+# WebView2 COM bindings for the runtime UA set (Windows) — same lockfile
+# versions tauri itself depends on.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
+
+# throwaway keypairs + signing for the 5.3 download fixtures; the shipped
+# binary only ever verifies (minisign-verify above).
+[dev-dependencies]
+minisign = "0.10"
