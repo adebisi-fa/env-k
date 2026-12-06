@@ -1,0 +1,9 @@
+{
+  "group": "aliases",
+  "id": "show",
+  "argv": [
+    "show",
+    "{{seed.appName}}",
+    "development"
+  ]
+}

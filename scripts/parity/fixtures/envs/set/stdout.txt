@@ -1,0 +1,13 @@
+Environment: Development
+Your changes are pending: 
+Updates pending for 1 app (1 environment, 1 variable): 
+┌──────────────────────────────────────────────────────────────────────────────────────────┐
+│ parity-app                                                                               │
+├──────────────────────────────────────────────────────────────────────────────────────────┤
+│ development                                                                              │
+├────────────────────────┬────────────────────────────────┬────────────────────────────────┤
+│ PARITY_NEW_KEY         │          🚫 undefined          │       → parity-new-value       │
+└────────────────────────┴────────────────────────────────┴────────────────────────────────┘
+
+Use envkey commit or envkey reset to selectively commit or cancel.
+

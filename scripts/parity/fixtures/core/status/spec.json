@@ -1,0 +1,8 @@
+{
+  "group": "core",
+  "id": "status",
+  "argv": [
+    "core",
+    "status"
+  ]
+}

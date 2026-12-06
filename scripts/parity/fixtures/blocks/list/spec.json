@@ -1,0 +1,9 @@
+{
+  "group": "blocks",
+  "id": "list",
+  "argv": [
+    "blocks",
+    "list",
+    "{{seed.appName}}"
+  ]
+}

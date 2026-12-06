@@ -1,0 +1,16 @@
+┌───────────┬──────────────────────────────────────────────────┬──────────────────┐
+│ Name      │ Description                                      │ Default All Apps │
+├───────────┼──────────────────────────────────────────────────┼──────────────────┤
+│           │ Can view and update all environments. Can manage │                  │
+│           │ servers, manage users, manage CLI keys, and      │                  │
+│ Admin     │ update app settings. Can connect and disconnect  │       Yes        │
+│           │ blocks. Can read app logs.                       │                  │
+├───────────┼──────────────────────────────────────────────────┼──────────────────┤
+│           │ Can view or update development, staging, and     │                  │
+│ DevOps    │ production environments. Can manage servers. Can │       Yes        │
+│           │ connect and disconnect blocks.                   │                  │
+├───────────┼──────────────────────────────────────────────────┼──────────────────┤
+│           │ Can view or update development and staging       │                  │
+│ Developer │ environments. Can see whether production         │       Yes        │
+│           │ variables are set, but can't read their values.  │                  │
+└───────────┴──────────────────────────────────────────────────┴──────────────────┘

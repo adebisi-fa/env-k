@@ -1,0 +1,10 @@
+{
+  "group": "envs",
+  "id": "commit",
+  "argv": [
+    "envs",
+    "commit",
+    "{{seed.appName}}",
+    "development"
+  ]
+}

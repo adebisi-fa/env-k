@@ -1,0 +1,11 @@
+{
+  "group": "envs",
+  "id": "set",
+  "argv": [
+    "envs",
+    "set",
+    "{{seed.appName}}",
+    "development",
+    "PARITY_NEW_KEY=parity-new-value"
+  ]
+}

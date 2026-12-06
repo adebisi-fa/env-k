@@ -1,0 +1,144 @@
+{
+  "groups": [
+    {
+      "name": "accounts",
+      "cases": [
+        { "id": "list", "argv": ["accounts", "list"] },
+        { "id": "device-settings", "argv": ["accounts", "device-settings"] }
+      ]
+    },
+    {
+      "name": "aliases",
+      "cases": [
+        { "id": "show", "argv": ["show", "{{seed.appName}}", "development"] }
+      ]
+    },
+    {
+      "name": "apps",
+      "cases": [
+        { "id": "list", "argv": ["apps", "list"] },
+        { "id": "create", "argv": ["apps", "create", "parity-app-two", "--dir", "/sandbox/app-two"] },
+        { "id": "collaborators", "argv": ["apps", "collaborators", "{{seed.appName}}"] }
+      ]
+    },
+    {
+      "name": "archives",
+      "cases": [
+        { "id": "export", "argv": ["archives", "export", "/sandbox"] }
+      ]
+    },
+    {
+      "name": "blocks",
+      "cases": [
+        { "id": "list", "argv": ["blocks", "list", "{{seed.appName}}"] },
+        { "id": "create", "argv": ["blocks", "create", "parity-block-two"] }
+      ]
+    },
+    {
+      "name": "branch",
+      "cases": [
+        { "id": "list", "argv": ["branch", "list", "{{seed.appName}}", "development"] },
+        { "id": "create", "argv": ["branch", "create", "{{seed.appName}}", "development", "parity-branch"] }
+      ]
+    },
+    {
+      "name": "cli-keys",
+      "cases": [
+        { "id": "list", "argv": ["cli-keys", "list"] },
+        { "id": "create", "argv": ["cli-keys", "create", "parity-cli-key", "Basic User"] }
+      ]
+    },
+    {
+      "name": "completion",
+      "cases": [
+        { "id": "check", "argv": ["completion", "check"] }
+      ]
+    },
+    {
+      "name": "core",
+      "cases": [
+        { "id": "status", "argv": ["core", "status"] }
+      ]
+    },
+    {
+      "name": "devices",
+      "cases": [
+        { "id": "list", "argv": ["devices", "list"] }
+      ]
+    },
+    {
+      "name": "envs",
+      "cases": [
+        { "id": "ls", "argv": ["envs", "list", "{{seed.appName}}"] },
+        { "id": "show", "argv": ["envs", "show", "{{seed.appName}}", "development"] },
+        { "id": "set", "argv": ["envs", "set", "{{seed.appName}}", "development", "PARITY_NEW_KEY=parity-new-value"] },
+        { "id": "commit", "argv": ["envs", "commit", "{{seed.appName}}", "development"] },
+        { "id": "export", "argv": ["envs", "export", "{{seed.appName}}", "development", "/sandbox/export.json"] }
+      ]
+    },
+    {
+      "name": "hosts",
+      "cases": [
+        { "id": "resync-failover", "argv": ["hosts", "resync-failover"] }
+      ]
+    },
+    {
+      "name": "init",
+      "cases": [
+        { "id": "attach-app", "argv": ["init", "{{seed.appName}}"], "cwd": "{{workdir}}" }
+      ]
+    },
+    {
+      "name": "local-keys",
+      "cases": [
+        { "id": "list", "argv": ["local-keys", "list", "{{seed.appName}}"] },
+        { "id": "create", "argv": ["local-keys", "create", "{{seed.appName}}", "development", "parity-local-key"] }
+      ]
+    },
+    {
+      "name": "logs",
+      "cases": [
+        { "id": "host-logs", "argv": ["logs", "--host"] }
+      ]
+    },
+    {
+      "name": "org",
+      "cases": [
+        { "id": "settings", "argv": ["org", "settings"] }
+      ]
+    },
+    {
+      "name": "rbac",
+      "cases": [
+        { "id": "org-roles", "argv": ["rbac", "org-roles"] },
+        { "id": "app-roles", "argv": ["rbac", "app-roles"] },
+        { "id": "environment-roles", "argv": ["rbac", "environment-roles"] }
+      ]
+    },
+    {
+      "name": "servers",
+      "cases": [
+        { "id": "list", "argv": ["servers", "list"] },
+        { "id": "create", "argv": ["servers", "create", "{{seed.appName}}", "development", "parity-server"] }
+      ]
+    },
+    {
+      "name": "teams",
+      "cases": [
+        { "id": "list", "argv": ["teams", "list"] }
+      ]
+    },
+    {
+      "name": "users",
+      "cases": [
+        { "id": "list", "argv": ["users", "list"] }
+      ]
+    },
+    {
+      "name": "versions",
+      "cases": [
+        { "id": "list", "argv": ["versions", "list", "{{seed.appName}}", "development"] }
+      ]
+    }
+  ]
+}

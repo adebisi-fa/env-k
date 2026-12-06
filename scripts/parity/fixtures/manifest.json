@@ -1,0 +1,169 @@
+{
+  "cliVersion": "2.5.0",
+  "cliBuild": "webpack build of public/app/client/cli (envkey-cli.js)",
+  "api": "community API (public/scripts harness, express runtime :3014 via localdev-community.envkey.com:2999 proxy)",
+  "scrubRules": [
+    "home-path",
+    "uuid",
+    "iso-timestamp",
+    "datetime",
+    "date",
+    "epoch-ms",
+    "relative-time",
+    "envkey-triple",
+    "encryption-token",
+    "invite-token",
+    "hex64",
+    "json-secret",
+    "long-token",
+    "archive-key",
+    "node-deprecation",
+    "node-deprecation-hint",
+    "uptime",
+    "pid"
+  ],
+  "groups": [
+    {
+      "name": "accounts",
+      "cases": [
+        "device-settings",
+        "list"
+      ]
+    },
+    {
+      "name": "aliases",
+      "cases": [
+        "show"
+      ]
+    },
+    {
+      "name": "apps",
+      "cases": [
+        "collaborators",
+        "create",
+        "list"
+      ]
+    },
+    {
+      "name": "archives",
+      "cases": [
+        "export"
+      ]
+    },
+    {
+      "name": "blocks",
+      "cases": [
+        "create",
+        "list"
+      ]
+    },
+    {
+      "name": "branch",
+      "cases": [
+        "create",
+        "list"
+      ]
+    },
+    {
+      "name": "cli-keys",
+      "cases": [
+        "create",
+        "list"
+      ]
+    },
+    {
+      "name": "completion",
+      "cases": [
+        "check"
+      ]
+    },
+    {
+      "name": "core",
+      "cases": [
+        "status"
+      ]
+    },
+    {
+      "name": "devices",
+      "cases": [
+        "list"
+      ]
+    },
+    {
+      "name": "envs",
+      "cases": [
+        "commit",
+        "export",
+        "ls",
+        "set",
+        "show"
+      ]
+    },
+    {
+      "name": "hosts",
+      "cases": [
+        "resync-failover"
+      ]
+    },
+    {
+      "name": "init",
+      "cases": [
+        "attach-app"
+      ]
+    },
+    {
+      "name": "local-keys",
+      "cases": [
+        "create",
+        "list"
+      ]
+    },
+    {
+      "name": "logs",
+      "cases": [
+        "host-logs"
+      ]
+    },
+    {
+      "name": "org",
+      "cases": [
+        "settings"
+      ]
+    },
+    {
+      "name": "rbac",
+      "cases": [
+        "app-roles",
+        "environment-roles",
+        "org-roles"
+      ]
+    },
+    {
+      "name": "servers",
+      "cases": [
+        "create",
+        "list"
+      ]
+    },
+    {
+      "name": "teams",
+      "cases": [
+        "list"
+      ]
+    },
+    {
+      "name": "users",
+      "cases": [
+        "list"
+      ]
+    },
+    {
+      "name": "versions",
+      "cases": [
+        "list"
+      ]
+    }
+  ],
+  "groupCount": 21,
+  "caseCount": 35
+}

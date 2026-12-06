@@ -1,0 +1,9 @@
+{
+  "group": "init",
+  "id": "attach-app",
+  "argv": [
+    "init",
+    "{{seed.appName}}"
+  ],
+  "cwd": "{{workdir}}"
+}

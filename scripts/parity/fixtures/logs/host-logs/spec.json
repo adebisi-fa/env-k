@@ -1,0 +1,8 @@
+{
+  "group": "logs",
+  "id": "host-logs",
+  "argv": [
+    "logs",
+    "--host"
+  ]
+}

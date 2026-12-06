@@ -1,0 +1,9 @@
+{
+  "group": "blocks",
+  "id": "create",
+  "argv": [
+    "blocks",
+    "create",
+    "parity-block-two"
+  ]
+}

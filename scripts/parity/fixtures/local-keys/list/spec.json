@@ -1,0 +1,9 @@
+{
+  "group": "local-keys",
+  "id": "list",
+  "argv": [
+    "local-keys",
+    "list",
+    "{{seed.appName}}"
+  ]
+}

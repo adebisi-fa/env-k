@@ -1,0 +1,5 @@
+#!/bin/sh
+# Headless clipboard stub for the community API's dev-mode token copy
+# (clipboardy requires xsel; this is a Mac dev convenience that must not
+# fail on a headless parity host). Consumes stdin, exits 0.
+exec cat >/dev/null 2>&1

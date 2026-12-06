@@ -1,0 +1,11 @@
+{
+  "group": "envs",
+  "id": "export",
+  "argv": [
+    "envs",
+    "export",
+    "{{seed.appName}}",
+    "development",
+    "<home>/export.json"
+  ]
+}

@@ -1,0 +1,12 @@
+Viewing versions for parity-app - Development 
+┌──────────────────────────────────────────────────┬─────────────┬─────────────────────────┐
+│ Changeset                                        │ Version Num │ Keys Affected           │
+├──────────────────────────────────────────────────┼─────────────┼─────────────────────────┤
+│ Commit: #1                                       │ v1          │ PARITY_KEY1 PARITY_KEY2 │
+│ Author: Parity Owner <parity-owner@parity.local> │             │                         │
+│ Date:   <timestamp>                 ├─────────────┼─────────────────────────┤
+│                                                  │ v2          │ PARITY_KEY3             │
+│ parity seed commit                               │             │                         │
+└──────────────────────────────────────────────────┴─────────────┴─────────────────────────┘ 
+Use envkey versions inspect [app-or-block] [environment] [version] to view specific changes.
+

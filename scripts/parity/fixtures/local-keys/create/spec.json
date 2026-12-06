@@ -1,0 +1,11 @@
+{
+  "group": "local-keys",
+  "id": "create",
+  "argv": [
+    "local-keys",
+    "create",
+    "{{seed.appName}}",
+    "development",
+    "parity-local-key"
+  ]
+}

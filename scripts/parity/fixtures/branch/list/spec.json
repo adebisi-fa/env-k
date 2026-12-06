@@ -1,0 +1,10 @@
+{
+  "group": "branch",
+  "id": "list",
+  "argv": [
+    "branch",
+    "list",
+    "{{seed.appName}}",
+    "development"
+  ]
+}

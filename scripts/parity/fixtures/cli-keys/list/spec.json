@@ -1,0 +1,8 @@
+{
+  "group": "cli-keys",
+  "id": "list",
+  "argv": [
+    "cli-keys",
+    "list"
+  ]
+}

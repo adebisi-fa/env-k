@@ -1,0 +1,2 @@
+Wrote .envkey file to <home>/work-init-attach-app
+It should be checked in to version control.

@@ -1,0 +1,9 @@
+{
+  "group": "archives",
+  "id": "export",
+  "argv": [
+    "archives",
+    "export",
+    "<home>"
+  ]
+}

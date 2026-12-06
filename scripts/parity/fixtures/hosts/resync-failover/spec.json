@@ -1,0 +1,8 @@
+{
+  "group": "hosts",
+  "id": "resync-failover",
+  "argv": [
+    "hosts",
+    "resync-failover"
+  ]
+}

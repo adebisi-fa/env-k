@@ -1,0 +1,11 @@
+{
+  "group": "branch",
+  "id": "create",
+  "argv": [
+    "branch",
+    "create",
+    "{{seed.appName}}",
+    "development",
+    "parity-branch"
+  ]
+}

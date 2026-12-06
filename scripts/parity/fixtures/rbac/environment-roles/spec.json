@@ -1,0 +1,8 @@
+{
+  "group": "rbac",
+  "id": "environment-roles",
+  "argv": [
+    "rbac",
+    "environment-roles"
+  ]
+}

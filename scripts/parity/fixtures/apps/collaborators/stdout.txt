@@ -1,0 +1,8 @@
+People with access to parity-app:
+┌──────────────┬───────────────────────────┬───────────┐
+│ Name         │ Email                     │ App Role  │
+├──────────────┼───────────────────────────┼───────────┤
+│ Parity Admin │ parity-admin@parity.local │ Org Owner │
+├──────────────┼───────────────────────────┼───────────┤
+│ Parity Owner │ parity-owner@parity.local │ Org Owner │
+└──────────────┴───────────────────────────┴───────────┘

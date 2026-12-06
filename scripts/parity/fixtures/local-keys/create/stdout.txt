@@ -1,0 +1,15 @@
+┌───────────────┬────────────────────────────────────────────────────────────┐
+│ Name:         │ parity-local-key                                           │
+├───────────────┼────────────────────────────────────────────────────────────┤
+│ App:          │ parity-app                                                 │
+├───────────────┼────────────────────────────────────────────────────────────┤
+│ Environment:  │ Development                                                │
+└───────────────┴────────────────────────────────────────────────────────────┘
+Local Key: 
+<token>.envkey.com:2999
+
+Put it in a file at: $HOME/.envkey/apps/<uuid>.env
+
+Or put it in a file at: $HOME/.env
+
+Or set it as an environment variable when running your app.

@@ -1,0 +1,15 @@
+┌──────────────┬───────────────┐
+│ Name:        │ parity-server │
+├──────────────┼───────────────┤
+│ App:         │ parity-app    │
+├──────────────┼───────────────┤
+│ Environment: │ Development   │
+└──────────────┴───────────────┘
+Server Key: 
+<token>.envkey.com:2999
+
+Set it as an environment variable on your server.
+
+Or put it in a file at: $HOME/.env
+
+To enable multiple ENVKEYs on one server, instead put it in a file at: $HOME/.envkey/apps/<uuid>.env
