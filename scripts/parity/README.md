@@ -200,7 +200,8 @@ file is excluded (stdout carries the scrubbed path/key), see "Encrypted blobs".
 | rule | matches | replaced with |
 |------|---------|---------------|
 | home-path | `/sandbox` | `<home>` |
-| cli-path | `/cli/envkey-cli.js` (`completion` output) | `<cli-path>` |
+| binary-identity | `completion`'s "binary is not named 'envkey'" warning line (TS script path / Go `envk` / absent behind `envkey` symlink) | line removed — binary identity only; stable completion output kept |
+| cli-path | `/cli/envkey-cli.js` in stack traces/usage output | `<cli-path>` |
 | uuid | any UUID (org/user/device/app/env/branch ids) | `<uuid>` |
 | iso-timestamp | `2026-01-01T00:00:00.000Z` | `<timestamp>` |
 | datetime | `2026-01-01 00:00[:00]` | `<timestamp>` |

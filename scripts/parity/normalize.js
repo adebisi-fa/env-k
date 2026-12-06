@@ -24,10 +24,15 @@ const HEX64 = "[0-9a-f]{64}";
 const ALNUM = "[A-Za-z0-9]";
 
 const SCRUB_RULES = [
+  // binary-identity warning: `completion` prints it only when argv.$0 does not
+  // end in "envkey" (TS script path, Go `envk` binary) and omits it behind an
+  // `envkey` symlink — drop the whole line so the fixture is identical for all
+  // three invocation forms (binary identity is the only thing it encodes).
+  ["binary-identity", /^Warning! Installing bash completion has unexpected behavior when the binary is not named 'envkey' \(binary is: [^\n]*\)\n?/gm, ""],
+  // binary path in stack traces / usage output (same identity category)
+  ["cli-path", /\/cli\/envkey-cli\.js/g, "<cli-path>"],
   // sandbox home path inside the capture container
   ["home-path", /\/sandbox/g, "<home>"],
-  // CLI binary path printed by `completion` (differs for any other binary)
-  ["cli-path", /\/cli\/envkey-cli\.js/g, "<cli-path>"],
   // identifiers: org/user/device/app/env/branch ids are UUIDs
   ["uuid", new RegExp(`\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b`, "gi"), "<uuid>"],
   // timestamps

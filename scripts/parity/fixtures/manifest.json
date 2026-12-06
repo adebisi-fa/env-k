@@ -17,8 +17,9 @@
     "note": "fresh sandbox HOME + no core process running; device name parity-device, hostname envkey-parity"
   },
   "scrubRules": [
-    "home-path",
+    "binary-identity",
     "cli-path",
+    "home-path",
     "uuid",
     "iso-timestamp",
     "datetime",
