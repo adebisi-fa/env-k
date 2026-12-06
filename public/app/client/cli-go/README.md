@@ -93,9 +93,10 @@ Storage order matches `key_store.ts`:
 
 1. On macOS/Windows, the OS credential store, service
    `com.envkey.local-server.root-device-key`, account `root-device-key`
-   (keytar). Go uses `zalando/go-keyring` behind the `state.Keyring` interface
-   (`state.DefaultKeyring()` follows key_store.ts's `needsKeytar` platform
-   gate).
+   (keytar). macOS reads keytar's keychain service/account attributes through
+   go-keyring. Windows uses `danieljoos/wincred` with keytar's credential
+   target `service + "/" + account`; go-keyring's Windows backend joins with
+   `":"` and cannot see TS-created entries.
 2. On Linux, TS never uses keytar: `key_store.ts` writes the conf fallback
    `envkey-keystore-fallback.json` with a fixed integrity encryption key
    `7d359d90209b490b9771c3658543a06d`. The Go reader falls back to this file
@@ -136,9 +137,11 @@ Status: signed in
 ```
 
 Account selection mirrors the TS `authenticate()` order where it is
-non-interactive: `--account <email|userId>` (email match is case-insensitive),
-then `defaultAccountId`, then the only stored account. More than one account
-without a default is an error in auto mode instead of a prompt.
+non-interactive: `--account <email|userId>` (email match is case-insensitive)
+with `--org` disambiguating a duplicate email across orgs, then
+`defaultAccountId`, then the only signed-in account, then the only stored
+account. More than one candidate without a discriminator is an error in auto
+mode instead of a prompt.
 
 Errors: exit 1. Human mode writes the error to stderr. Auto mode writes
 `{"ok":false,"error":"..."}` to stdout and nothing to stderr. A locked device

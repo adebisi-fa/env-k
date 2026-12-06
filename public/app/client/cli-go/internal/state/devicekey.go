@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"runtime"
 
 	"github.com/envkey/envkey/public/sdks/envkey-source/crypto"
 	"github.com/zalando/go-keyring"
@@ -29,8 +28,10 @@ type Keyring interface {
 	Get(service, account string) (string, error)
 }
 
-// SystemKeyring uses the platform backend (Keychain / wincred / D-Bus
-// secret-service), the same stores keytar uses.
+// SystemKeyring wraps go-keyring's platform backends (Keychain / wincred /
+// secret-service). Production code should use DefaultKeyring: on Windows,
+// go-keyring's credential target uses ":" while keytar (and TS-created state)
+// uses "/", so DefaultKeyring selects the wincred reader instead.
 type SystemKeyring struct{}
 
 // Get implements Keyring.
@@ -42,13 +43,11 @@ func (SystemKeyring) Get(service, account string) (string, error) {
 // "win32"].includes(os.platform())`: the OS credential store is the device-key
 // source on macOS/Windows only. On Linux the TS CLI never writes there (it uses
 // the conf fallback), so production resolves nil and reads the file directly.
+// macOS reads keytar's service/account attributes via go-keyring; Windows uses
+// keytar's `service/account` credential target through wincred (go-keyring's
+// Windows backend joins with ":" and cannot see TS-created entries).
 func DefaultKeyring() Keyring {
-	switch runtime.GOOS {
-	case "darwin", "windows":
-		return SystemKeyring{}
-	default:
-		return nil
-	}
+	return platformKeyring()
 }
 
 // conf 7 writes encrypted stores as iv(16) || ':' || AES-256-CBC ciphertext;

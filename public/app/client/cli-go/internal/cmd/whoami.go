@@ -33,7 +33,7 @@ func (a *app) whoamiCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			id, err := st.Identity(a.account)
+			id, err := st.Identity(a.account, a.org)
 			if err != nil {
 				return err
 			}

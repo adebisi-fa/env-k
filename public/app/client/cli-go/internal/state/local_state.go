@@ -94,25 +94,41 @@ func loadWithDeviceKey(dir string, dk *DeviceKey) (*State, error) {
 	return &st, nil
 }
 
-// Identity selects the account the TS CLI would use: --account (email or
-// userId), then defaultAccountId, then the only stored account.
-func (s *State) Identity(account string) (*Identity, error) {
+// Identity selects the account the TS CLI would use for a non-interactive
+// command: --account (email or userId, disambiguated by --org), then
+// defaultAccountId, then the only signed-in account, then the only stored
+// account. Mirrors authenticate()/authFromEmail() in
+// public/app/client/cli/src/lib/auth.ts.
+func (s *State) Identity(account, org string) (*Identity, error) {
 	account = strings.TrimSpace(account)
+	org = strings.TrimSpace(org)
 
 	var chosen UserAuth
 	switch {
 	case account != "":
-		found := false
-		for id, auth := range s.OrgUserAccounts {
-			if strings.EqualFold(auth.Email, account) || auth.UserID == account || id == account {
-				if found {
-					return nil, fmt.Errorf("multiple accounts match %q; use a userId", account)
-				}
-				chosen, found = auth, true
-			}
-		}
-		if !found {
+		candidates := s.accountsMatching(account)
+		switch len(candidates) {
+		case 0:
 			return nil, fmt.Errorf("no account matching %q on this device", account)
+		case 1:
+			chosen = candidates[0]
+		default:
+			if org == "" {
+				return nil, fmt.Errorf(
+					"multiple accounts match %q (%s); pass --org or a userId",
+					account, strings.Join(accountOrgLabels(candidates), ", "),
+				)
+			}
+			var orgMatches []UserAuth
+			for _, candidate := range candidates {
+				if strings.EqualFold(candidate.OrgName, org) {
+					orgMatches = append(orgMatches, candidate)
+				}
+			}
+			if len(orgMatches) != 1 {
+				return nil, fmt.Errorf("no single account matching %q in org %q", account, org)
+			}
+			chosen = orgMatches[0]
 		}
 	case s.DefaultAccountID != "":
 		auth, ok := s.OrgUserAccounts[s.DefaultAccountID]
@@ -120,17 +136,23 @@ func (s *State) Identity(account string) (*Identity, error) {
 			return nil, fmt.Errorf("default account %q is not present in local state", s.DefaultAccountID)
 		}
 		chosen = auth
-	case len(s.OrgUserAccounts) == 1:
-		for _, auth := range s.OrgUserAccounts {
-			chosen = auth
-		}
-	case len(s.OrgUserAccounts) == 0:
-		return nil, ErrNoAccounts
 	default:
-		return nil, fmt.Errorf(
-			"multiple accounts are stored on this device (%s); pass --account <email|userId>",
-			strings.Join(s.accountLabels(), ", "),
-		)
+		signedIn := s.signedInAccounts()
+		switch {
+		case len(signedIn) == 1:
+			chosen = signedIn[0]
+		case len(s.OrgUserAccounts) == 0:
+			return nil, ErrNoAccounts
+		case len(s.OrgUserAccounts) == 1:
+			for _, auth := range s.OrgUserAccounts {
+				chosen = auth
+			}
+		default:
+			return nil, fmt.Errorf(
+				"multiple accounts are stored on this device (%s); pass --account <email|userId>",
+				strings.Join(s.accountLabels(), ", "),
+			)
+		}
 	}
 
 	if chosen.UserID == "" {
@@ -146,6 +168,40 @@ func (s *State) Identity(account string) (*Identity, error) {
 		HostURL:    chosen.HostURL,
 		SignedIn:   chosen.Token != "",
 	}, nil
+}
+
+func (s *State) accountsMatching(account string) []UserAuth {
+	matches := make([]UserAuth, 0, 1)
+	for _, auth := range s.OrgUserAccounts {
+		if strings.EqualFold(auth.Email, account) || auth.UserID == account {
+			matches = append(matches, auth)
+		}
+	}
+	sort.Slice(matches, func(i, j int) bool { return matches[i].UserID < matches[j].UserID })
+	return matches
+}
+
+func (s *State) signedInAccounts() []UserAuth {
+	signedIn := make([]UserAuth, 0, len(s.OrgUserAccounts))
+	for _, auth := range s.OrgUserAccounts {
+		if auth.Token != "" {
+			signedIn = append(signedIn, auth)
+		}
+	}
+	sort.Slice(signedIn, func(i, j int) bool { return signedIn[i].UserID < signedIn[j].UserID })
+	return signedIn
+}
+
+func accountOrgLabels(accounts []UserAuth) []string {
+	labels := make([]string, 0, len(accounts))
+	for _, auth := range accounts {
+		label := auth.OrgName
+		if label == "" {
+			label = auth.UserID
+		}
+		labels = append(labels, label)
+	}
+	return labels
 }
 
 func (s *State) accountLabels() []string {

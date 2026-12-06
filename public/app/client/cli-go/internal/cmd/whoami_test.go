@@ -249,6 +249,32 @@ func TestWhoamiAccountSelection(t *testing.T) {
 	if code != 1 || !strings.Contains(stderr, "multiple accounts are stored") {
 		t.Fatalf("ambiguous account: exit %d, stderr %q", code, stderr)
 	}
+
+	// A two-account state with one signed-in account (the SIGN_OUT shape)
+	// resolves to that account, matching TS authenticate().
+	writeSyntheticState(t, dir, key, `{"orgUserAccounts":{
+		"u1":{"userId":"u1","orgName":"One","email":"one@example.com","token":"t"},
+		"u2":{"userId":"u2","orgName":"Two","email":"two@example.com"}
+	}}`)
+	stdout, _, code = runCLI(t, opts, "whoami", "--json")
+	if code != 0 || !strings.Contains(stdout, `"userId":"u1"`) || !strings.Contains(stdout, `"signedIn":true`) {
+		t.Fatalf("only signed-in account: exit %d, %q", code, stdout)
+	}
+
+	// Duplicate emails across orgs: --org disambiguates (authFromEmail).
+	writeSyntheticState(t, dir, key, `{"orgUserAccounts":{
+		"u1":{"userId":"u1","orgName":"One","email":"shared@example.com"},
+		"u2":{"userId":"u2","orgName":"Two","email":"shared@example.com"}
+	}}`)
+	stdout, _, code = runCLI(t, opts, "whoami", "--json",
+		"--account", "shared@example.com", "--org", "two")
+	if code != 0 || !strings.Contains(stdout, `"userId":"u2"`) {
+		t.Fatalf("--org: exit %d, %q", code, stdout)
+	}
+	_, stderr, code = runCLI(t, opts, "whoami", "--account", "shared@example.com")
+	if code != 1 || !strings.Contains(stderr, "multiple accounts match") {
+		t.Fatalf("duplicate email without --org: exit %d, stderr %q", code, stderr)
+	}
 }
 
 func writeSyntheticState(t *testing.T, dir, key, stateJSON string) {

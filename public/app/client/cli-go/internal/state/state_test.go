@@ -128,7 +128,7 @@ func TestSyntheticStateFixtureFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := st.Identity("")
+	id, err := st.Identity("", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,4 +140,69 @@ func TestSyntheticStateFixtureFormat(t *testing.T) {
 func mustEncrypt(t *testing.T, plaintext, key string) crypto.EncryptedData {
 	t.Helper()
 	return *crypto.EncryptSymmetric([]byte(plaintext), []byte(key))
+}
+
+// TestIdentitySelectionOrder mirrors TS authenticate()/authFromEmail(): default
+// account first, then the only signed-in account, then the only account; and
+// --org disambiguates duplicate emails.
+func TestIdentitySelectionOrder(t *testing.T) {
+	accounts := func() map[string]UserAuth {
+		return map[string]UserAuth{
+			"u1": {UserID: "u1", OrgName: "One", Email: "one@example.com", DeviceID: "d", DeviceName: "dev"},
+			"u2": {UserID: "u2", OrgName: "Two", Email: "two@example.com", DeviceID: "d", DeviceName: "dev"},
+		}
+	}
+
+	// 1. defaultAccountId wins even when the other account is the only signed-in one.
+	state := &State{OrgUserAccounts: accounts(), DefaultAccountID: "u1"}
+	state.OrgUserAccounts["u2"] = func() UserAuth { a := state.OrgUserAccounts["u2"]; a.Token = "t"; return a }()
+	id, err := state.Identity("", "")
+	if err != nil || id.UserID != "u1" || id.SignedIn {
+		t.Fatalf("default account: %+v, %v", id, err)
+	}
+
+	// 2. no default: the only signed-in account wins (SIGN_OUT leaves tokenless entries).
+	state = &State{OrgUserAccounts: accounts()}
+	signedIn := state.OrgUserAccounts["u2"]
+	signedIn.Token = "t"
+	state.OrgUserAccounts["u2"] = signedIn
+	id, err = state.Identity("", "")
+	if err != nil || id.UserID != "u2" || !id.SignedIn {
+		t.Fatalf("only signed-in account: %+v, %v", id, err)
+	}
+
+	// 3. no default, none signed in, two accounts: still ambiguous.
+	state = &State{OrgUserAccounts: accounts()}
+	if _, err := state.Identity("", ""); err == nil {
+		t.Fatal("two signed-out accounts without a default must be ambiguous")
+	}
+
+	// 4. one signed-out account: selected as the only account.
+	state = &State{OrgUserAccounts: map[string]UserAuth{"u1": accounts()["u1"]}}
+	id, err = state.Identity("", "")
+	if err != nil || id.UserID != "u1" || id.SignedIn {
+		t.Fatalf("only account: %+v, %v", id, err)
+	}
+
+	// 5. duplicate emails across orgs: --org disambiguates, missing/wrong org errors.
+	state = &State{OrgUserAccounts: map[string]UserAuth{
+		"u1": {UserID: "u1", OrgName: "One", Email: "shared@example.com"},
+		"u2": {UserID: "u2", OrgName: "Two", Email: "shared@example.com"},
+	}}
+	if _, err := state.Identity("shared@example.com", ""); err == nil {
+		t.Fatal("duplicate email without org must be ambiguous")
+	}
+	if _, err := state.Identity("shared@example.com", "Three"); err == nil {
+		t.Fatal("wrong org must not select an account")
+	}
+	id, err = state.Identity("shared@example.com", "two")
+	if err != nil || id.UserID != "u2" {
+		t.Fatalf("org disambiguation: %+v, %v", id, err)
+	}
+
+	// 6. --account with a unique userId ignores --org (TS matches userId first).
+	id, err = state.Identity("u1", "Two")
+	if err != nil || id.UserID != "u1" {
+		t.Fatalf("userId match: %+v, %v", id, err)
+	}
 }
