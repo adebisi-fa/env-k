@@ -1,0 +1,99 @@
+// Package cmd wires the envk cobra command tree.
+package cmd
+
+import (
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/envkey/envkey/public/app/client/cli-go/internal/cliout"
+	"github.com/envkey/envkey/public/app/client/cli-go/internal/state"
+	"github.com/spf13/cobra"
+)
+
+// Options are the injectable seams for tests and embedding.
+type Options struct {
+	// ConfigDir overrides the TS CLI config directory (default: state.ConfigDir).
+	ConfigDir string
+	// Keyring overrides the OS credential-store lookup (nil: SystemKeyring).
+	Keyring state.Keyring
+	// Out/Err default to os.Stdout/os.Stderr.
+	Out io.Writer
+	Err io.Writer
+}
+
+type app struct {
+	opts Options
+	out  io.Writer
+	err  io.Writer
+	root *cobra.Command
+
+	// global flags, mirroring the TS CLI's yargs options
+	jsonOut    bool
+	jsonPretty bool
+	jsonPath   string
+	cliEnvkey  string
+	account    string
+	org        string
+
+	mode *cliout.Mode
+}
+
+// Run executes the CLI with args and returns its exit code.
+func Run(opts Options, args []string) int {
+	a := newApp(opts)
+	a.root.SetArgs(args)
+	if err := a.root.Execute(); err != nil {
+		if a.mode != nil && a.mode.IsAuto() {
+			a.mode.Fail(err.Error())
+		} else {
+			fmt.Fprintln(a.err, err)
+		}
+		return 1
+	}
+	return 0
+}
+
+func newApp(opts Options) *app {
+	a := &app{opts: opts, out: opts.Out, err: opts.Err}
+	if a.out == nil {
+		a.out = os.Stdout
+	}
+	if a.err == nil {
+		a.err = os.Stderr
+	}
+	a.buildRoot()
+	return a
+}
+
+func (a *app) buildRoot() {
+	root := &cobra.Command{
+		Use:           "envk",
+		Short:         "EnvKey CLI (Go port)",
+		SilenceErrors: true,
+		SilenceUsage:  true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return cmd.Help()
+		},
+		PersistentPreRunE: func(*cobra.Command, []string) error {
+			// console_io.ts auto-mode detection: --json, --json-pretty,
+			// --cli-envkey, or CLI_ENVKEY. A bare --json-path does not enable it.
+			enabled := a.jsonOut || a.jsonPretty || a.cliEnvkey != "" ||
+				os.Getenv("CLI_ENVKEY") != ""
+			a.mode = cliout.New(a.out, enabled, a.jsonPretty, a.jsonPath)
+			return nil
+		},
+	}
+
+	root.PersistentFlags().BoolVar(&a.jsonOut, "json", false, "Output JSON data on success and disable interactive prompts")
+	root.PersistentFlags().BoolVar(&a.jsonPretty, "json-pretty", false, "Same as --json but formatted for readability")
+	root.PersistentFlags().StringVar(&a.jsonPath, "json-path", "", "Filter --json output with a path; example: 'apps[0].name'")
+	root.PersistentFlags().StringVar(&a.cliEnvkey, "cli-envkey", "", "Access key for automating the CLI (can also use CLI_ENVKEY environment variable)")
+	root.PersistentFlags().StringVar(&a.account, "account", "", "Your EnvKey account's email")
+	root.PersistentFlags().StringVar(&a.org, "org", "", "Name of organization (if you belong to more than one with the same email)")
+
+	root.SetOut(a.out)
+	root.SetErr(a.err)
+	root.AddCommand(a.whoamiCommand())
+	a.root = root
+}

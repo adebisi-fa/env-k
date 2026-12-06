@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "accounts": [
+    {
+      "userId": "531f8de8-8fa6-4fa3-8df0-de4e06714ef6",
+      "orgId": "ad3ca2ba-dc73-4b6d-a07a-bc469a4c5903",
+      "orgName": "Parity Org",
+      "hostUrl": "localdev-community.envkey.com:2999"
+    }
+  ]
+}

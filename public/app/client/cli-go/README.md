@@ -1,0 +1,195 @@
+# cli-go — Go port of the EnvKey CLI
+
+First real module of the Go CLI port
+(`openspec/changes/port-cli-to-go`). Task 3.1 provides the cobra scaffold,
+readers for the frozen TS CLI 2.5.0 on-disk/keyring state, the shared
+`--json` (auto-mode) output plumbing, and `envk whoami`.
+
+`whoami` has **no TS CLI counterpart** (grepped `public/app/client/cli/src`);
+it is a plan-mandated fork addition. Its compatibility proof is a state
+snapshot created by the TS CLI and read by Go, not a differential stdout
+capture.
+
+## Layout
+
+```
+public/app/client/cli-go/
+  main.go                     entrypoint (binary name: envk)
+  internal/cmd/root.go        cobra root, global flags, auto-mode wiring
+  internal/cmd/whoami.go      identity command (human + --json)
+  internal/cliout/            TS console_io.ts auto-mode convention
+  internal/state/             TS config dir, keyring/conf device key, local state
+  testdata/state/             committed TS-CLI-created state snapshot (synthetic)
+```
+
+The module imports `public/sdks/envkey-source/crypto` for the shared
+secretbox write/read crypto (same `sha256(key)` + NaCl secretbox the TS CLI
+uses). `go.mod` has a `replace` to `../../../sdks/envkey-source`.
+
+## Build / run / test
+
+This host has a Go GOROOT quirk; set it explicitly:
+
+```
+cd public/app/client/cli-go
+GOROOT=/home/adebisi-fa/.local/go /home/adebisi-fa/.local/go/bin/go build -o envk .
+GOROOT=/home/adebisi-fa/.local/go /home/adebisi-fa/.local/go/bin/go test ./...
+GOROOT=/home/adebisi-fa/.local/go /home/adebisi-fa/.local/go/bin/go vet ./...
+```
+
+Run against the committed state fixture without touching real state:
+
+```
+tmp=$(mktemp -d)
+mkdir -p "$tmp/envkey"
+cp testdata/state/envkey-*.json "$tmp/envkey/"
+XDG_CONFIG_HOME="$tmp" DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/no-bus ./envk whoami
+XDG_CONFIG_HOME="$tmp" DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/no-bus ./envk whoami --json
+rm -rf "$tmp"
+```
+
+(`DBUS_SESSION_BUS_ADDRESS` points at a nonexistent bus so the OS keyring is
+skipped and the TS conf fallback path is used; never point tests at the real
+`~/.config/envkey` or keyring.)
+
+## TS state compatibility (exact)
+
+TS sources: `public/app/core/src/lib/client_store/{file_store,key_store,index}.ts`,
+`public/app/core/src/types/client/{state,persistence}.ts`.
+
+### Config directory
+
+npm `conf` 7.1.2 (`public/app/package.json: "conf": "^7.1.2"`) with
+`projectName: "envkey"`, `projectSuffix: ""`:
+
+| OS | directory |
+|----|-----------|
+| Linux/BSD | `$XDG_CONFIG_HOME/envkey` or `~/.config/envkey` |
+| macOS | `~/Library/Preferences/envkey` |
+| Windows | `%APPDATA%\envkey\Config` |
+
+### File store (`envkey-file-store.json`)
+
+`file_store.ts` stores one key, `local-state`
+(`client_store/index.ts`), whose value is `Crypto.EncryptedData`
+`{nonce,data}`: NaCl secretbox over `JSON.stringify(persistedState)` with key
+`sha256(deviceKey.key)`. `STATE_PERSISTENCE_KEYS` keeps
+`orgUserAccounts`, `defaultAccountId`, `defaultDeviceName`, locks, and other
+non-UI state; `clientStates`/`accountStates` are not persisted.
+
+`whoami` reads only `orgUserAccounts[<id>]` (`email`, `deviceName`, `userId`,
+`orgId`, `orgName`, `hostUrl`, `token` presence), `defaultAccountId`, and
+`defaultDeviceName`. Unknown fields are ignored.
+
+### Device key (`root-device-key`)
+
+`key_store.ts` stores `DeviceKey = {auth, key?, encryptedKey?}` as JSON:
+
+- `auth`, `key`: 22 alphanumeric characters.
+- `encryptedKey`: `{salt,data,nonce}` passphrase-sealed key (device locked;
+  the file store is unreadable until it is unlocked).
+
+Storage order matches `key_store.ts`:
+
+1. On macOS/Windows, the OS credential store, service
+   `com.envkey.local-server.root-device-key`, account `root-device-key`
+   (keytar). Go uses `zalando/go-keyring` behind the `state.Keyring` interface
+   (`state.DefaultKeyring()` follows key_store.ts's `needsKeytar` platform
+   gate).
+2. On Linux, TS never uses keytar: `key_store.ts` writes the conf fallback
+   `envkey-keystore-fallback.json` with a fixed integrity encryption key
+   `7d359d90209b490b9771c3658543a06d`. The Go reader falls back to this file
+   whenever the keyring is unavailable or has no entry.
+
+The fallback file is conf 7 encrypted: `iv(16) || ':' || AES-256-CBC(PKCS7)`,
+password `PBKDF2-HMAC-SHA512(key, utf8-iv.toString(), 10000, 32)`. Node's
+`Buffer#toString("utf8")` is a WHATWG lossy decode; Go's
+`strings.ToValidUTF8` collapses invalid runs and changes the PBKDF2 salt for
+some IVs, so `internal/state/utf8_lossy.go` implements the WHATWG replacement
+granularity. `TestUTF8LossyMatchesNode` pins the tricky sequences.
+
+### Core-proc auth token (for later command clusters)
+
+`getCoreProcAuthToken()` in `key_store.ts`: base64 of
+`{"nonce","data"}` where `{data,nonce}` is secretbox of
+`CORE_PROC_AUTH_TOKEN` (`core/src/types/client/index.ts`) under
+`sha256(deviceKey.auth)`. The desktop port's `src-tauri/src/ua_auth.rs` and its
+tests are the cross-implementation reference. Not used by `whoami`; no token
+command is built in this task.
+
+## whoami
+
+Human output (stdout, exit 0):
+
+```
+Org: Parity Org
+Email: parity-admin@parity.local
+Device: parity-device
+Host: localdev-community.envkey.com:2999
+Status: signed in
+```
+
+`--json` / `--json-pretty` output, one object, insertion order exact:
+
+```json
+{"ok":true,"userId":"...","orgId":"...","orgName":"Parity Org","email":"parity-admin@parity.local","deviceId":"...","deviceName":"parity-device","hostUrl":"localdev-community.envkey.com:2999","signedIn":true}
+```
+
+Account selection mirrors the TS `authenticate()` order where it is
+non-interactive: `--account <email|userId>` (email match is case-insensitive),
+then `defaultAccountId`, then the only stored account. More than one account
+without a default is an error in auto mode instead of a prompt.
+
+Errors: exit 1. Human mode writes the error to stderr. Auto mode writes
+`{"ok":false,"error":"..."}` to stdout and nothing to stderr. A locked device
+key returns the TS wording (`EnvKey is locked. Please run \`envkey unlock\`
+then try again.`); `envkey unlock` itself is a later cluster.
+
+## `--json` plumbing (auto mode)
+
+Mirrors `public/app/client/cli/src/lib/console_io.ts`:
+
+- enabled by `--json`, `--json-pretty`, `--cli-envkey`, or `CLI_ENVKEY`
+  (a bare `--json-path` does not enable it);
+- at most one write; a second write is a contract error;
+- success object is `{"ok":true, ...fields}` with field order preserved
+  (`cliout.Object`), compact by default, 2-space indent with `--json-pretty`;
+- `--json-path <lodash-style path>` filters the success object
+  (`apps[0].name`); a string result prints raw, other values print JSON;
+- error object is `{"ok":false,"error":"..."}`.
+
+## Fixture provenance
+
+`testdata/state/` is a synthetic snapshot created by the frozen TS CLI 2.5.0
+inside the parity sandbox:
+
+```
+scripts/parity/capture_cli_go_state.sh
+```
+
+The script restores the seeded DB, starts the TS core process in a throwaway
+container with `HOME=/sandbox`, runs:
+
+```
+envkey-cli.js accounts accept-invite --invite-token <seed> \
+  --encryption-token <seed> --name parity-device
+```
+
+then copies out:
+
+- `envkey-file-store.json` — `{"local-state":{"nonce","data"}}`;
+- `envkey-keystore-fallback.json` — conf-encrypted `root-device-key`;
+- `expected.json` — the TS CLI's own `accounts list --json` view
+  (only `userId`, `orgId`, `orgName`, `hostUrl`; no secrets).
+
+All identifiers, tokens, and keys are synthetic parity data from the local
+community API; the real user config/keyring is never mounted or read.
+Regenerating the fixture changes the random device key/ciphertext by design.
+
+## Keyring on this host
+
+`ENVK_KEYRING_SELFTEST=1 go test ./internal/state -run
+TestKeyringBackendSelfTest -v` passed on this machine (D-Bus session present,
+secret-service available, `libsecret` installed). The self-test uses a unique
+`com.envkey.cli-go.selftest.<pid>` service and a random value, then deletes it,
+so EnvKey's real keyring entries are never read or written.
