@@ -186,6 +186,11 @@ func (a *app) runBranchCreate(appArg, parentArg, name string) error {
 		if available == 0 {
 			return fmt.Errorf("You don't have permission to create branches for the %s %s!", envParent.Type, envParent.Name)
 		}
+		// TS: `parentEnvironmentArg ?? (await prompt(...))` — a provided but
+		// invalid argument skips the prompt and renders this explicit error.
+		if parentEnvironmentArg != "" {
+			return fmt.Errorf("Environment %s does not exist, or you don't have access.", parentEnvironmentArg)
+		}
 		return errMissingArguments
 	}
 	if nameArg == "" {

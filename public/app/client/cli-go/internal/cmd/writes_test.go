@@ -367,6 +367,13 @@ func TestWriteErrorPaths(t *testing.T) {
 			wantSilent: true,
 		},
 		{
+			// A provided-but-invalid parent environment skips the prompt in
+			// TS (parentEnvironmentArg ?? prompt) and exits with this message.
+			name:      "branch invalid parent environment",
+			args:      []string{"branch", "create", "parity-app", "nope-env", "new-branch", "--json"},
+			wantError: "Environment nope-env does not exist, or you don't have access.",
+		},
+		{
 			// TS skips the prompt when the app argument is present and exits
 			// through the normal auto-mode error path.
 			name:      "unknown export app",
