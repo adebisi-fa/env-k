@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/big"
 
+	"golang.org/x/crypto/nacl/box"
 	"golang.org/x/crypto/nacl/secretbox"
 	"golang.org/x/crypto/pbkdf2"
 )
@@ -152,10 +153,56 @@ func DecryptSymmetricWithPassphrase(encrypted *PassphraseEncryptedData, passphra
 	return decryptSymmetricRaw(&EncryptedData{Data: encrypted.Data, Nonce: encrypted.Nonce}, key)
 }
 
-// encryptSymmetricRaw is secretbox.Seal with a key used as-is. Kept separate
-// from EncryptSymmetric, which sha256s the key first to match
-// encryptSymmetricWithKey.
-func encryptSymmetricRaw(msg, key []byte) (*EncryptedData, error) {
+// sealBox mirrors Encrypt for the write path but propagates nonce-generation
+// and malformed-key errors instead of ignoring them. Encrypt is left untouched
+// (additive-only rule).
+func sealBox(msg []byte, pubkey *Pubkey, privkey *Privkey) (*EncryptedData, error) {
+	if pubkey == nil || privkey == nil {
+		return nil, errors.New("crypto: pubkey and privkey required")
+	}
+
+	privkeyBytes, err := base64.StdEncoding.DecodeString(privkey.Keys.EncryptionKey)
+	if err != nil {
+		return nil, err
+	}
+	pubkeyBytes, err := base64.StdEncoding.DecodeString(pubkey.Keys.EncryptionKey)
+	if err != nil {
+		return nil, err
+	}
+	if len(privkeyBytes) != 32 || len(pubkeyBytes) != 32 {
+		return nil, errors.New("crypto: invalid NaCl box key length")
+	}
+
+	nonceBytes := make([]byte, NonceLength)
+	if _, err := rand.Read(nonceBytes); err != nil {
+		return nil, err
+	}
+	var nonce [24]byte
+	copy(nonce[:], nonceBytes)
+
+	var priv, pub [32]byte
+	copy(priv[:], privkeyBytes)
+	copy(pub[:], pubkeyBytes)
+
+	sealed := box.Seal([]byte{}, msg, &nonce, &pub, &priv)
+	return &EncryptedData{
+		Data:  base64.StdEncoding.EncodeToString(sealed),
+		Nonce: base64.StdEncoding.EncodeToString(nonce[:]),
+	}, nil
+}
+
+// sealSymmetric mirrors EncryptSymmetric (secretbox under sha256(key)) for the
+// write path, propagating errors instead of ignoring them.
+func sealSymmetric(msg, key []byte) (*EncryptedData, error) {
+	symmetricKey := sha256.Sum256(key)
+	return sealRaw(msg, symmetricKey[:])
+}
+
+// sealRaw is secretbox.Seal with an already-derived 32-byte key.
+func sealRaw(msg, key []byte) (*EncryptedData, error) {
+	if len(key) != 32 {
+		return nil, errors.New("crypto: invalid secretbox key length")
+	}
 	nonceBytes := make([]byte, NonceLength)
 	if _, err := rand.Read(nonceBytes); err != nil {
 		return nil, err
@@ -170,6 +217,13 @@ func encryptSymmetricRaw(msg, key []byte) (*EncryptedData, error) {
 		Data:  base64.StdEncoding.EncodeToString(sealed),
 		Nonce: base64.StdEncoding.EncodeToString(nonce[:]),
 	}, nil
+}
+
+// encryptSymmetricRaw is secretbox.Seal with a key used as-is. Kept separate
+// from EncryptSymmetric, which sha256s the key first to match
+// encryptSymmetricWithKey.
+func encryptSymmetricRaw(msg, key []byte) (*EncryptedData, error) {
+	return sealRaw(msg, key)
 }
 
 func decryptSymmetricRaw(encrypted *EncryptedData, key []byte) ([]byte, error) {

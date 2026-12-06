@@ -38,10 +38,11 @@ type ConfigEnvelope struct {
 // generated envkeys); the crypto layer takes them as an explicit set so it
 // never reimplements graph/queueing logic.
 //
-// A nil Parts slice wraps every part currently in the envelope. A non-nil
-// slice wraps exactly those composites (TS wraps only the parts a keyable may
-// read: a local key gets localOverrides, a sub-environment keyable gets
-// subEnv/parent env, and so on).
+// Parts is mandatory and lists exactly the composites this keyable may read
+// (TS wraps only readable parts: a local key gets localOverrides, a
+// sub-environment keyable gets subEnv/parent env, a read-only device gets env,
+// and so on). A nil Parts slice is an error; there is no implicit "all parts"
+// behavior because that would silently hand out inherits/changeset keys.
 type KeyableKeyTarget struct {
 	Id     string
 	Pubkey *Pubkey
@@ -67,7 +68,9 @@ func NewConfigEnvelope(plaintexts map[string][]byte, keyables []KeyableKeyTarget
 // the given keyables. Mirrors the non-rotating branch of TS
 // envParamsForEnvironments (pending updates, reencryptChangesets=false):
 // existing per-part keys are reused, so wrappers already on the server remain
-// valid. Pass nil keyables when only blobs are being re-encrypted.
+// valid. Pass nil keyables when only blobs are being re-encrypted; the result
+// then has no WrappedKeys (it never inherits or rewrites the caller's old
+// wrappers).
 func SealConfigEnvelope(plaintexts map[string][]byte, keys map[string]string, keyables []KeyableKeyTarget, sender *Privkey) (*ConfigEnvelope, error) {
 	envelope := &ConfigEnvelope{
 		Keys:        make(map[string]string, len(plaintexts)),
@@ -79,8 +82,12 @@ func SealConfigEnvelope(plaintexts map[string][]byte, keys map[string]string, ke
 		if !ok || key == "" {
 			return nil, fmt.Errorf("crypto: missing encryption key for config part %q", composite)
 		}
+		blob, err := sealSymmetric(plaintext, []byte(key))
+		if err != nil {
+			return nil, err
+		}
 		envelope.Keys[composite] = key
-		envelope.Blobs[composite] = *EncryptSymmetric(plaintext, []byte(key))
+		envelope.Blobs[composite] = *blob
 	}
 	if err := envelope.WrapKeys(keyables, sender); err != nil {
 		return nil, err
@@ -91,7 +98,9 @@ func SealConfigEnvelope(plaintexts map[string][]byte, keys map[string]string, ke
 // WrapKeys box-seals every selected part key to each keyable's encryption
 // pubkey. It is the loop over keyableParents in TS
 // encryptedKeyParamsForEnvironments. Existing wrappers for the same
-// keyable/part are replaced; unrelated wrappers are kept.
+// keyable/part are replaced; unrelated wrappers are kept. All inputs are
+// validated before anything is written, so an invalid target cannot leave a
+// half-wrapped envelope.
 func (envelope *ConfigEnvelope) WrapKeys(keyables []KeyableKeyTarget, sender *Privkey) error {
 	if len(keyables) == 0 {
 		return nil
@@ -99,26 +108,27 @@ func (envelope *ConfigEnvelope) WrapKeys(keyables []KeyableKeyTarget, sender *Pr
 	if sender == nil {
 		return errors.New("crypto: sender privkey required to wrap config keys")
 	}
-	if envelope.WrappedKeys == nil {
-		envelope.WrappedKeys = make(map[string]map[string]EncryptedData)
-	}
 	for _, keyable := range keyables {
 		if keyable.Pubkey == nil {
 			return fmt.Errorf("crypto: keyable %q has no pubkey", keyable.Id)
 		}
-		parts := keyable.Parts
-		if parts == nil {
-			parts = make([]string, 0, len(envelope.Keys))
-			for composite := range envelope.Keys {
-				parts = append(parts, composite)
-			}
+		if keyable.Parts == nil {
+			return fmt.Errorf("crypto: keyable %q must list its readable config parts explicitly (nil is not \"all parts\")", keyable.Id)
 		}
-		for _, composite := range parts {
-			key, ok := envelope.Keys[composite]
-			if !ok || key == "" {
+		for _, composite := range keyable.Parts {
+			if key, ok := envelope.Keys[composite]; !ok || key == "" {
 				return fmt.Errorf("crypto: cannot wrap missing key for config part %q", composite)
 			}
-			wrapped, err := Encrypt([]byte(key), keyable.Pubkey, sender)
+		}
+	}
+
+	if envelope.WrappedKeys == nil {
+		envelope.WrappedKeys = make(map[string]map[string]EncryptedData)
+	}
+	for _, keyable := range keyables {
+		for _, composite := range keyable.Parts {
+			key := envelope.Keys[composite]
+			wrapped, err := sealBox([]byte(key), keyable.Pubkey, sender)
 			if err != nil {
 				return err
 			}
@@ -140,13 +150,38 @@ func (envelope *ConfigEnvelope) WrapKeys(keyables []KeyableKeyTarget, sender *Pr
 // Mirrors the rotateKeys/reencryptChangesets branch of TS
 // envParamsForEnvironments + REENCRYPT_ENVS: old wrappers open the old key,
 // which no longer opens the new ciphertext, while the plaintext is unchanged.
+//
+// At least one keyable target is required: rotation without re-wrapping would
+// leave every reader locked out. The whole operation is staged and committed
+// only on success, so an error (including a missing keyable list) leaves the
+// envelope and its old wrappers untouched.
 func (envelope *ConfigEnvelope) RotateKeys(composites []string, plaintexts map[string][]byte, keyables []KeyableKeyTarget, sender *Privkey) error {
-	if envelope.Keys == nil {
-		envelope.Keys = make(map[string]string)
+	if len(keyables) == 0 {
+		return errors.New("crypto: RotateKeys requires at least one keyable target (use SealConfigEnvelope for a blob-only update)")
 	}
-	if envelope.Blobs == nil {
-		envelope.Blobs = make(map[string]EncryptedData)
+	if sender == nil {
+		return errors.New("crypto: RotateKeys requires the sender privkey")
 	}
+	for _, keyable := range keyables {
+		if keyable.Pubkey == nil {
+			return fmt.Errorf("crypto: keyable %q has no pubkey", keyable.Id)
+		}
+		if keyable.Parts == nil {
+			return fmt.Errorf("crypto: keyable %q must list its readable config parts explicitly (nil is not \"all parts\")", keyable.Id)
+		}
+	}
+
+	// Stage the new keys, blobs and wrappers; commit only after every seal and
+	// wrap succeeds.
+	stagedKeys := make(map[string]string, len(envelope.Keys)+len(composites))
+	for composite, key := range envelope.Keys {
+		stagedKeys[composite] = key
+	}
+	stagedBlobs := make(map[string]EncryptedData, len(envelope.Blobs)+len(composites))
+	for composite, blob := range envelope.Blobs {
+		stagedBlobs[composite] = blob
+	}
+	rotated := make(map[string]bool, len(composites))
 	for _, composite := range composites {
 		plaintext, ok := plaintexts[composite]
 		if !ok {
@@ -156,13 +191,45 @@ func (envelope *ConfigEnvelope) RotateKeys(composites []string, plaintexts map[s
 		if err != nil {
 			return err
 		}
-		envelope.Keys[composite] = key
-		envelope.Blobs[composite] = *EncryptSymmetric(plaintext, []byte(key))
-		for _, byPart := range envelope.WrappedKeys {
-			delete(byPart, composite)
+		blob, err := sealSymmetric(plaintext, []byte(key))
+		if err != nil {
+			return err
+		}
+		stagedKeys[composite] = key
+		stagedBlobs[composite] = *blob
+		rotated[composite] = true
+	}
+
+	for _, keyable := range keyables {
+		for _, composite := range keyable.Parts {
+			if _, ok := stagedKeys[composite]; !ok {
+				return fmt.Errorf("crypto: cannot wrap missing key for config part %q", composite)
+			}
 		}
 	}
-	return envelope.WrapKeys(keyables, sender)
+
+	staged := &ConfigEnvelope{
+		Keys:        stagedKeys,
+		Blobs:       stagedBlobs,
+		WrappedKeys: make(map[string]map[string]EncryptedData),
+	}
+	for keyableId, byPart := range envelope.WrappedKeys {
+		for composite, wrapped := range byPart {
+			if rotated[composite] {
+				continue
+			}
+			if staged.WrappedKeys[keyableId] == nil {
+				staged.WrappedKeys[keyableId] = make(map[string]EncryptedData)
+			}
+			staged.WrappedKeys[keyableId][composite] = wrapped
+		}
+	}
+	if err := staged.WrapKeys(keyables, sender); err != nil {
+		return err
+	}
+
+	*envelope = *staged
+	return nil
 }
 
 // DecryptBlob opens a sealed config part with the envelope's own key. Mirrors

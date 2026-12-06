@@ -443,7 +443,7 @@ func TestConfigEnvelopeRules(t *testing.T) {
 		"envA||changesets": []byte(`[{"message":"go"}]`),
 	}
 	keyables := []crypto.KeyableKeyTarget{
-		{Id: "deviceA", Pubkey: &keyA.Pubkey}, // nil Parts = all parts
+		{Id: "deviceA", Pubkey: &keyA.Pubkey, Parts: []string{"envA||env", "envA||meta", "envA||changesets"}},
 		{Id: "deviceB", Pubkey: &keyB.Pubkey, Parts: []string{"envA||env"}},
 	}
 	envelope, err := crypto.NewConfigEnvelope(plaintexts, keyables, &sender.Privkey)
@@ -519,4 +519,76 @@ func TestConfigEnvelopeRules(t *testing.T) {
 	assert.Equal(t, "passphrase payload", string(decrypted))
 	_, err = crypto.DecryptSymmetricWithPassphrase(encrypted, "wrong passphrase")
 	assert.Error(t, err)
+}
+
+// TestRotateKeysRequiresKeyablesAndKeepsWrappers is the regression test for
+// the nil-keyable rotation bug: rotating without recipients must fail before
+// stripping the old wrappers, leaving the envelope usable.
+func TestRotateKeysRequiresKeyablesAndKeepsWrappers(t *testing.T) {
+	keyA := boxKeypairFromSeed(t, "0IA27I3QC/7NL/Gp+uI9mmf7BLUwao0TP+46hw6stKI=")
+	sender := boxKeypairFromSeed(t, "5P1qi+JpxXAO6Cv2hRxAmNMr8mVs35h3cyrMHC/lM9U=")
+	plaintexts := map[string][]byte{
+		"envA||env":        []byte(`{"A":"1"}`),
+		"envA||meta":       []byte(`{"name":"dev"}`),
+		"envA||changesets": []byte(`[{"message":"go"}]`),
+	}
+	keyables := []crypto.KeyableKeyTarget{
+		{Id: "deviceA", Pubkey: &keyA.Pubkey, Parts: []string{"envA||env", "envA||meta", "envA||changesets"}},
+	}
+	envelope, err := crypto.NewConfigEnvelope(plaintexts, keyables, &sender.Privkey)
+	require.NoError(t, err)
+
+	before, err := json.Marshal(envelope)
+	require.NoError(t, err)
+
+	for name, targets := range map[string][]crypto.KeyableKeyTarget{
+		"nil keyables":       nil,
+		"empty keyable list": {},
+	} {
+		err := envelope.RotateKeys([]string{"envA||env"}, plaintexts, targets, &sender.Privkey)
+		assert.Error(t, err, "%s must be rejected", name)
+
+		after, err := json.Marshal(envelope)
+		require.NoError(t, err)
+		assert.JSONEq(t, string(before), string(after), "%s must not mutate the envelope", name)
+	}
+
+	// The old wrapper must still open the part after the failed rotations.
+	wrapped, ok := envelope.WrappedKeys["deviceA"]["envA||env"]
+	require.True(t, ok, "old wrapper must not be stripped")
+	key, err := crypto.Decrypt(&wrapped, &sender.Pubkey, &keyA.Privkey)
+	require.NoError(t, err)
+	blob := envelope.Blobs["envA||env"]
+	decrypted, err := crypto.DecryptSymmetric(&blob, key)
+	require.NoError(t, err)
+	assert.Equal(t, string(plaintexts["envA||env"]), string(decrypted))
+	t.Logf("rotation guard: nil/empty keyables rejected before mutation; old wrapper still opens the part")
+}
+
+// TestKeyablePartsMustBeExplicit is the regression test for nil Parts
+// silently meaning "all parts" (which would hand out inherits/changeset keys).
+func TestKeyablePartsMustBeExplicit(t *testing.T) {
+	keyA := boxKeypairFromSeed(t, "0IA27I3QC/7NL/Gp+uI9mmf7BLUwao0TP+46hw6stKI=")
+	sender := boxKeypairFromSeed(t, "5P1qi+JpxXAO6Cv2hRxAmNMr8mVs35h3cyrMHC/lM9U=")
+	plaintexts := map[string][]byte{
+		"envA||env":      []byte(`{"A":"1"}`),
+		"envA||inherits": []byte(`{}`),
+	}
+	nilParts := []crypto.KeyableKeyTarget{{Id: "deviceA", Pubkey: &keyA.Pubkey}}
+
+	_, err := crypto.NewConfigEnvelope(plaintexts, nilParts, &sender.Privkey)
+	require.Error(t, err, "nil Parts must be rejected")
+	assert.Contains(t, err.Error(), "nil is not \"all parts\"")
+
+	keys := map[string]string{"envA||env": "7fHk2QpR9sVxYbNc3LmTzA", "envA||inherits": "B1nQxW8vT4yZcE6hK2pRfD"}
+	_, err = crypto.SealConfigEnvelope(plaintexts, keys, nilParts, &sender.Privkey)
+	assert.Error(t, err, "SealConfigEnvelope must reject nil Parts")
+
+	envelope, err := crypto.SealConfigEnvelope(plaintexts, keys, nil, nil)
+	require.NoError(t, err)
+	assert.Empty(t, envelope.WrappedKeys, "nil keyables means no wrappers, not all-parts wrappers")
+	err = envelope.WrapKeys(nilParts, &sender.Privkey)
+	assert.Error(t, err, "WrapKeys must reject nil Parts")
+	assert.Empty(t, envelope.WrappedKeys, "failed wrapping must not add wrappers")
+	t.Logf("keyable guard: nil Parts rejected by NewConfigEnvelope/SealConfigEnvelope/WrapKeys; no implicit all-parts")
 }
