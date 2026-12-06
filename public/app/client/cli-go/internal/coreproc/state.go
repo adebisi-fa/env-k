@@ -20,6 +20,8 @@ type Auth struct {
 	OrgName            string          `json:"orgName"`
 	DeviceName         string          `json:"deviceName"`
 	HostURL            string          `json:"hostUrl"`
+	HostType           string          `json:"hostType"`
+	DeploymentTag      string          `json:"deploymentTag"`
 	RequiresPassphrase bool            `json:"requiresPassphrase"`
 	RequiresLockout    bool            `json:"requiresLockout"`
 	LockoutMs          int64           `json:"lockoutMs"`
@@ -48,7 +50,9 @@ type Obj struct {
 	EnvkeyShort           string          `json:"envkeyShort"`
 	UserID                string          `json:"userId"`
 	GroupID               string          `json:"groupId"`
+	KeyableParentID       string          `json:"keyableParentId"`
 	ObjectType            string          `json:"objectType"`
+	EnvironmentID         string          `json:"environmentId"`
 	EnvironmentRoleID     string          `json:"environmentRoleId"`
 	EnvParentID           string          `json:"envParentId"`
 	IsSub                 bool            `json:"isSub"`
@@ -64,12 +68,22 @@ type Obj struct {
 	RemovePermissions     []string        `json:"removePermissions"`
 	CanManageAppRoleIDs   []string        `json:"canManageAppRoleIds"`
 	CanInviteAppRoleIDs   []string        `json:"canInviteAppRoleIds"`
+	CanManageOrgRoleIDs   []string        `json:"canManageOrgRoleIds"`
+	CanInviteOrgRoleIDs   []string        `json:"canInviteOrgRoleIds"`
+	CanManageAllOrgRoles  bool            `json:"canManageAllOrgRoles"`
+	CanInviteAllOrgRoles  bool            `json:"canInviteAllOrgRoles"`
 	DefaultAllApps        bool            `json:"defaultAllApps"`
 	DefaultAllBlocks      bool            `json:"defaultAllBlocks"`
 	HasLocalKeys          bool            `json:"hasLocalKeys"`
 	HasServers            bool            `json:"hasServers"`
 	CanHaveCliUsers       bool            `json:"canHaveCliUsers"`
 	HasFullEnvPermissions bool            `json:"hasFullEnvironmentPermissions"`
+	MaxDevices            int64           `json:"maxDevices"`
+	MaxServerEnvkeys      int64           `json:"maxServerEnvkeys"`
+	ExpiresAt             int64           `json:"expiresAt"`
+	Provisional           bool            `json:"provisional"`
+	DeviceLikeCount       int64           `json:"deviceLikeCount"`
+	ServerEnvkeyCount     int64           `json:"serverEnvkeyCount"`
 	DeletedAt             int64           `json:"deletedAt"`
 	DeactivatedAt         int64           `json:"deactivatedAt"`
 	CreatedAt             int64           `json:"createdAt"`
@@ -86,23 +100,66 @@ type EnvBlob struct {
 	Env json.RawMessage `json:"env"`
 }
 
+// GeneratedEnvkey is one state.generatedEnvkeys entry: the plaintext key parts
+// returned by key-generating actions until CLEAR_GENERATED_ENVKEY removes it.
+type GeneratedEnvkey struct {
+	EnvkeyIDPart  string `json:"envkeyIdPart"`
+	EncryptionKey string `json:"encryptionKey"`
+}
+
+// GeneratedCliUser is one state.generatedCliUsers entry.
+type GeneratedCliUser struct {
+	CliKey string `json:"cliKey"`
+}
+
+// ChangesetAction is one replayable env-update action inside a changeset. Only
+// meta is needed to list versions.
+type ChangesetAction struct {
+	Type string `json:"type"`
+	Meta struct {
+		EnvParentID   string   `json:"envParentId"`
+		EnvironmentID string   `json:"environmentId"`
+		EntryKeys     []string `json:"entryKeys"`
+	} `json:"meta"`
+}
+
+// Changeset is Client.Env.Changeset (the subset versions list consumes).
+type Changeset struct {
+	Actions       []ChangesetAction `json:"actions"`
+	Message       string            `json:"message"`
+	CreatedAt     int64             `json:"createdAt"`
+	EncryptedByID string            `json:"encryptedById"`
+	CreatedByID   string            `json:"createdById"`
+	ID            string            `json:"id"`
+}
+
+// ChangesetsBlob is state.changesets[environmentId].
+type ChangesetsBlob struct {
+	Key        string      `json:"key"`
+	Changesets []Changeset `json:"changesets"`
+}
+
 // State is the subset of Client.State the read commands consume.
 type State struct {
-	Locked                  bool               `json:"locked"`
-	OrgUserAccounts         map[string]Auth    `json:"orgUserAccounts"`
-	DefaultAccountID        string             `json:"defaultAccountId"`
-	DefaultDeviceName       string             `json:"defaultDeviceName"`
-	RequiresPassphrase      bool               `json:"requiresPassphrase"`
-	LockoutMs               *int64             `json:"lockoutMs"`
-	Graph                   Graph              `json:"graph"`
-	GraphUpdatedAt          *int64             `json:"graphUpdatedAt"`
-	Envs                    map[string]EnvBlob `json:"envs"`
-	EnvsFetchedAt           map[string]int64   `json:"envsFetchedAt"`
-	PendingEnvUpdates       []json.RawMessage  `json:"pendingEnvUpdates"`
-	LoggedActionsWithTxnIDs []json.RawMessage  `json:"loggedActionsWithTransactionIds"`
-	LogsTotalCount          *int64             `json:"logsTotalCount"`
-	DeletedGraph            Graph              `json:"deletedGraph"`
-	PendingSelfHosted       []json.RawMessage  `json:"pendingSelfHostedDeployments"`
+	Locked                  bool                       `json:"locked"`
+	OrgUserAccounts         map[string]Auth            `json:"orgUserAccounts"`
+	DefaultAccountID        string                     `json:"defaultAccountId"`
+	DefaultDeviceName       string                     `json:"defaultDeviceName"`
+	RequiresPassphrase      bool                       `json:"requiresPassphrase"`
+	LockoutMs               *int64                     `json:"lockoutMs"`
+	Graph                   Graph                      `json:"graph"`
+	GraphUpdatedAt          *int64                     `json:"graphUpdatedAt"`
+	Envs                    map[string]EnvBlob         `json:"envs"`
+	EnvsFetchedAt           map[string]int64           `json:"envsFetchedAt"`
+	Changesets              map[string]ChangesetsBlob  `json:"changesets"`
+	ChangesetsFetchedAt     map[string]int64           `json:"changesetsFetchedAt"`
+	GeneratedEnvkeys        map[string]GeneratedEnvkey `json:"generatedEnvkeys"`
+	GeneratedCliUsers       []GeneratedCliUser         `json:"generatedCliUsers"`
+	PendingEnvUpdates       []json.RawMessage          `json:"pendingEnvUpdates"`
+	LoggedActionsWithTxnIDs []json.RawMessage          `json:"loggedActionsWithTransactionIds"`
+	LogsTotalCount          *int64                     `json:"logsTotalCount"`
+	DeletedGraph            Graph                      `json:"deletedGraph"`
+	PendingSelfHosted       []json.RawMessage          `json:"pendingSelfHostedDeployments"`
 }
 
 // OrgSettings is Model.OrgSettings.
@@ -581,4 +638,65 @@ func orderedJSONKeys(raw json.RawMessage) []string {
 		}
 	}
 	return keys
+}
+
+// ChangesetsNeedFetch mirrors lib/client/envs.ts changesetsNeedFetch.
+func (s *State) ChangesetsNeedFetch(envParentID string) bool {
+	envParent, ok := s.Graph[envParentID]
+	if !ok {
+		return false
+	}
+	fetchedAt := s.ChangesetsFetchedAt[envParentID]
+	updatedAt := envParent.EnvsOrLocalsUpdatedAt
+	if updatedAt == 0 {
+		return false
+	}
+	return fetchedAt == 0 || updatedAt > fetchedAt
+}
+
+// EnvChangesets returns changesets for one environment, sorted oldest first,
+// with actions filtered to the environment (lib/client/versions.ts
+// getChangesets).
+func (s *State) EnvChangesets(envParentID, environmentID string, entryKeys []string) []Changeset {
+	blob, ok := s.Changesets[environmentID]
+	if !ok || blob.Changesets == nil {
+		return nil
+	}
+	out := make([]Changeset, 0, len(blob.Changesets))
+	for _, c := range blob.Changesets {
+		actions := make([]ChangesetAction, 0, len(c.Actions))
+		for _, action := range c.Actions {
+			if action.Meta.EnvParentID != envParentID ||
+				action.Meta.EnvironmentID != environmentID {
+				continue
+			}
+			if len(entryKeys) > 0 {
+				found := false
+				for _, key := range action.Meta.EntryKeys {
+					for _, want := range entryKeys {
+						if key == want {
+							found = true
+							break
+						}
+					}
+				}
+				if !found {
+					continue
+				}
+			}
+			actions = append(actions, action)
+		}
+		if len(actions) == 0 {
+			continue
+		}
+		c.Actions = actions
+		out = append(out, c)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].CreatedAt != out[j].CreatedAt {
+			return out[i].CreatedAt < out[j].CreatedAt
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
 }

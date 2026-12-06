@@ -678,3 +678,118 @@ func NormalizeFilePath(path string) string {
 	}
 	return path
 }
+
+// LocalKeys returns local keys in graphTypes order.
+func (g Graph) LocalKeys() []Obj { return g.ordered("localKey") }
+
+// Servers returns server keys in graphTypes order.
+func (g Graph) Servers() []Obj { return g.ordered("server") }
+
+// GeneratedEnvkeys returns generated envkeys in graphTypes order.
+func (g Graph) GeneratedEnvkeys() []Obj { return g.ordered("generatedEnvkey") }
+
+// License returns the org's license object.
+func (g Graph) License() *Obj {
+	for _, o := range g {
+		if o.Type == "license" {
+			copy := o
+			return &copy
+		}
+	}
+	return nil
+}
+
+// HasAllAppPermissions mirrors authz.hasAllAppPermissions for user accounts.
+func (g Graph) HasAllAppPermissions(userID, appID string, permissions ...string) bool {
+	role := g.AppRoleForUser(appID, userID)
+	if role == nil {
+		return false
+	}
+	perms := g.AppPermissions(role.ID)
+	for _, p := range permissions {
+		if !perms[p] {
+			return false
+		}
+	}
+	return true
+}
+
+// CanCreateServer mirrors authz.canCreateServer.
+func (g Graph) CanCreateServer(userID, environmentID string) bool {
+	env, ok := g[environmentID]
+	if !ok || env.Type != TypeEnvironment {
+		return false
+	}
+	app, ok := g[env.EnvParentID]
+	if !ok || app.Type != TypeApp {
+		return false
+	}
+	role, ok := g[env.EnvironmentRoleID]
+	if !ok || !role.HasServers {
+		return false
+	}
+	return g.EnvPermissions(userID, environmentID)["read"] &&
+		g.HasAllAppPermissions(userID, app.ID, "app_manage_servers")
+}
+
+// CanCreateLocalKey mirrors authz.canCreateLocalKey.
+func (g Graph) CanCreateLocalKey(userID, environmentID string) bool {
+	env, ok := g[environmentID]
+	if !ok || env.Type != TypeEnvironment {
+		return false
+	}
+	app, ok := g[env.EnvParentID]
+	if !ok || app.Type != TypeApp {
+		return false
+	}
+	role, ok := g[env.EnvironmentRoleID]
+	if !ok || !role.HasLocalKeys {
+		return false
+	}
+	return g.EnvPermissions(userID, environmentID)["read"] &&
+		g.HasAllAppPermissions(userID, app.ID, "app_manage_local_keys")
+}
+
+// CanCreateCliUserOrgRole mirrors authz.canCreateCliUser for a user account
+// creating a cli user with no app grants.
+func (g Graph) CanCreateCliUserOrgRole(userID, orgRoleID string) bool {
+	user := g.OrgUser(userID)
+	if user == nil || user.DeactivatedAt != 0 || user.DeletedAt != 0 {
+		return false
+	}
+	currentRole, ok := g[user.OrgRoleID]
+	if !ok || currentRole.Type != TypeOrgRole {
+		return false
+	}
+	target, ok := g[orgRoleID]
+	if !ok || target.Type != TypeOrgRole || !target.CanHaveCliUsers {
+		return false
+	}
+	if !g.OrgPermissions(user.OrgRoleID)["org_manage_cli_users"] {
+		return false
+	}
+	return currentRole.CanInviteAllOrgRoles || contains(currentRole.CanInviteOrgRoleIDs, target.ID)
+}
+
+// CliUserCreatableOrgRoles mirrors authz.getCliUserCreatableOrgRoles.
+func (g Graph) CliUserCreatableOrgRoles(userID string) []Obj {
+	out := []Obj{}
+	for _, role := range g.OrgRoles() {
+		if g.CanCreateCliUserOrgRole(userID, role.ID) {
+			out = append(out, role)
+		}
+	}
+	return out
+}
+
+// CliUsersSortedByName mirrors graphTypes' cliUsers (sorted by name).
+func (g Graph) CliUsersSortedByName() []Obj {
+	out := g.CliUsers()
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}

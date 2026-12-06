@@ -1,6 +1,6 @@
 # CLI parity gate (change port-cli-to-go, task 1.3).
 #
-# Replays the committed golden corpus (scripts/parity/fixtures, 55 cases / 21
+# Replays the committed golden corpus (scripts/parity/fixtures, 58 cases / 21
 # groups) in manifest order against a CLI and fails on any normalized diff.
 #
 # Default = TS CLI self-check (the frozen 2.5.0 oracle). A candidate CLI binary
@@ -25,6 +25,9 @@
 # root) and call this workflow with `candidate_artifact: envk-linux-amd64`.
 # Alternatively, add a build step in this workflow and pass `candidate: <path>`.
 # A read-cluster job may build cli-go and pass `candidate: public/app/client/cli-go/envk`.
+# Task 3.4 completed the command surface, so the FULL corpus now runs on the Go
+# candidate: build cli-go, then call this workflow/replay with empty
+# groups/cases/setup_cases (`candidate: public/app/client/cli-go/envk`).
 #
 # HONESTY: this workflow has never run on GitHub Actions. Tasks 1.3 and 3.2 are
 # proven locally only (see .superpowers/sdd/tasks-port-cli-to-go/task-1.3-report.md

@@ -1,8 +1,8 @@
 // Package clitable renders the subset of cli-table3@0.6.0's layout used by the
 // TS CLI's read commands. Colors are not applied: the parity capture
 // environment is non-TTY with NO_COLOR=1, and chalk/style colors are absent
-// from every fixture. Borders, padding, alignment, colSpan and auto widths are
-// byte-compatible with cli-table3.
+// from every fixture. Borders, padding, alignment, colSpan, rowSpan and auto
+// widths/heights are byte-compatible with cli-table3.
 package clitable
 
 import (
@@ -28,10 +28,11 @@ const (
 	VAlignBottom
 )
 
-// Cell is one table cell. ColSpan defaults to 1.
+// Cell is one table cell. ColSpan/RowSpan default to 1.
 type Cell struct {
 	Content string
 	ColSpan int
+	RowSpan int
 	HAlign  Align
 	// SetHAlign distinguishes an explicit left from "inherit column align".
 	SetHAlign bool
@@ -52,24 +53,92 @@ type Table struct {
 	Rows     [][]Cell
 }
 
-type drawCell struct {
-	content    string
-	colSpan    int
-	x          int
-	y          int
-	hAlign     Align
-	hasAlign   bool
-	vAlign     VAlign
-	hasVAlign  bool
-	widths     []int
-	width      int
-	lines      []string
-	lastColumn int
+// drawPos requests one of cli-table3's three cell draw modes.
+type drawPos struct {
+	top    bool
+	bottom bool
+	line   int
 }
 
-type colSpanCell struct{}
+// spanning is cli-table3's spanningCell argument: the row offset of a
+// RowSpanCell delegation, or 0 for an ordinary content line.
+type drawReq struct {
+	pos      drawPos
+	spanning int
+}
 
-type row []any
+type tableCell interface {
+	draw(req drawReq) string
+	x() int
+	y() int
+	colSpan() int
+	rowSpan() int
+}
+
+type drawCell struct {
+	content   string
+	colSpanN  int
+	rowSpanN  int
+	xPos      int
+	yPos      int
+	hAlign    Align
+	hasAlign  bool
+	vAlign    VAlign
+	hasVAlign bool
+	widths    []int
+	heights   []int
+	width     int
+	height    int
+	lines     []string
+	cells     []row
+	drawRight bool
+}
+
+type colSpanCell struct {
+	xPos, yPos int
+}
+
+type rowSpanCell struct {
+	original   *drawCell
+	xPos, yPos int
+	colSpanN   int
+	cellOffset int
+	offset     int
+}
+
+type row []tableCell
+
+func (c *drawCell) x() int       { return c.xPos }
+func (c *drawCell) y() int       { return c.yPos }
+func (c *drawCell) colSpan() int { return c.colSpanN }
+func (c *drawCell) rowSpan() int { return c.rowSpanN }
+
+func (c *colSpanCell) x() int       { return c.xPos }
+func (c *colSpanCell) y() int       { return c.yPos }
+func (c *colSpanCell) colSpan() int { return 1 }
+func (c *colSpanCell) rowSpan() int { return 1 }
+func (c *colSpanCell) draw(drawReq) string {
+	return ""
+}
+
+func (c *rowSpanCell) x() int       { return c.xPos }
+func (c *rowSpanCell) y() int       { return c.yPos }
+func (c *rowSpanCell) colSpan() int { return c.colSpanN }
+func (c *rowSpanCell) rowSpan() int { return 1 }
+
+// draw delegates to the original cell with cli-table3's RowSpanCell offsets:
+// the "top" border of the lower row draws a content line, and content lines
+// continue where the previous drawn line left off.
+func (c *rowSpanCell) draw(req drawReq) string {
+	switch {
+	case req.pos.top:
+		return c.original.draw(drawReq{pos: drawPos{line: c.offset}, spanning: c.cellOffset})
+	case req.pos.bottom:
+		return c.original.draw(drawReq{pos: drawPos{bottom: true}})
+	default:
+		return c.original.draw(drawReq{pos: drawPos{line: c.offset + 1 + req.pos.line}})
+	}
+}
 
 // String renders the table exactly as cli-table3's Table#toString.
 func (t *Table) String() string {
@@ -77,79 +146,68 @@ func (t *Table) String() string {
 	if len(rows) == 0 {
 		return ""
 	}
-	widths := t.computeWidths(rows)
 	for _, r := range rows {
 		for _, c := range r {
-			cell, ok := c.(*drawCell)
-			if !ok {
-				continue
+			if cell, ok := c.(*drawCell); ok {
+				cell.mergeOptions(t)
 			}
-			cell.widths = widths[cell.x : cell.x+cell.colSpan]
-			cell.width = -1
-			for _, w := range cell.widths {
-				cell.width += w + 1
-			}
-			cell.lastColumn = len(widths)
-			content := cell.content
-			if t.WordWrap && cell.x < len(t.ColWidths) && t.ColWidths[cell.x] > 0 {
-				// cli-table3: fixedWidth = colWidths[x] - padding, plus the
-				// raw widths of spanned columns.
-				wrapWidth := t.ColWidths[cell.x] - 2
-				for k := 1; k < cell.colSpan && cell.x+k < len(t.ColWidths); k++ {
-					wrapWidth += t.ColWidths[cell.x+k]
+		}
+	}
+	widths := t.computeWidths(rows)
+	heights := t.computeHeights(rows)
+	for _, r := range rows {
+		for _, c := range r {
+			switch cell := c.(type) {
+			case *drawCell:
+				if !cell.hasAlign && cell.xPos < len(t.ColAligns) {
+					cell.hAlign = t.ColAligns[cell.xPos]
 				}
-				content = strings.Join(wordWrap(wrapWidth, content), "\n")
-			}
-			cell.lines = strings.Split(content, "\n")
-			if !cell.hasAlign && cell.x < len(t.ColAligns) {
-				cell.hAlign = t.ColAligns[cell.x]
+				cell.widths = widths[cell.xPos : cell.xPos+cell.colSpanN]
+				cell.width = -1
+				for _, w := range cell.widths {
+					cell.width += w + 1
+				}
+				cell.heights = heights[cell.yPos : cell.yPos+cell.rowSpanN]
+				cell.height = -1
+				for _, h := range cell.heights {
+					cell.height += h + 1
+				}
+				cell.cells = rows
+				cell.drawRight = cell.xPos+cell.colSpanN == len(widths)
+			case *rowSpanCell:
+				cell.cellOffset = cell.yPos - cell.original.yPos
+				cell.offset = findDimension(heights, cell.original.yPos, cell.cellOffset)
 			}
 		}
 	}
 
 	var out []string
 	for rowIndex, r := range rows {
-		out = append(out, drawTop(r, rows, rowIndex, len(widths)))
-		height := 1
-		for _, c := range r {
-			if cell, ok := c.(*drawCell); ok && len(cell.lines) > height {
-				height = len(cell.lines)
-			}
-		}
-		for line := 0; line < height; line++ {
-			var b strings.Builder
-			for _, c := range r {
-				cell, ok := c.(*drawCell)
-				if !ok {
-					continue
-				}
-				// cli-table3 vertical alignment: pad top/bottom so short
-				// cells center or sit at the bottom of a multi-line row.
-				padLen := height - len(cell.lines)
-				if padLen < 0 {
-					padLen = 0
-				}
-				padTop := 0
-				switch cell.vAlign {
-				case VAlignCenter:
-					padTop = (padLen + 1) / 2
-				case VAlignBottom:
-					padTop = padLen
-				}
-				if line < padTop || line >= padTop+len(cell.lines) {
-					b.WriteString(cell.drawLine(-1, false))
-					continue
-				}
-				forceTruncate := len(cell.lines) > height && line+1 >= height
-				b.WriteString(cell.drawLine(line-padTop, forceTruncate))
-			}
-			out = append(out, b.String())
+		out = append(out, doDraw(r, drawReq{pos: drawPos{top: true}}))
+		for line := 0; line < heights[rowIndex]; line++ {
+			out = append(out, doDraw(r, drawReq{pos: drawPos{line: line}}))
 		}
 		if rowIndex == len(rows)-1 {
-			out = append(out, drawBottom(r))
+			out = append(out, doDraw(r, drawReq{pos: drawPos{bottom: true}}))
 		}
 	}
 	return strings.Join(out, "\n")
+}
+
+func doDraw(r row, req drawReq) string {
+	var b strings.Builder
+	for _, c := range r {
+		b.WriteString(c.draw(req))
+	}
+	return b.String()
+}
+
+func findDimension(dimensionTable []int, startingIndex, span int) int {
+	ret := dimensionTable[startingIndex]
+	for i := 1; i < span; i++ {
+		ret += 1 + dimensionTable[startingIndex+i]
+	}
+	return ret
 }
 
 func (t *Table) layout() []row {
@@ -171,108 +229,170 @@ func (t *Table) layout() []row {
 			if !ok {
 				continue
 			}
-			cell.x = columnIndex
-			cell.y = y
+			cell.xPos = columnIndex
+			cell.yPos = y
 			for prevY := y; prevY >= 0; prevY-- {
 				limit := columnIndex
 				if prevY != y {
 					limit = len(rows[prevY])
 				}
 				for x := 0; x < limit; x++ {
-					other, ok := rows[prevY][x].(*drawCell)
-					if !ok {
-						continue
-					}
-					for conflicts(cell, other) {
-						cell.x++
+					other := rows[prevY][x]
+					for cellsConflict(cell, other) {
+						cell.xPos++
 					}
 				}
 			}
 		}
 	}
 
-	// fillInTable: compute max width and fill blank slots.
-	maxWidth := 0
-	for _, r := range rows {
-		for _, c := range r {
-			if cell, ok := c.(*drawCell); ok {
-				if end := cell.x + cell.colSpan; end > maxWidth {
-					maxWidth = end
-				}
-			}
-		}
-	}
-	occupied := func(y, x int) bool {
-		for _, r := range rows {
-			for _, c := range r {
-				cell, ok := c.(*drawCell)
-				if !ok || cell.y != y {
-					continue
-				}
-				if x >= cell.x && x < cell.x+cell.colSpan {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	for y := 0; y < len(rows); y++ {
-		for x := 0; x < maxWidth; x++ {
-			if occupied(y, x) {
+	fillInTable(rows)
+	addRowSpanCells(rows)
+	addColSpanCells(rows)
+	return rows
+}
+
+// fillInTable mirrors cli-table3's layout-manager.fillInTable: every free slot
+// gets a blank cell that spans the free run (and the blank rows below it).
+func fillInTable(rows []row) {
+	hMax := len(rows)
+	wMax := maxWidth(rows)
+	for y := 0; y < hMax; y++ {
+		for x := 0; x < wMax; x++ {
+			if conflictExists(rows, x, y) {
 				continue
 			}
-			span := 1
-			for x+span < maxWidth && !occupied(y, x+span) {
-				span++
+			opts := Cell{ColSpan: 1, RowSpan: 1}
+			startX := x
+			x++
+			for x < wMax && !conflictExists(rows, x, y) {
+				opts.ColSpan++
+				x++
 			}
-			cell := &drawCell{colSpan: span, x: x, y: y}
-			rows[y] = insert(rows[y], cell)
-			x += span - 1
+			y2 := y + 1
+			for y2 < hMax && allBlank(rows, y2, startX, startX+opts.ColSpan) {
+				opts.RowSpan++
+				y2++
+			}
+			cell := newDrawCell(opts)
+			cell.xPos = startX
+			cell.yPos = y
+			rows[y] = insert(cell, rows[y])
 		}
 	}
+}
 
-	// addColSpanCells: one placeholder for every spanned column.
-	for rowIndex := range rows {
-		var next row
-		for _, anyCell := range rows[rowIndex] {
-			next = append(next, anyCell)
-			if cell, ok := anyCell.(*drawCell); ok {
-				for k := 1; k < cell.colSpan; k++ {
-					next = append(next, colSpanCell{})
-				}
+func maxWidth(rows []row) int {
+	max := 0
+	for _, r := range rows {
+		for _, c := range r {
+			if end := c.x() + c.colSpan(); end > max {
+				max = end
 			}
 		}
-		rows[rowIndex] = next
 	}
-	return rows
+	return max
+}
+
+func allBlank(rows []row, y, xMin, xMax int) bool {
+	for x := xMin; x < xMax; x++ {
+		if conflictExists(rows, x, y) {
+			return false
+		}
+	}
+	return true
+}
+
+func conflictExists(rows []row, x, y int) bool {
+	probe := &drawCell{xPos: x, yPos: y, colSpanN: 1, rowSpanN: 1}
+	for _, r := range rows {
+		for _, c := range r {
+			if cellsConflict(probe, c) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func addRowSpanCells(rows []row) {
+	for rowIndex, r := range rows {
+		snapshot := append(row(nil), r...)
+		for _, anyCell := range snapshot {
+			cell, ok := anyCell.(*drawCell)
+			if !ok {
+				continue
+			}
+			for i := 1; i < cell.rowSpanN; i++ {
+				span := &rowSpanCell{
+					original: cell,
+					xPos:     cell.xPos,
+					yPos:     cell.yPos + i,
+					colSpanN: cell.colSpanN,
+				}
+				rows[rowIndex+i] = insert(span, rows[rowIndex+i])
+			}
+		}
+	}
+}
+
+func addColSpanCells(rows []row) {
+	for rowIndex := len(rows) - 1; rowIndex >= 0; rowIndex-- {
+		for columnIndex := 0; columnIndex < len(rows[rowIndex]); columnIndex++ {
+			cell := rows[rowIndex][columnIndex]
+			for k := 1; k < cell.colSpan(); k++ {
+				placeholder := &colSpanCell{xPos: cell.x() + k, yPos: cell.y()}
+				next := make(row, 0, len(rows[rowIndex])+1)
+				next = append(next, rows[rowIndex][:columnIndex+1]...)
+				next = append(next, placeholder)
+				next = append(next, rows[rowIndex][columnIndex+1:]...)
+				rows[rowIndex] = next
+			}
+		}
+	}
 }
 
 func makeRow(cells []Cell) row {
 	r := make(row, 0, len(cells))
 	for _, c := range cells {
-		if c.ColSpan < 1 {
-			c.ColSpan = 1
-		}
-		r = append(r, &drawCell{
-			content: c.Content, colSpan: c.ColSpan,
-			hAlign: c.HAlign, hasAlign: c.SetHAlign,
-			vAlign: c.VAlign, hasVAlign: c.SetVAlign,
-		})
+		r = append(r, newDrawCell(c))
 	}
 	return r
 }
 
-func conflicts(a, b *drawCell) bool {
-	return a.y == b.y && a.x < b.x+b.colSpan && b.x < a.x+a.colSpan
+func newDrawCell(c Cell) *drawCell {
+	if c.ColSpan < 1 {
+		c.ColSpan = 1
+	}
+	if c.RowSpan < 1 {
+		c.RowSpan = 1
+	}
+	return &drawCell{
+		content: c.Content, colSpanN: c.ColSpan, rowSpanN: c.RowSpan,
+		hAlign: c.HAlign, hasAlign: c.SetHAlign,
+		vAlign: c.VAlign, hasVAlign: c.SetVAlign,
+	}
 }
 
-func insert(r row, cell *drawCell) row {
+func cellsConflict(a, b tableCell) bool {
+	yMin1 := a.y()
+	yMax1 := a.y() - 1 + a.rowSpan()
+	yMin2 := b.y()
+	yMax2 := b.y() - 1 + b.rowSpan()
+	yConflict := !(yMin1 > yMax2 || yMin2 > yMax1)
+
+	xMin1 := a.x()
+	xMax1 := a.x() - 1 + a.colSpan()
+	xMin2 := b.x()
+	xMax2 := b.x() - 1 + b.colSpan()
+	xConflict := !(xMin1 > xMax2 || xMin2 > xMax1)
+
+	return yConflict && xConflict
+}
+
+func insert(cell tableCell, r row) row {
 	x := 0
-	for x < len(r) {
-		other, ok := r[x].(*drawCell)
-		if !ok || other.x >= cell.x {
-			break
-		}
+	for x < len(r) && r[x].x() < cell.x() {
 		x++
 	}
 	r = append(r, nil)
@@ -281,23 +401,37 @@ func insert(r row, cell *drawCell) row {
 	return r
 }
 
+// mergeOptions mirrors Cell#mergeTableOptions: split content into lines,
+// word-wrapping only fixed-width columns.
+func (c *drawCell) mergeOptions(t *Table) {
+	if t.WordWrap && c.xPos < len(t.ColWidths) && t.ColWidths[c.xPos] > 0 {
+		wrapWidth := t.ColWidths[c.xPos] - 2
+		for k := 1; k < c.colSpanN && c.xPos+k < len(t.ColWidths); k++ {
+			wrapWidth += t.ColWidths[c.xPos+k]
+		}
+		c.lines = wordWrap(wrapWidth, c.content)
+	} else {
+		c.lines = strings.Split(c.content, "\n")
+	}
+}
+
 func (t *Table) computeWidths(rows []row) []int {
 	widths := []int{}
 	for _, r := range rows {
 		for _, c := range r {
 			cell, ok := c.(*drawCell)
-			if !ok || cell.colSpan > 1 {
+			if !ok || cell.colSpanN > 1 {
 				continue
 			}
 			desired := displayWidth(cell.content) + 2
 			if desired < 1 {
 				desired = 1
 			}
-			for len(widths) <= cell.x {
+			for len(widths) <= cell.xPos {
 				widths = append(widths, 0)
 			}
-			if desired > widths[cell.x] {
-				widths[cell.x] = desired
+			if desired > widths[cell.xPos] {
+				widths[cell.xPos] = desired
 			}
 		}
 	}
@@ -312,24 +446,24 @@ func (t *Table) computeWidths(rows []row) []int {
 	var spanners []*drawCell
 	for _, r := range rows {
 		for _, c := range r {
-			if cell, ok := c.(*drawCell); ok && cell.colSpan > 1 {
+			if cell, ok := c.(*drawCell); ok && cell.colSpanN > 1 {
 				spanners = append(spanners, cell)
 			}
 		}
 	}
 	for i := len(spanners) - 1; i >= 0; i-- {
 		cell := spanners[i]
-		for len(widths) < cell.x+cell.colSpan {
+		for len(widths) < cell.xPos+cell.colSpanN {
 			widths = append(widths, 0)
 		}
-		existing := widths[cell.x]
+		existing := widths[cell.xPos]
 		editable := 0
-		if !fixedWidth(t.ColWidths, cell.x) {
+		if !fixedWidth(t.ColWidths, cell.xPos) {
 			editable++
 		}
-		for k := 1; k < cell.colSpan; k++ {
-			existing += 1 + widths[cell.x+k]
-			if !fixedWidth(t.ColWidths, cell.x+k) {
+		for k := 1; k < cell.colSpanN; k++ {
+			existing += 1 + widths[cell.xPos+k]
+			if !fixedWidth(t.ColWidths, cell.xPos+k) {
 				editable++
 			}
 		}
@@ -337,7 +471,7 @@ func (t *Table) computeWidths(rows []row) []int {
 		if desired > existing {
 			i := 0
 			for editable > 0 && desired > existing {
-				col := cell.x + i
+				col := cell.xPos + i
 				if !fixedWidth(t.ColWidths, col) {
 					diff := (desired - existing + editable/2) / editable // Math.round
 					existing += diff
@@ -356,34 +490,110 @@ func (t *Table) computeWidths(rows []row) []int {
 	return widths
 }
 
+// computeHeights mirrors cli-table3's computeHeights for rowSpan cells: row
+// heights start as the tallest single-row cell, then each rowSpan cell grows
+// the rows it covers.
+func (t *Table) computeHeights(rows []row) []int {
+	heights := []int{}
+	var spanners []*drawCell
+	for _, r := range rows {
+		for _, c := range r {
+			cell, ok := c.(*drawCell)
+			if !ok {
+				continue
+			}
+			if cell.rowSpanN > 1 {
+				spanners = append(spanners, cell)
+				continue
+			}
+			for len(heights) <= cell.yPos {
+				heights = append(heights, 0)
+			}
+			if h := len(cell.lines); h > heights[cell.yPos] {
+				heights[cell.yPos] = h
+			}
+		}
+	}
+	for i := len(spanners) - 1; i >= 0; i-- {
+		cell := spanners[i]
+		for len(heights) < cell.yPos+cell.rowSpanN {
+			heights = append(heights, 0)
+		}
+		existing := heights[cell.yPos]
+		editable := 1
+		for k := 1; k < cell.rowSpanN; k++ {
+			existing += 1 + heights[cell.yPos+k]
+			editable++
+		}
+		desired := len(cell.lines)
+		if desired > existing {
+			i := 0
+			for editable > 0 && desired > existing {
+				diff := (desired - existing + editable/2) / editable // Math.round
+				heights[cell.yPos+i] += diff
+				existing += diff
+				editable--
+				i++
+			}
+		}
+	}
+	for i, h := range heights {
+		if h < 1 {
+			heights[i] = 1
+		}
+	}
+	return heights
+}
+
 func fixedWidth(widths []int, i int) bool {
 	return i < len(widths) && widths[i] > 0
 }
 
-func drawTop(r row, rows []row, y, totalCols int) string {
+func (c *drawCell) draw(req drawReq) string {
+	switch {
+	case req.pos.top:
+		return c.drawTop()
+	case req.pos.bottom:
+		return c.drawBottom()
+	}
+	padLen := c.height - len(c.lines)
+	if padLen < 0 {
+		padLen = 0
+	}
+	padTop := 0
+	switch c.vAlign {
+	case VAlignCenter:
+		padTop = (padLen + 1) / 2
+	case VAlignBottom:
+		padTop = padLen
+	}
+	line := req.pos.line
+	if line < padTop || line >= padTop+len(c.lines) {
+		return c.drawEmpty(req.spanning)
+	}
+	forceTruncate := len(c.lines) > c.height && line+1 >= c.height
+	return c.drawLine(line-padTop, forceTruncate, req.spanning)
+}
+
+func (c *drawCell) drawTop() string {
 	var b strings.Builder
-	for _, anyCell := range r {
-		cell, ok := anyCell.(*drawCell)
-		if !ok {
-			continue
-		}
-		for offset, width := range cell.widths {
-			b.WriteString(topLeftChar(rows, cell.x+offset, offset, y))
-			b.WriteString(strings.Repeat("─", width))
-		}
-		if cell.x+cell.colSpan == totalCols {
-			if y == 0 {
-				b.WriteString("┐")
-			} else {
-				b.WriteString("┤")
-			}
+	for offset, width := range c.widths {
+		b.WriteString(c.topLeftChar(offset))
+		b.WriteString(strings.Repeat("─", width))
+	}
+	if c.drawRight {
+		if c.yPos == 0 {
+			b.WriteString("┐")
+		} else {
+			b.WriteString("┤")
 		}
 	}
 	return b.String()
 }
 
-func topLeftChar(rows []row, x, offset, y int) string {
-	if y == 0 {
+func (c *drawCell) topLeftChar(offset int) string {
+	x := c.xPos + offset
+	if c.yPos == 0 {
 		if x == 0 {
 			return "┌"
 		}
@@ -395,59 +605,76 @@ func topLeftChar(rows []row, x, offset, y int) string {
 	if x == 0 {
 		return "├"
 	}
-	spanAbove := false
-	if y-1 < len(rows) && x < len(rows[y-1]) {
-		_, spanAbove = rows[y-1][x].(colSpanCell)
+	left := "┼"
+	if offset != 0 {
+		left = "┴"
 	}
-	if offset == 0 {
-		if spanAbove {
-			return "┬"
+	if c.cells != nil {
+		spanAbove := false
+		if c.yPos-1 < len(c.cells) && x < len(c.cells[c.yPos-1]) {
+			_, spanAbove = c.cells[c.yPos-1][x].(*colSpanCell)
 		}
-		return "┼"
+		if spanAbove {
+			if offset == 0 {
+				left = "┬"
+			} else {
+				left = "─"
+			}
+		}
+		if offset == 0 {
+			i := 1
+			for x-i >= 0 {
+				if _, ok := c.cells[c.yPos][x-i].(*colSpanCell); ok {
+					i++
+				} else {
+					break
+				}
+			}
+			if x-i >= 0 {
+				if _, ok := c.cells[c.yPos][x-i].(*rowSpanCell); ok {
+					left = "├"
+				}
+			}
+		}
 	}
-	if spanAbove {
-		return "─"
-	}
-	return "┴"
+	return left
 }
 
-func drawBottom(r row) string {
-	total := totalColumns(r)
+func (c *drawCell) drawBottom() string {
 	var b strings.Builder
-	for _, anyCell := range r {
-		cell, ok := anyCell.(*drawCell)
-		if !ok {
-			continue
-		}
-		if cell.x == 0 {
-			b.WriteString("└")
-		} else {
-			b.WriteString("┴")
-		}
-		b.WriteString(strings.Repeat("─", cell.width))
-		if cell.x+cell.colSpan == total {
-			b.WriteString("┘")
-		}
+	if c.xPos == 0 {
+		b.WriteString("└")
+	} else {
+		b.WriteString("┴")
+	}
+	b.WriteString(strings.Repeat("─", c.width))
+	if c.drawRight {
+		b.WriteString("┘")
 	}
 	return b.String()
 }
 
-func totalColumns(r row) int {
-	total := 0
-	for _, anyCell := range r {
-		if cell, ok := anyCell.(*drawCell); ok {
-			if end := cell.x + cell.colSpan; end > total {
-				total = end
+func (c *drawCell) leftChar(spanning int) string {
+	left := "│"
+	if c.xPos != 0 && spanning != 0 && c.cells != nil {
+		cellLeft := c.cells[c.yPos+spanning][c.xPos-1]
+		for {
+			placeholder, ok := cellLeft.(*colSpanCell)
+			if !ok {
+				break
 			}
+			cellLeft = c.cells[placeholder.yPos][placeholder.xPos-1]
+		}
+		if _, isRowSpan := cellLeft.(*rowSpanCell); !isRowSpan {
+			left = "┤"
 		}
 	}
-	return total
+	return left
 }
 
-func (c *drawCell) drawLine(line int, forceTruncate bool) string {
-	left := "│"
+func (c *drawCell) drawLine(line int, forceTruncate bool, spanning int) string {
 	right := ""
-	if c.x+c.colSpan == c.lastColumn {
+	if c.drawRight {
 		right = "│"
 	}
 	inner := c.width - 2
@@ -459,7 +686,15 @@ func (c *drawCell) drawLine(line int, forceTruncate bool) string {
 		}
 	}
 	content = pad(content, inner, c.hAlign)
-	return left + " " + content + " " + right
+	return c.leftChar(spanning) + " " + content + " " + right
+}
+
+func (c *drawCell) drawEmpty(spanning int) string {
+	right := ""
+	if c.drawRight {
+		right = "│"
+	}
+	return c.leftChar(spanning) + strings.Repeat(" ", c.width) + right
 }
 
 func pad(s string, width int, align Align) string {

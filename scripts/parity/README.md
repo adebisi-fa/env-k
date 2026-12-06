@@ -395,14 +395,20 @@ script:
     They are required when a selected fixture depends on earlier capture
     state: the seeded `envs/ls` branch comes from `branch/create`, and
     `aliases/show` warms the core's envs cache (the captured `envs/show`
-    stderr is empty only because of that warmth; a cold-cache TS run writes a
-    `- Fetching and decrypting...` spinner frame, a scoped parity gap because
-    Go does not render spinners).
+    stderr is empty only because of that warmth). Go reproduces the captured
+    `- Fetching and decrypting...` spinner frame on cold-cache env/changeset
+    fetches; auto mode suppresses it.
 
   Selection is built by `selection.js` (unit-checked by `filter_test.js` on
   every replay), passed to `run_cases.js` as `PARITY_FILTER`, to `normalize.js`
   as `PARITY_SELECTION`, and to `compare.js` to skip unselected expected files
   and the subset `manifest.json`.
+
+  FULL-corpus Go gate (task 3.4, no filter = 58 cases / 235 files):
+
+  ```
+  scripts/parity/replay.sh --cli-exec public/app/client/cli-go/envk
+  ```
 
   Example (Go read clusters, task 3.2):
 

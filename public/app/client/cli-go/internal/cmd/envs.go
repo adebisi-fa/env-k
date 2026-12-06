@@ -74,7 +74,9 @@ func (a *app) runEnvsList(arg string) error {
 		}
 	}
 	if envParent == nil {
-		return fmt.Errorf("App or block not found.")
+		// TS prompts for an app/block when the argument does not resolve; this
+		// build cannot prompt (silent failure in auto mode).
+		return errMissingArguments
 	}
 
 	tree := environmentTree(s.state.Graph, envParent.ID)
@@ -153,7 +155,8 @@ func (a *app) runEnvsShow(appArg string, envArgs, branchArgs []string, localOver
 		envParent = s.state.Graph.Block(appArg)
 	}
 	if envParent == nil {
-		return fmt.Errorf("App or block not found.")
+		// TS prompts for an app/block when the argument does not resolve.
+		return errMissingArguments
 	}
 
 	environments := s.state.Graph.EnvironmentsByEnvParentID()[envParent.ID]
@@ -387,6 +390,7 @@ func (a *app) fetchEnvsIfNeeded(s *session, envParentID string) error {
 	if fetched := s.state.EnvsFetchedAt[envParentID]; fetched >= envParent.EnvsOrLocalsUpdatedAt {
 		return nil
 	}
+	a.spinnerStart("Fetching and decrypting...")
 	res, err := s.dispatch(coreproc.Action{
 		Type: "envkey/client/FETCH_ENVS",
 		Payload: map[string]any{

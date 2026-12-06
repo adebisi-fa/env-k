@@ -136,3 +136,43 @@ func TestAutoWidths(t *testing.T) {
 		t.Errorf("collaborators table mismatch\n--- got ---\n%s\n--- want ---\n%s", got, want)
 	}
 }
+
+// RowSpan: the versions list table shape (scripts/parity/fixtures/versions/
+// list). cli-table3 renders the lower row's top border from the spanning
+// cell's next content line, which is why the Date line and the border share a
+// row. Expected output generated with cli-table3@0.6.0 (ANSI stripped).
+func TestRowSpanChangesetTable(t *testing.T) {
+	table := &Table{
+		Head: []Cell{{Content: "Changeset"}, {Content: "Version Num"}, {Content: "Keys Affected"}},
+		Rows: [][]Cell{
+			{
+				{Content: "Commit: #1\nAuthor: Parity Owner <parity-owner@parity.local>\nDate:   2026-12-07T00:00:00.000Z \n\nparity seed commit", RowSpan: 2},
+				{Content: "v1"},
+				{Content: "PARITY_KEY1 PARITY_KEY2"},
+			},
+			{{Content: "v2"}, {Content: "PARITY_KEY3"}},
+			{
+				{Content: "Commit: #2\nAuthor: Parity Admin <parity-admin@parity.local>\nDate:   2026-12-07T00:05:00.000Z "},
+				{Content: "v3"},
+				{Content: "PARITY_NEW_KEY"},
+			},
+		},
+	}
+	want := "" +
+		"┌──────────────────────────────────────────────────┬─────────────┬─────────────────────────┐\n" +
+		"│ Changeset                                        │ Version Num │ Keys Affected           │\n" +
+		"├──────────────────────────────────────────────────┼─────────────┼─────────────────────────┤\n" +
+		"│ Commit: #1                                       │ v1          │ PARITY_KEY1 PARITY_KEY2 │\n" +
+		"│ Author: Parity Owner <parity-owner@parity.local> │             │                         │\n" +
+		"│ Date:   2026-12-07T00:00:00.000Z                 ├─────────────┼─────────────────────────┤\n" +
+		"│                                                  │ v2          │ PARITY_KEY3             │\n" +
+		"│ parity seed commit                               │             │                         │\n" +
+		"├──────────────────────────────────────────────────┼─────────────┼─────────────────────────┤\n" +
+		"│ Commit: #2                                       │ v3          │ PARITY_NEW_KEY          │\n" +
+		"│ Author: Parity Admin <parity-admin@parity.local> │             │                         │\n" +
+		"│ Date:   2026-12-07T00:05:00.000Z                 │             │                         │\n" +
+		"└──────────────────────────────────────────────────┴─────────────┴─────────────────────────┘"
+	if got := table.String(); got != want {
+		t.Errorf("versions table mismatch\n--- got ---\n%s\n--- want ---\n%s", got, want)
+	}
+}

@@ -5,14 +5,15 @@ First real module of the Go CLI port
 readers for the frozen TS CLI 2.5.0 on-disk/keyring state, the shared
 `--json` (auto-mode) output plumbing, and `envk whoami`. Task 3.2 adds the
 read-oriented command clusters behind the parity fixtures; task 3.3 adds the
-write-oriented clusters.
+write-oriented clusters; task 3.4 completes the command surface and passes the
+FULL corpus gate on the Go binary.
 
 `whoami` has **no TS CLI counterpart** (grepped `public/app/client/cli/src`);
 it is a plan-mandated fork addition. Its compatibility proof is a state
 snapshot created by the TS CLI and read by Go, not a differential stdout
 capture.
 
-## Commands ported so far (tasks 3.2 + 3.3)
+## Commands ported (tasks 3.2 – 3.4)
 
 | group | commands | parity fixtures |
 |-------|----------|-----------------|
@@ -29,6 +30,15 @@ capture.
 | rbac | `rbac org-roles`, `rbac app-roles`, `rbac environment-roles` | `rbac/{org-roles,org-roles-json,app-roles,environment-roles}` |
 | logs | `logs` (`--auth`, `--host`, page/filter flags) | `logs/{auth-json,host-logs}` |
 | archives | `archives export` | `archives/{export,export-json}` |
+| aliases | top-level `show` (same handler as `envs show`) | `aliases/{show,show-json}` |
+| cli-keys | `cli-keys list` (aliases `cli-keys`, `cli-key`), `cli-keys create [name] [role]` | `cli-keys/{list,list-json,create}` |
+| completion | `completion check` | `completion/check` |
+| core | `core status` | `core/status` |
+| hosts | `hosts resync-failover` (alias `host`) | `hosts/resync-failover` |
+| init | `init [app]` (attach existing app) | `init/{attach-app,attach-app-json}` |
+| local-keys | `local-keys list [app]`, `local-keys create [app] [environment] [key-name]` (alias `local-key`) | `local-keys/{list,list-json,create}` |
+| servers | `servers list [app]`, `servers create [app] [environment] [server-name]` (alias `server`) | `servers/{list,list-json,create}` |
+| versions | `versions list [app-or-block] [environment]` | `versions/{list,list-json}` |
 
 Still on the TS oracle in the parity sandbox: `accounts accept-invite`.
 Other members of these groups that are not listed above (for example
@@ -80,6 +90,8 @@ public/app/client/cli-go/
   internal/cmd/session.go     initCore: /state, account selection, REFRESH_SESSION
   internal/cmd/{accounts,apps,blocks,branch,envs,teams_users,devices,rbac}.go
   internal/cmd/{envs_write,envparse,pending_envs}.go   write actions + pending diffs
+  internal/cmd/{aliases,keys,localkeys,servers}.go      aliases + key material commands
+  internal/cmd/{completion,core,hosts,init,versions}.go remaining groups
   internal/cmd/whoami.go      identity command (human + --json)
   internal/coreproc/          UA token, /state, /action, graph/env state helpers
   internal/clitable/          cli-table3-compatible table renderer
@@ -130,7 +142,16 @@ archives/export,archives/export-json \
   --setup-cases branch/create,aliases/show
 ```
 
-Parity gate for the write clusters (32 fixtures, zero diff):
+FULL-corpus Go gate (no filter: 58 cases / 235 files, zero diff; the headline
+task 3.4 gate):
+
+```
+scripts/parity/replay.sh --cli-exec public/app/client/cli-go/envk
+```
+
+Focused guards (faster while editing one cluster): `--groups`/`--cases` narrow
+the compared set and `--setup-cases` runs TS-oracle state prerequisites without
+comparing them, e.g. the write-cluster gate:
 
 ```
 scripts/parity/replay.sh --cli-exec public/app/client/cli-go/envk \
@@ -138,20 +159,20 @@ scripts/parity/replay.sh --cli-exec public/app/client/cli-go/envk \
   --setup-cases aliases/show
 ```
 
-`branch/create` is a TS-oracle state prerequisite for the read selection (the
-seeded envs fixtures were captured after the branch case); in the write
-selection `branch/create` is itself a compared case, so it runs in manifest
-order instead of as a setup case. `aliases/show` warms the core's envs cache,
-which is why the captured `envs/show` stderr is empty. Setup cases are executed
-but not compared. The default `scripts/parity/replay.sh` still runs the full
-58-case TS corpus.
+`branch/create` is a TS-oracle state prerequisite for a read-only selection
+(the seeded envs fixtures were captured after the branch case); in the full or
+write selection `branch/create` is itself a compared case, so it runs in
+manifest order instead of as a setup case. The default
+`scripts/parity/replay.sh` runs the full 58-case TS corpus (the oracle
+self-check). The CI workflow accepts the same full-corpus Go invocation via
+`candidate: public/app/client/cli-go/envk` after a build step, or
+`candidate_artifact` from a caller job.
 
 Scoped parity gaps and decisions:
 
-- **Cold-cache `envs show`** fetches envs and TS writes
-  `- Fetching and decrypting...` to stderr (another captured spinner frame); Go
-  does not render spinners. The gate avoids the ambiguous state by warming the
-  cache with the `aliases/show` setup case.
+- **Spinner frames.** The one captured spinner frame
+  (`- Fetching and decrypting...`) is reproduced for the env/changeset fetch
+  paths; auto mode suppresses it. Other TS spinners are not rendered.
 - **`blocks list`** crashes in the frozen 2.5.0 webpack bundle
   (`TypeError: ... reading 'sortBy'`) before any output, including `--json`
   (the crash precedes the auto-mode writer). Every form is exit 1 with empty
