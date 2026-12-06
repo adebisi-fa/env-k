@@ -20,6 +20,8 @@ scripts/parity/
   capture.sh     one capture run: reset DB to snapshot -> sandboxed TS CLI -> fixtures
   replay.sh      replay fixtures/manifest.json + spec.json in order -> compare (TS or candidate CLI)
   compare.js     fixture-tree compare honoring per-case skipStderr (known-error cases)
+  selection.js   group/case + TS setup-case filter shared by replay/normalize/compare
+  filter_test.js unit checks for selection.js (run on every replay)
   selfcheck.sh   gate proof: TS corpus passes, one-byte altered fixture fails
   selfcheck-go-shape.sh  direct-executable dummy with different stderr passes
   run_cases.js   runs inside the container (core + accept-invite + cases or replay specs)
@@ -335,7 +337,9 @@ A Go binary replays the corpus by:
    --encryption-token <seed.json:encryptionToken> --name parity-device`.
    The replay sandbox does **not** reuse the TS device file store/keys — both
    sides create a fresh device via the seeded invite (device id/timestamps are
-   scrubbed). This is exactly what `replay.sh` does;
+   scrubbed). This is exactly what `replay.sh` does. Setup runs with the **TS
+   oracle** even for a Go candidate until the write clusters port
+   `accept-invite`; the candidate then reads that device state.
 4. **same order**: iterate `fixtures/manifest.json` groups/cases in listed
    order (capture order, stateful — never alphabetical) and for each
    `fixtures/<group>/<case>/spec.json` run the Go binary with its resolved
@@ -359,27 +363,51 @@ script:
 
 - `run_cases.js` reads **`PARITY_CLI`** = JSON array
   `[executable, ...leadingArgs]`, default
-  `["node", "/cli/envkey-cli.js"]` (the TS 2.5.0 self-check). Each case's
-  `argv` is appended after the leading args; the setup `accept-invite` and the
-  final `core stop` use the same entrypoint. The entrypoint is echoed in the
-  replay log.
-- `replay.sh` keeps the TS default and adds the candidate form:
+  `["node", "/cli/envkey-cli.js"]` (the TS 2.5.0 self-check). Each selected
+  case's `argv` is appended after the leading args. **Setup** (`accept-invite`)
+  and the final `core stop` always use the TS oracle entrypoint
+  (`["node","/cli/envkey-cli.js"]`), and `--setup-cases` prerequisites also run
+  with it; the candidate only runs the compared cases. Both entrypoints are
+  echoed in the replay log.
+- `replay.sh` keeps the TS default and adds the candidate + filter form:
 
   ```
   replay.sh [FIXTURES_DIR] [--cli-exec HOST_PATH] [--cli-arg ARG]...
+            [--groups LIST] [--cases LIST] [--setup-cases LIST]
   ```
 
   `--cli-exec` mounts the binary's directory read-only at `/candidate` and runs
   `/candidate/<basename>`; every `--cli-arg` becomes a leading arg. The binary
   must be self-contained (a static Go build is ideal): it sees `/cli` (TS
   bundle), `/fixtures`, `/parity`, `/out`, and its own directory. No flags means
-  the committed-corpus TS self-check (`REPLAY OK`). Exit codes: `0` zero diff,
-  `1` diff or infrastructure failure, `2` bad invocation.
+  the full committed-corpus TS self-check (`REPLAY OK`). Exit codes: `0` zero
+  diff, `1` diff or infrastructure failure, `2` bad invocation.
 
-  Example (Go candidate built by a later cluster task):
+  Filtering is additive and **does not change the default full corpus**:
+
+  - `--groups accounts,org,apps` selects every case of those groups;
+  - `--cases accounts/list,envs/show` selects individual cases (union with
+    `--groups`);
+  - selected cases always execute/compare in `manifest.json` order, never the
+    requested order;
+  - `--setup-cases branch/create` runs state prerequisites with the TS oracle
+    **before** the candidate and never captures/compares them. It is required
+    when a selected fixture depends on an unported write case (e.g. the
+    seeded `envs/ls` branch comes from `branch/create`).
+
+  Selection is built by `selection.js` (unit-checked by `filter_test.js` on
+  every replay), passed to `run_cases.js` as `PARITY_FILTER`, to `normalize.js`
+  as `PARITY_SELECTION`, and to `compare.js` to skip unselected expected files
+  and the subset `manifest.json`.
+
+  Example (Go read clusters, task 3.2):
 
   ```
-  scripts/parity/replay.sh --cli-exec public/app/client/cli-go/envk
+  scripts/parity/replay.sh --cli-exec public/app/client/cli-go/envk \
+    --cases accounts/list,accounts/list-json,accounts/device-settings,\
+  org/settings,apps/list,apps/list-json,apps/collaborators,apps/collaborators-json,\
+  envs/ls,envs/ls-json,envs/show,envs/show-json,logs/auth-json,archives/export,archives/export-json \
+    --setup-cases branch/create
   ```
 
 `capture.sh` keeps the TS CLI (it produces the oracle); only replay accepts a
@@ -396,11 +424,12 @@ foreign-owned tree cannot break a retry.
 ## CI parity job (`.github/workflows/cli-parity.yml`)
 
 Triggers: `pull_request` and `push` scoped to `scripts/parity/**`,
-`public/app/client/cli-go/**` (future) and the workflow file; `workflow_dispatch`
-with inputs `candidate` (`ts` default | path to a prebuilt executable | https
-URL) and `candidate_args` (space-separated leading args); `workflow_call` with
-the same inputs plus `candidate_artifact` (artifact name), so a later cli-go
-build job can call this workflow instead of duplicating it.
+`public/app/client/cli-go/**` and the workflow file; `workflow_dispatch` with
+inputs `candidate` (`ts` default | path to a prebuilt executable | https URL),
+`candidate_args` (space-separated leading args), `groups`, `cases` and
+`setup_cases`; `workflow_call` with the same inputs plus `candidate_artifact`
+(artifact name), so a later cli-go build job can call this workflow instead of
+duplicating it. Empty filter inputs keep the full-corpus behavior.
 
 Candidate sources:
 
@@ -433,7 +462,8 @@ generated but never installed into the system trust store) -> generate the local
 proxy certificate into `public/resources/local_proxy/certs` -> `npm ci
 --legacy-peer-deps` at the repo root and in `public/app` -> `up.sh` -> `setup.sh`
 (fresh DB, boot migrations, seed, snapshot) -> resolve the candidate (artifact /
-URL / path) -> `replay.sh [--cli-exec ...]`. Any normalized diff fails the job.
+URL / path) -> `replay.sh [--cli-exec ...] [--groups/--cases/--setup-cases]`.
+Any normalized diff fails the job.
 `CAROOT` is set once at job level and shared by `setup.sh` (host seed) and
 `replay.sh` (sandbox CA mount).
 

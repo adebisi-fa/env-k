@@ -83,10 +83,13 @@ const main = () => {
     process.exit(1);
   }
 
-  // capture order is authoritative (also the replay order)
-  const cases = JSON.parse(
-    fs.readFileSync(path.join(HERE, "cases.json"), "utf8")
-  );
+  // capture order is authoritative (also the replay order). A filtered
+  // replay passes PARITY_SELECTION ({groups:[{name,cases:[id]}]}) so only the
+  // executed subset is normalized.
+  const selectionPath = process.env.PARITY_SELECTION;
+  const cases = selectionPath
+    ? JSON.parse(fs.readFileSync(selectionPath, "utf8"))
+    : JSON.parse(fs.readFileSync(path.join(HERE, "cases.json"), "utf8"));
 
   const manifest = {
     cliVersion: "2.5.0",
@@ -120,12 +123,13 @@ const main = () => {
     }
     const caseIds = [];
     for (const c of group.cases) {
-      const cdir = path.join(gdir, c.id);
+      const caseId = typeof c === "string" ? c : c.id;
+      const cdir = path.join(gdir, caseId);
       if (!fs.existsSync(cdir)) {
-        console.error(`missing raw case: ${group.name}/${c.id}`);
+        console.error(`missing raw case: ${group.name}/${caseId}`);
         process.exit(1);
       }
-      const dest = path.join(out, group.name, c.id);
+      const dest = path.join(out, group.name, caseId);
       fs.rmSync(dest, { recursive: true, force: true });
       fs.mkdirSync(dest, { recursive: true });
       for (const f of ["stdout.txt", "stderr.txt", "exit-code"]) {
@@ -150,7 +154,7 @@ const main = () => {
           );
         }
       }
-      caseIds.push(c.id);
+      caseIds.push(caseId);
       manifest.caseCount++;
     }
     manifest.groups.push({ name: group.name, cases: caseIds });

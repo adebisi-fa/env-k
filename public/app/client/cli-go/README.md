@@ -3,12 +3,60 @@
 First real module of the Go CLI port
 (`openspec/changes/port-cli-to-go`). Task 3.1 provides the cobra scaffold,
 readers for the frozen TS CLI 2.5.0 on-disk/keyring state, the shared
-`--json` (auto-mode) output plumbing, and `envk whoami`.
+`--json` (auto-mode) output plumbing, and `envk whoami`. Task 3.2 adds the
+read-oriented command clusters behind the parity fixtures.
 
 `whoami` has **no TS CLI counterpart** (grepped `public/app/client/cli/src`);
 it is a plan-mandated fork addition. Its compatibility proof is a state
 snapshot created by the TS CLI and read by Go, not a differential stdout
 capture.
+
+## Commands ported so far (task 3.2)
+
+| group | commands | parity fixtures |
+|-------|----------|-----------------|
+| accounts | `accounts list` (aliases `accounts`, `account`), `accounts device-settings` | `accounts/{list,list-json,device-settings}` |
+| org | `org settings` | `org/settings` |
+| apps | `apps list`, `apps collaborators` (alias `people`) | `apps/{list,list-json,collaborators,collaborators-json}` |
+| envs reads | `envs list`, `envs show` | `envs/{ls,ls-json,show,show-json}` |
+| logs | `logs` (`--auth`, `--host`, page/filter flags) | `logs/{auth-json,host-logs}` |
+| archives | `archives export` | `archives/{export,export-json}` |
+
+Write clusters (apps create, envs set/commit, branches, aliases, …) are later
+tasks. `accounts accept-invite` (used by the parity sandbox setup) stays on the
+TS oracle until the write clusters land.
+
+## Transitional core-process architecture
+
+The Go CLI does **not** reimplement client state in this task. It speaks the
+documented core-process HTTP protocol (`docs/core-process-api.md`) exactly like
+the TS CLI:
+
+- `GET /alive` on 19049 then 19047 to find the running core process;
+- `GET /state?clientId=<uuid>[&accountIdOrCliKey=<id>]` for client/account state;
+- `POST /action {action, context:{client:{clientName:"cli",clientVersion:"2.5.0"},
+  accountIdOrCliKey, clientId}}` for `REFRESH_SESSION`, `FETCH_ENVS`,
+  `FETCH_LOGS`, `EXPORT_ORG`.
+
+Auth is the UA token: `EnvKey-Client|Node|<base64(JSON{nonce,data})>`, where
+`{nonce,data}` is NaCl secretbox of `Client.CORE_PROC_AUTH_TOKEN` under
+`sha256(deviceKey.auth)` from the TS keystore; the JSON plaintext is space
+padded to a multiple of 3 so the value contains no `=`
+(`internal/coreproc/token.go`; cross-checked against
+`src-tauri/tests/fixtures/node-token.txt`). The core process stays the TS bundle
+until group 4 replaces it.
+
+After a successful dispatch the Go client re-fetches `/state` instead of
+applying the RFC-6902 `diffs` patch. The server's state is the same canonical
+merge the TS CLI reaches (this also preserves the logs page-accumulation
+behavior), and it avoids reimplementing the patch engine in the read layer.
+
+Human output is suppressed in auto mode (`--json`, `--json-pretty`,
+`--cli-envkey`, `CLI_ENVKEY`), matching `console_io.ts`. `cliout` emits compact
+JSON without HTML escaping and preserves field insertion order, so state strings
+containing `<`, `>` or `&` survive `JSON.stringify` parity. Tables come from
+`internal/clitable`, a cli-table3@0.6.0-compatible renderer for the non-TTY,
+`NO_COLOR` capture environment.
 
 ## Layout
 
@@ -16,7 +64,11 @@ capture.
 public/app/client/cli-go/
   main.go                     entrypoint (binary name: envk)
   internal/cmd/root.go        cobra root, global flags, auto-mode wiring
+  internal/cmd/session.go     initCore: /state, account selection, REFRESH_SESSION
+  internal/cmd/{accounts,apps,envs,logs,archives,org}.go
   internal/cmd/whoami.go      identity command (human + --json)
+  internal/coreproc/          UA token, /state, /action, graph/env state helpers
+  internal/clitable/          cli-table3-compatible table renderer
   internal/cliout/            TS console_io.ts auto-mode convention
   internal/state/             TS config dir, keyring/conf device key, local state
   testdata/state/             committed TS-CLI-created state snapshot (synthetic)
@@ -51,6 +103,21 @@ rm -rf "$tmp"
 (`DBUS_SESSION_BUS_ADDRESS` points at a nonexistent bus so the OS keyring is
 skipped and the TS conf fallback path is used; never point tests at the real
 `~/.config/envkey` or keyring.)
+
+Parity gate for the read clusters (stack must be up: `scripts/parity/up.sh`,
+`setup.sh`; run from the repo root):
+
+```
+scripts/parity/replay.sh --cli-exec public/app/client/cli-go/envk \
+  --cases accounts/list,accounts/list-json,accounts/device-settings,\
+org/settings,apps/list,apps/list-json,apps/collaborators,apps/collaborators-json,\
+envs/ls,envs/ls-json,envs/show,envs/show-json,logs/auth-json,archives/export,archives/export-json \
+  --setup-cases branch/create
+```
+
+`branch/create` is a TS-oracle state prerequisite (the seeded envs fixtures
+were captured after the branch case); it is executed but not compared. The
+default `scripts/parity/replay.sh` still runs the full 55-case TS corpus.
 
 ## TS state compatibility (exact)
 
@@ -109,14 +176,14 @@ password `PBKDF2-HMAC-SHA512(key, utf8-iv.toString(), 10000, 32)`. Node's
 some IVs, so `internal/state/utf8_lossy.go` implements the WHATWG replacement
 granularity. `TestUTF8LossyMatchesNode` pins the tricky sequences.
 
-### Core-proc auth token (for later command clusters)
+### Core-proc auth token
 
 `getCoreProcAuthToken()` in `key_store.ts`: base64 of
 `{"nonce","data"}` where `{data,nonce}` is secretbox of
 `CORE_PROC_AUTH_TOKEN` (`core/src/types/client/index.ts`) under
 `sha256(deviceKey.auth)`. The desktop port's `src-tauri/src/ua_auth.rs` and its
-tests are the cross-implementation reference. Not used by `whoami`; no token
-command is built in this task.
+tests are the cross-implementation reference. Task 3.2 uses this in
+`internal/coreproc` for every `/state` and `/action` request.
 
 ## whoami
 

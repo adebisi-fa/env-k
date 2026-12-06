@@ -1,0 +1,512 @@
+package coreproc
+
+import (
+	"encoding/json"
+	"sort"
+)
+
+// Auth is the persisted subset of Client.ClientUserAuth the read commands use.
+type Auth struct {
+	Type               string          `json:"type"`
+	Token              string          `json:"token"`
+	UserID             string          `json:"userId"`
+	OrgID              string          `json:"orgId"`
+	Email              string          `json:"email"`
+	FirstName          string          `json:"firstName"`
+	LastName           string          `json:"lastName"`
+	Provider           string          `json:"provider"`
+	DeviceID           string          `json:"deviceId"`
+	Privkey            json.RawMessage `json:"privkey"`
+	OrgName            string          `json:"orgName"`
+	DeviceName         string          `json:"deviceName"`
+	HostURL            string          `json:"hostUrl"`
+	RequiresPassphrase bool            `json:"requiresPassphrase"`
+	RequiresLockout    bool            `json:"requiresLockout"`
+	LockoutMs          int64           `json:"lockoutMs"`
+}
+
+// HasPrivkey reports whether the account can decrypt org data.
+func (a Auth) HasPrivkey() bool {
+	return len(a.Privkey) > 0 && string(a.Privkey) != "null"
+}
+
+// Obj is the subset of Client.Graph.UserGraphObject fields the read commands
+// need. Unknown fields are ignored.
+type Obj struct {
+	Type                  string          `json:"type"`
+	ID                    string          `json:"id"`
+	Name                  string          `json:"name"`
+	Email                 string          `json:"email"`
+	FirstName             string          `json:"firstName"`
+	LastName              string          `json:"lastName"`
+	Provider              string          `json:"provider"`
+	OrgRoleID             string          `json:"orgRoleId"`
+	AutoAppRoleID         string          `json:"autoAppRoleId"`
+	AppRoleID             string          `json:"appRoleId"`
+	AppID                 string          `json:"appId"`
+	EnvkeyShort           string          `json:"envkeyShort"`
+	UserID                string          `json:"userId"`
+	EnvironmentRoleID     string          `json:"environmentRoleId"`
+	EnvParentID           string          `json:"envParentId"`
+	IsSub                 bool            `json:"isSub"`
+	SubName               string          `json:"subName"`
+	ParentEnvironmentID   string          `json:"parentEnvironmentId"`
+	OrderIndex            *int64          `json:"orderIndex"`
+	IsDefault             bool            `json:"isDefault"`
+	DefaultName           string          `json:"defaultName"`
+	Permissions           []string        `json:"permissions"`
+	ExtendsRoleID         string          `json:"extendsRoleId"`
+	AddPermissions        []string        `json:"addPermissions"`
+	RemovePermissions     []string        `json:"removePermissions"`
+	DeletedAt             int64           `json:"deletedAt"`
+	DeactivatedAt         int64           `json:"deactivatedAt"`
+	CreatedAt             int64           `json:"createdAt"`
+	EnvsOrLocalsUpdatedAt int64           `json:"envsOrLocalsUpdatedAt"`
+	Settings              json.RawMessage `json:"settings"`
+}
+
+// Graph is Client.Graph.UserGraph.
+type Graph map[string]Obj
+
+// EnvBlob is one state.envs entry: {key, env}.
+type EnvBlob struct {
+	Key string          `json:"key"`
+	Env json.RawMessage `json:"env"`
+}
+
+// State is the subset of Client.State the read commands consume.
+type State struct {
+	Locked                  bool               `json:"locked"`
+	OrgUserAccounts         map[string]Auth    `json:"orgUserAccounts"`
+	DefaultAccountID        string             `json:"defaultAccountId"`
+	DefaultDeviceName       string             `json:"defaultDeviceName"`
+	RequiresPassphrase      bool               `json:"requiresPassphrase"`
+	LockoutMs               *int64             `json:"lockoutMs"`
+	Graph                   Graph              `json:"graph"`
+	GraphUpdatedAt          *int64             `json:"graphUpdatedAt"`
+	Envs                    map[string]EnvBlob `json:"envs"`
+	EnvsFetchedAt           map[string]int64   `json:"envsFetchedAt"`
+	PendingEnvUpdates       []json.RawMessage  `json:"pendingEnvUpdates"`
+	LoggedActionsWithTxnIDs []json.RawMessage  `json:"loggedActionsWithTransactionIds"`
+	LogsTotalCount          *int64             `json:"logsTotalCount"`
+	DeletedGraph            Graph              `json:"deletedGraph"`
+	PendingSelfHosted       []json.RawMessage  `json:"pendingSelfHostedDeployments"`
+}
+
+// OrgSettings is Model.OrgSettings.
+type OrgSettings struct {
+	Auth struct {
+		InviteExpirationMs      int64 `json:"inviteExpirationMs"`
+		DeviceGrantExpirationMs int64 `json:"deviceGrantExpirationMs"`
+		TokenExpirationMs       int64 `json:"tokenExpirationMs"`
+	} `json:"auth"`
+	Crypto struct {
+		RequiresPassphrase bool  `json:"requiresPassphrase"`
+		RequiresLockout    bool  `json:"requiresLockout"`
+		LockoutMs          int64 `json:"lockoutMs"`
+	} `json:"crypto"`
+	Envs struct {
+		AutoCommitLocals bool `json:"autoCommitLocals"`
+		AutoCaps         bool `json:"autoCaps"`
+	} `json:"envs"`
+}
+
+// Org returns the graph's org object.
+func (g Graph) Org() *Obj {
+	for _, o := range g {
+		if o.Type == "org" {
+			copy := o
+			return &copy
+		}
+	}
+	return nil
+}
+
+// Objects returns every graph object.
+func (g Graph) Objects() []Obj {
+	out := make([]Obj, 0, len(g))
+	for _, o := range g {
+		out = append(out, o)
+	}
+	return out
+}
+
+// OrgUser returns an org user by id.
+func (g Graph) OrgUser(id string) *Obj {
+	if o, ok := g[id]; ok && o.Type == "orgUser" {
+		copy := o
+		return &copy
+	}
+	return nil
+}
+
+// OrgUsers returns org users sorted by lastName (graphTypes order).
+func (g Graph) OrgUsers() []Obj {
+	out := make([]Obj, 0)
+	for _, o := range g {
+		if o.Type == "orgUser" {
+			out = append(out, o)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].LastName < out[j].LastName })
+	return out
+}
+
+// Apps returns apps sorted by name.
+func (g Graph) Apps() []Obj {
+	out := make([]Obj, 0)
+	for _, o := range g {
+		if o.Type == "app" {
+			out = append(out, o)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// App finds an app by id or case-insensitive name (lib/args.ts findApp).
+func (g Graph) App(nameOrID string) *Obj {
+	if o, ok := g[nameOrID]; ok && o.Type == "app" {
+		copy := o
+		return &copy
+	}
+	for _, o := range g.Apps() {
+		if equalFold(o.Name, nameOrID) {
+			copy := o
+			return &copy
+		}
+	}
+	return nil
+}
+
+// Block finds a block by case-insensitive name or id (lib/args.ts findBlock).
+func (g Graph) Block(nameOrID string) *Obj {
+	for id, o := range g {
+		if o.Type == "block" && (equalFold(o.Name, nameOrID) || equalFold(id, nameOrID)) {
+			copy := o
+			return &copy
+		}
+	}
+	return nil
+}
+
+// Environments returns environments in graphTypes order: role orderIndex, then
+// the Development/Staging/Production default order, then name (stable).
+func (g Graph) Environments() []Obj {
+	out := make([]Obj, 0)
+	for _, o := range g {
+		if o.Type == "environment" {
+			out = append(out, o)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return g.envLess(out[i], out[j])
+	})
+	return out
+}
+
+// envLess approximates graphTypes' sortBy key: role.orderIndex when present,
+// otherwise the Development/Staging/Production prefix plus the env name.
+func (g Graph) envLess(a, b Obj) bool {
+	ra, aok := g[a.EnvironmentRoleID]
+	rb, bok := g[b.EnvironmentRoleID]
+	if aok && bok && ra.OrderIndex != nil && rb.OrderIndex != nil {
+		if *ra.OrderIndex != *rb.OrderIndex {
+			return *ra.OrderIndex < *rb.OrderIndex
+		}
+		if a.CreatedAt != b.CreatedAt {
+			return a.CreatedAt < b.CreatedAt
+		}
+		return a.ID < b.ID
+	}
+	rank := func(e Obj, role Obj) (int, string) {
+		if role.DefaultName == "Development" {
+			return 0, ""
+		}
+		if role.DefaultName == "Staging" {
+			return 1, ""
+		}
+		if role.DefaultName == "Production" {
+			return 2, ""
+		}
+		return 3, g.EnvName(e.ID)
+	}
+	ar, an := rank(a, ra)
+	br, bn := rank(b, rb)
+	if ar != br {
+		return ar < br
+	}
+	return an < bn
+}
+
+// EnvironmentsByEnvParentID groups environments by envParentId, preserving the
+// graphTypes order within each parent.
+func (g Graph) EnvironmentsByEnvParentID() map[string][]Obj {
+	out := map[string][]Obj{}
+	for _, e := range g.Environments() {
+		out[e.EnvParentID] = append(out[e.EnvParentID], e)
+	}
+	return out
+}
+
+// SubEnvironmentsByParentID groups branch environments by parentEnvironmentId.
+func (g Graph) SubEnvironmentsByParentID() map[string][]Obj {
+	out := map[string][]Obj{}
+	for _, e := range g.Environments() {
+		if e.IsSub {
+			out[e.ParentEnvironmentID] = append(out[e.ParentEnvironmentID], e)
+		}
+	}
+	return out
+}
+
+// EnvName mirrors graph.getEnvironmentName.
+func (g Graph) EnvName(environmentID string) string {
+	if e, ok := g[environmentID]; ok && e.Type == "environment" {
+		if e.IsSub {
+			return e.SubName
+		}
+		if role, ok := g[e.EnvironmentRoleID]; ok {
+			return role.Name
+		}
+		return e.SubName
+	}
+	return ""
+}
+
+// FindEnvironment mirrors lib/envs.ts findEnvironment: name (case-insensitive),
+// default role name, env id, or environment role id.
+func (g Graph) FindEnvironment(envParentID, arg string) *Obj {
+	for _, e := range g.EnvironmentsByEnvParentID()[envParentID] {
+		name := g.EnvName(e.ID)
+		role, _ := g[e.EnvironmentRoleID]
+		if equalFold(name, arg) ||
+			(!e.IsSub && role.DefaultName != "" && equalFold(role.DefaultName, arg)) ||
+			e.ID == arg ||
+			(e.EnvironmentRoleID != "" && e.EnvironmentRoleID == arg) {
+			copy := e
+			return &copy
+		}
+	}
+	return nil
+}
+
+// AppRoleForUser mirrors graph.getAppRoleForUserOrInvitee for user accounts.
+func (g Graph) AppRoleForUser(appID, userID string) *Obj {
+	user := g.OrgUser(userID)
+	if user == nil {
+		return nil
+	}
+	role, ok := g[user.OrgRoleID]
+	if !ok || role.Type != "orgRole" {
+		return nil
+	}
+	if role.AutoAppRoleID != "" {
+		if appRole, ok := g[role.AutoAppRoleID]; ok && appRole.Type == "appRole" {
+			copy := appRole
+			return &copy
+		}
+	}
+	for _, grant := range g {
+		if grant.Type == "appUserGrant" && grant.UserID == userID &&
+			grant.AppID == appID && grant.DeletedAt == 0 && grant.AppRoleID != "" {
+			if appRole, ok := g[grant.AppRoleID]; ok && appRole.Type == "appRole" {
+				copy := appRole
+				return &copy
+			}
+		}
+	}
+	return nil
+}
+
+// defaultOrgPermissions is the subset of Rbac default role permissions the read
+// commands check. Owner is returned as "all" by HasOrgPermission.
+var defaultAdminPermissions = map[string]bool{
+	"org_read_logs": true,
+}
+
+var defaultBasicPermissions = map[string]bool{}
+
+// HasOrgPermission mirrors authz.hasOrgPermission for the checks in this task.
+func (g Graph) HasOrgPermission(userID, permission string) bool {
+	user := g.OrgUser(userID)
+	if user == nil || user.DeactivatedAt != 0 || user.DeletedAt != 0 {
+		return false
+	}
+	role, ok := g[user.OrgRoleID]
+	if !ok || role.Type != "orgRole" {
+		return false
+	}
+	return g.orgRoleHas(role, permission, map[string]bool{})
+}
+
+func (g Graph) orgRoleHas(role Obj, permission string, seen map[string]bool) bool {
+	if seen[role.ID] {
+		return false
+	}
+	seen[role.ID] = true
+	if role.IsDefault {
+		switch role.DefaultName {
+		case "Org Owner":
+			return true
+		case "Org Admin":
+			return defaultAdminPermissions[permission]
+		default:
+			return defaultBasicPermissions[permission]
+		}
+	}
+	if role.ExtendsRoleID != "" {
+		parent, ok := g[role.ExtendsRoleID]
+		if !ok || parent.Type != "orgRole" || !g.orgRoleHas(parent, permission, seen) {
+			// addPermissions can still grant it below
+			if !contains(role.AddPermissions, permission) {
+				return false
+			}
+		} else if !contains(role.RemovePermissions, permission) {
+			return true
+		}
+	}
+	return contains(role.Permissions, permission) || contains(role.AddPermissions, permission)
+}
+
+// FindUser mirrors lib/args.ts findUser for log actor labels.
+func (g Graph) FindUser(emailOrID string) *Obj {
+	if o, ok := g[emailOrID]; ok && o.Type == "orgUserDevice" {
+		if user := g.OrgUser(o.UserID); user != nil {
+			return user
+		}
+	}
+	for _, o := range g {
+		if o.Type == "orgUser" && (o.Email == emailOrID || o.ID == emailOrID) {
+			copy := o
+			return &copy
+		}
+		if o.Type == "cliUser" && (o.Name == emailOrID || o.ID == emailOrID) {
+			copy := o
+			return &copy
+		}
+	}
+	return nil
+}
+
+// LogActions flattens loggedActionsWithTransactionIds into the individual
+// LoggedAction raw objects, preserving the core's JSON key order and page
+// accumulation semantics.
+func (s *State) LogActions() []json.RawMessage {
+	out := []json.RawMessage{}
+	for _, txnRaw := range s.LoggedActionsWithTxnIDs {
+		var pair []json.RawMessage
+		if err := json.Unmarshal(txnRaw, &pair); err != nil || len(pair) < 2 {
+			continue
+		}
+		var actions []json.RawMessage
+		if err := json.Unmarshal(pair[1], &actions); err != nil {
+			continue
+		}
+		out = append(out, actions...)
+	}
+	return out
+}
+
+// EnvVariables returns the ordered raw variables object for an environment and
+// its raw inherits object. It merges meta keys that the env part lacks by
+// parsing and re-encoding only when necessary; the common case returns the
+// core's exact bytes.
+func (s *State) EnvVariables(environmentID string) (variables, inherits json.RawMessage) {
+	env := s.Envs[environmentID+"||env"].Env
+	meta := s.Envs[environmentID+"||meta"].Env
+	inheritsBlob := s.Envs[environmentID+"||inherits"].Env
+
+	inherits = json.RawMessage("{}")
+	if len(inheritsBlob) > 0 {
+		var parsed struct {
+			Inherits json.RawMessage `json:"inherits"`
+		}
+		if json.Unmarshal(inheritsBlob, &parsed) == nil && len(parsed.Inherits) > 0 {
+			inherits = parsed.Inherits
+		}
+	}
+
+	if len(env) == 0 || string(env) == "null" {
+		env = json.RawMessage("{}")
+	}
+	// Meta-only keys (e.g. undefined variables) are rare in the read fixtures;
+	// include them when present so the object is complete.
+	if len(meta) > 0 {
+		var metaObj struct {
+			Variables map[string]json.RawMessage `json:"variables"`
+		}
+		var envObj map[string]json.RawMessage
+		if json.Unmarshal(meta, &metaObj) == nil && json.Unmarshal(env, &envObj) == nil {
+			added := false
+			for k := range metaObj.Variables {
+				if _, ok := envObj[k]; !ok {
+					added = true
+					break
+				}
+			}
+			if added {
+				merged := make(map[string]json.RawMessage, len(envObj)+len(metaObj.Variables))
+				for k, v := range envObj {
+					merged[k] = v
+				}
+				for k, v := range metaObj.Variables {
+					if _, ok := merged[k]; !ok {
+						merged[k] = v
+					}
+				}
+				if encoded, err := json.Marshal(merged); err == nil {
+					env = encoded
+				}
+			}
+		}
+	}
+	return env, inherits
+}
+
+// EnvCell is Client.Env.EnvWithMetaCell.
+type EnvCell struct {
+	Val                   *string `json:"val"`
+	InheritsEnvironmentID string  `json:"inheritsEnvironmentId"`
+	IsEmpty               bool    `json:"isEmpty"`
+	IsUndefined           bool    `json:"isUndefined"`
+}
+
+// EnvCells decodes an environment's variables into cells plus the ordered key
+// list (decoded JSON maps lose order, so ordering is recovered from raw bytes).
+func (s *State) EnvCells(environmentID string) (map[string]EnvCell, []string, json.RawMessage) {
+	raw, inherits := s.EnvVariables(environmentID)
+	cells := map[string]EnvCell{}
+	if err := json.Unmarshal(raw, &cells); err != nil {
+		cells = map[string]EnvCell{}
+	}
+	keys := orderedJSONKeys(raw)
+	return cells, keys, inherits
+}
+
+// orderedJSONKeys returns the top-level object keys of a raw JSON object in
+// document order.
+func orderedJSONKeys(raw json.RawMessage) []string {
+	keys := []string{}
+	dec := json.NewDecoder(bytesReader(raw))
+	tok, err := dec.Token()
+	if err != nil {
+		return keys
+	}
+	if delim, ok := tok.(json.Delim); !ok || delim != '{' {
+		return keys
+	}
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return keys
+		}
+		key, _ := keyTok.(string)
+		keys = append(keys, key)
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			return keys
+		}
+	}
+	return keys
+}

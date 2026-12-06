@@ -34,11 +34,11 @@ func (o Object) MarshalJSON() ([]byte, error) {
 		if i > 0 {
 			buf.WriteByte(',')
 		}
-		key, err := json.Marshal(f.Key)
+		key, err := marshalValue(f.Key)
 		if err != nil {
 			return nil, err
 		}
-		value, err := json.Marshal(f.Value)
+		value, err := marshalValue(f.Value)
 		if err != nil {
 			return nil, fmt.Errorf("cliout: field %q: %w", f.Key, err)
 		}
@@ -48,6 +48,19 @@ func (o Object) MarshalJSON() ([]byte, error) {
 	}
 	buf.WriteByte('}')
 	return buf.Bytes(), nil
+}
+
+// marshalValue mirrors JSON.stringify: no HTML escaping (\u003c for "<" etc.)
+// and compact output. The TS CLI reserializes parsed state, so <, > and & in
+// user data must survive byte-for-byte after normalization.
+func marshalValue(value any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(value); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
 // Mode is per-invocation auto-mode state.
@@ -70,6 +83,9 @@ func New(out io.Writer, enabled, pretty bool, filterPath string) *Mode {
 // IsAuto reports whether auto mode is active.
 func (m *Mode) IsAuto() bool { return m.enabled }
 
+// HasWritten reports whether the single auto-mode write has happened.
+func (m *Mode) HasWritten() bool { return m.wrote }
+
 // Out writes a success object. It is a no-op outside auto mode. Writing twice
 // is a contract violation (TS exits 1), reported to the caller.
 func (m *Mode) Out(fields Object) error {
@@ -89,7 +105,7 @@ func (m *Mode) Out(fields Object) error {
 		return writeJSON(m.out, withOK, m.pretty)
 	}
 
-	raw, err := json.Marshal(withOK)
+	raw, err := marshalValue(withOK)
 	if err != nil {
 		return err
 	}
@@ -174,9 +190,15 @@ func writeJSON(w io.Writer, value any, pretty bool) error {
 		err     error
 	)
 	if pretty {
-		encoded, err = json.MarshalIndent(value, "", "  ")
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		enc.SetIndent("", "  ")
+		if err = enc.Encode(value); err == nil {
+			encoded = bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
+		}
 	} else {
-		encoded, err = json.Marshal(value)
+		encoded, err = marshalValue(value)
 	}
 	if err != nil {
 		return err

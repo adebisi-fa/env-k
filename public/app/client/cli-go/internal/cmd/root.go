@@ -20,6 +20,9 @@ type Options struct {
 	// Out/Err default to os.Stdout/os.Stderr.
 	Out io.Writer
 	Err io.Writer
+	// CoreURL overrides the main core-process URL (tests); production uses
+	// http://localhost:19047.
+	CoreURL string
 }
 
 type app struct {
@@ -35,6 +38,9 @@ type app struct {
 	cliEnvkey  string
 	account    string
 	org        string
+
+	// command-specific flags
+	showVars []string
 
 	mode *cliout.Mode
 }
@@ -95,5 +101,11 @@ func (a *app) buildRoot() {
 	root.SetOut(a.out)
 	root.SetErr(a.err)
 	root.AddCommand(a.whoamiCommand())
+	root.AddCommand(a.accountsCommand())
+	root.AddCommand(a.appsCommand())
+	root.AddCommand(a.envsCommand())
+	root.AddCommand(a.logsCommand())
+	root.AddCommand(a.archivesCommand())
+	root.AddCommand(a.orgCommand())
 	a.root = root
 }

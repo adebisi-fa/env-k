@@ -9,18 +9,26 @@
 #   candidate_artifact: artifact name to download into this run
 #                       (workflow_call only; dispatch has no same-run artifact)
 #   candidate_args: optional space-separated leading args for that executable
+#   groups: optional comma-separated groups to run+compare (cluster gate)
+#   cases: optional comma-separated group/id cases to run+compare
+#   setup_cases: optional comma-separated group/id state prerequisites run with
+#                the TS oracle CLI before the candidate (not compared)
+#
+# Example read-cluster gate (task 3.2): set `cases` to the fixture-gated reads
+# (accounts/list,...,envs/show-json,logs/auth-json,archives/export*) and
+# `setup_cases: branch/create`; see scripts/parity/README "Replay contract".
+# Empty inputs keep the FULL-corpus TS self-check unchanged.
 #
 # A reusable workflow runs in a fresh workspace, so a caller's build output is
 # NOT available as a plain path. Later cli-go tasks should upload their build
 # (e.g. `actions/upload-artifact` with the binary named `envk` at the artifact
 # root) and call this workflow with `candidate_artifact: envk-linux-amd64`.
 # Alternatively, add a build step in this workflow and pass `candidate: <path>`.
-# No Go build step is wired here on purpose: the cli-go tree does not exist yet
-# (tasks 2.x/3.x).
+# A read-cluster job may build cli-go and pass `candidate: public/app/client/cli-go/envk`.
 #
-# HONESTY: this workflow has never run on GitHub Actions. Task 1.3 is proven
-# locally only (see .superpowers/sdd/tasks-port-cli-to-go/task-1.3-report.md
-# for the CI-only-unproven list); a green run requires a push.
+# HONESTY: this workflow has never run on GitHub Actions. Tasks 1.3 and 3.2 are
+# proven locally only (see .superpowers/sdd/tasks-port-cli-to-go/task-1.3-report.md
+# and task-3.2-report.md for the CI-only-unproven list); a green run requires a push.
 name: cli-parity
 
 on:
@@ -46,6 +54,21 @@ on:
         required: false
         default: ""
         type: string
+      groups:
+        description: "Optional comma-separated groups to run+compare (e.g. accounts,apps,envs); empty = full corpus"
+        required: false
+        default: ""
+        type: string
+      cases:
+        description: "Optional comma-separated group/id cases to run+compare; empty = full corpus"
+        required: false
+        default: ""
+        type: string
+      setup_cases:
+        description: "Optional comma-separated group/id TS-oracle state prerequisites (e.g. branch/create); never compared"
+        required: false
+        default: ""
+        type: string
   workflow_call:
     inputs:
       candidate:
@@ -60,6 +83,21 @@ on:
         type: string
       candidate_args:
         description: "Optional space-separated leading args for the candidate executable"
+        required: false
+        default: ""
+        type: string
+      groups:
+        description: "Optional comma-separated groups to run+compare (e.g. accounts,apps,envs); empty = full corpus"
+        required: false
+        default: ""
+        type: string
+      cases:
+        description: "Optional comma-separated group/id cases to run+compare; empty = full corpus"
+        required: false
+        default: ""
+        type: string
+      setup_cases:
+        description: "Optional comma-separated group/id TS-oracle state prerequisites (e.g. branch/create); never compared"
         required: false
         default: ""
         type: string
@@ -82,6 +120,9 @@ jobs:
       CANDIDATE: ${{ inputs.candidate }}
       CANDIDATE_ARTIFACT: ${{ inputs.candidate_artifact }}
       CANDIDATE_ARGS: ${{ inputs.candidate_args }}
+      GROUP_FILTER: ${{ inputs.groups }}
+      CASE_FILTER: ${{ inputs.cases }}
+      SETUP_CASES: ${{ inputs.setup_cases }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -189,5 +230,14 @@ jobs:
             fi
           else
             echo "No candidate supplied — running the TS CLI self-check."
+          fi
+          if [ -n "${GROUP_FILTER:-}" ]; then
+            replay_args+=(--groups "$GROUP_FILTER")
+          fi
+          if [ -n "${CASE_FILTER:-}" ]; then
+            replay_args+=(--cases "$CASE_FILTER")
+          fi
+          if [ -n "${SETUP_CASES:-}" ]; then
+            replay_args+=(--setup-cases "$SETUP_CASES")
           fi
           bash scripts/parity/replay.sh "${replay_args[@]}"

@@ -28,8 +28,18 @@
 const { spawn, spawnSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
+const {
+  parseList,
+  buildSelection,
+  validateSetupCases,
+  selectionCount,
+} = require("./selection.js");
 
 const DEFAULT_CLI = ["node", "/cli/envkey-cli.js"];
+// The oracle CLI prepares sandbox state: accept-invite (until the write
+// clusters port it) and `--setup-cases` prerequisites from unported groups.
+// The candidate only runs the selected, compared cases.
+const SETUP_CLI = ["node", "/cli/envkey-cli.js"];
 
 const parseCliEntrypoint = () => {
   const raw = process.env.PARITY_CLI;
@@ -55,6 +65,22 @@ const parseCliEntrypoint = () => {
 const CLI_ENTRYPOINT = parseCliEntrypoint();
 const CLI = CLI_ENTRYPOINT[0];
 const CLI_LEAD_ARGS = CLI_ENTRYPOINT.slice(1);
+
+const parseFilter = () => {
+  const raw = process.env.PARITY_FILTER;
+  if (!raw) return null;
+  let filter;
+  try {
+    filter = JSON.parse(raw);
+  } catch (err) {
+    throw new Error(`PARITY_FILTER is not JSON: ${raw}`);
+  }
+  return {
+    groups: filter.groups || [],
+    cases: filter.cases || [],
+    setupCases: filter.setupCases || [],
+  };
+};
 const CORE = "/cli/envkey-core.js";
 const HOST_UID = process.env.HOST_UID;
 const HOST_GID = process.env.HOST_GID;
@@ -103,8 +129,8 @@ const alive = () =>
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const runCli = (argv, { cwd, stdin, env } = {}) => {
-  const res = spawnSync(CLI, [...CLI_LEAD_ARGS, ...argv], {
+const runEntry = (entrypoint, argv, { cwd, stdin, env } = {}) => {
+  const res = spawnSync(entrypoint[0], [...entrypoint.slice(1), ...argv], {
     cwd,
     input: stdin ?? "",
     env: { ...process.env, ...(env ?? {}) },
@@ -118,6 +144,8 @@ const runCli = (argv, { cwd, stdin, env } = {}) => {
     signal: res.signal,
   };
 };
+
+const runCli = (argv, opts) => runEntry(CLI_ENTRYPOINT, argv, opts);
 
 const write = (file, data) => fs.writeFileSync(file, data);
 
@@ -151,7 +179,7 @@ const main = async () => {
 
   // setup: sign the sandbox device into the seeded org as Org Owner.
   // Same command exists in fixtures/manifest.json#setup (replay contract).
-  const setup = runCli([
+  const setup = runEntry(SETUP_CLI, [
     "accounts", "accept-invite",
     "--invite-token", seed.inviteToken,
     "--encryption-token", seed.encryptionToken,
@@ -167,7 +195,53 @@ const main = async () => {
   }
   console.log("accept-invite ok");
 
-  const cases = loadCases();
+  // Filtered runs: selected cases only, plus optional TS state prerequisites
+  // from not-yet-ported clusters (never compared).
+  const filter = parseFilter();
+  let cases = loadCases();
+  if (filter) {
+    const manifest = JSON.parse(
+      fs.readFileSync("/fixtures/manifest.json", "utf8")
+    );
+    const selection = buildSelection(manifest, filter);
+    validateSetupCases(manifest, filter.setupCases);
+    console.log(
+      `filter: ${selectionCount(selection)} case(s) selected; TS setup cases: ` +
+        (filter.setupCases.length ? filter.setupCases.join(", ") : "none")
+    );
+    for (const id of filter.setupCases) {
+      const [groupName, caseId] = id.split("/");
+      const spec = JSON.parse(
+        fs.readFileSync(`/fixtures/${groupName}/${caseId}/spec.json`, "utf8")
+      );
+      const res = runEntry(SETUP_CLI, spec.argv, {
+        cwd: spec.cwd ?? "/sandbox",
+        stdin: spec.stdin,
+        env: spec.env,
+      });
+      console.log(
+        `setup case ${id}: exit=${res.code} out=${res.stdout.length}B err=${res.stderr.length}B`
+      );
+      if (res.code !== 0) {
+        console.error(
+          `setup case ${id} failed:`,
+          res.stdout.toString(),
+          res.stderr.toString()
+        );
+        process.exit(1);
+      }
+    }
+    cases = { groups: selection.groups.map((g) => ({
+      name: g.name,
+      cases: g.cases.map((id) => {
+        const spec = JSON.parse(
+          fs.readFileSync(`/fixtures/${g.name}/${id}/spec.json`, "utf8")
+        );
+        return { ...spec, resolved: true };
+      }),
+    })) };
+  }
+
   for (const group of cases.groups) {
     for (const c of group.cases) {
       // fixed deterministic workdir for cases needing a cwd
@@ -221,8 +295,8 @@ const main = async () => {
     }
   }
 
-  // stop sandbox core
-  spawnSync(CLI, [...CLI_LEAD_ARGS, "core", "stop"], {
+  // stop sandbox core (oracle; the candidate may not implement core cmds yet)
+  spawnSync(SETUP_CLI[0], [...SETUP_CLI.slice(1), "core", "stop"], {
     encoding: "buffer",
     timeout: 30000,
   });

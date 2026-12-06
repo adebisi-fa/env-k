@@ -12,6 +12,7 @@
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
+const { selectionSet } = require("./selection.js");
 
 const [expectedDir, actualDir] = process.argv.slice(2);
 if (!expectedDir || !actualDir) {
@@ -48,8 +49,30 @@ const skipStderr = (relFile) => {
   return spec?.skipStderr === true;
 };
 
-const expected = new Set(listFiles(expectedDir));
-const actual = new Set(listFiles(actualDir));
+// Filtered replay: compare only the selected cases; the subset manifest is
+// not the full-corpus manifest, so it is excluded from the diff. Any extra
+// files the replay produced (including unselected cases) are still reported.
+const selectionPath = process.env.PARITY_SELECTION;
+const selected = selectionPath
+  ? selectionSet(JSON.parse(fs.readFileSync(selectionPath, "utf8")))
+  : null;
+const caseOf = (relFile) => {
+  const parts = relFile.split(path.sep);
+  return parts.length >= 3 ? parts[0] + "/" + parts[1] : null;
+};
+
+const expected = new Set(
+  listFiles(expectedDir).filter((relFile) => {
+    if (!selected) return true;
+    if (relFile === "manifest.json") return false;
+    return selected.has(caseOf(relFile));
+  })
+);
+const actual = new Set(
+  listFiles(actualDir).filter(
+    (relFile) => !selected || relFile !== "manifest.json"
+  )
+);
 const all = [...new Set([...expected, ...actual])].sort();
 let differences = 0;
 
@@ -85,4 +108,7 @@ if (differences > 0) {
   console.log(`${differences} file(s) differ`);
   process.exit(1);
 }
-console.log(`identical (${all.length} files compared; skipStderr honored)`);
+console.log(
+  `identical (${all.length} files compared; skipStderr honored` +
+    (selected ? `; selection ${selected.size} case(s))` : ")")
+);
