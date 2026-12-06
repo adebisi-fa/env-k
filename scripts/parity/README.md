@@ -27,6 +27,10 @@ scripts/parity/
   record_signed_payloads.sh  request-body recorder for the signed API payloads
   record_signed_payloads.js  sandbox flow used by the recorder
   gen_signed_payloads.ts     raw captures -> crypto/testdata/signed_payloads.json
+  record_recovery.sh         request-body recorder for CREATE_RECOVERY_KEY + trust fixtures
+  gen_recovery_fixtures.ts   raw recovery capture -> crypto/testdata/recovery.json + trust_chains.json
+  verify_recovery_go.sh/.ts  decrypt/verify a Go recovery artifact with real TS crypto
+  prove_recovery_interop.sh  TS->Go + Go->TS recovery proof + module tests
   verify.sh      2 captures diff + replay + state-isolation proof
   fixtures/      the corpus: manifest.json + <group>/<case-id>/{spec.json,stdout.txt,stderr.txt,exit-code,files/}
   .state/        gitignored: seed.json (invite tokens) + seed.sql (DB snapshot) + proxy-config
@@ -521,6 +525,41 @@ the synthetic DB between stages and clears the core cache: the commit then
 regenerates the key and wraps it for the branch's server keyable. The seed
 snapshot restores the mutation on the next run; `cases.json`/fixtures are
 untouched.
+
+## Recovery-key + trust-chain fixtures (Go CLI port, task 2.3)
+
+`public/sdks/envkey-source/crypto/testdata/recovery.json` and
+`trust_chains.json` gate the recovery and trust-chain ports:
+
+- **recovery**: a real TS CLI 2.5.0 `CREATE_RECOVERY_KEY` request from
+  `accounts accept-invite` — the printed 12-word phrase, `identityHash`, the
+  device-signed recovery pubkey, the phrase-sealed private key, and the
+  recovery-key-signed `RootTrustChain`.
+- **trust chains**: that captured root chain plus a multi-hop root replacement
+  (`old root -> intermediate -> new root`) built with real TS
+  `signPublicKey`/`signJson`, with wrong-signer, broken-chain, unsigned-pubkey,
+  tampered-signature, entry-order, malformed-shape and cycle reject cases.
+
+```
+scripts/parity/record_recovery.sh          # recapture CREATE_RECOVERY_KEY + regenerate both fixtures
+scripts/parity/prove_recovery_interop.sh   # TS->Go tests + fresh Go->TS decrypt/verify + full module tests
+```
+
+TS recovery keys are sealed with `secretbox(sha256(phrase))` — **no salt and no
+PBKDF2 iterations** (the 300000-iteration KDF is only for passphrase-locked
+keys). TS phrases have **no checksum**: a mistyped word derives a different
+key, so decryption fails. The Go API mirrors that (`DecryptRecoveryPrivkey`
+rejects corrupted phrases at secretbox authentication). The 1952-word list is
+copied from `public/app/core/src/lib/crypto/phrase.ts` (MIT repo; xkcd
+password-generator attribution preserved in `crypto/phrase_wordlist.go`) and
+pinned by `RecoveryPhraseWordlistSHA256`, which the fixture generator computes
+from the TS source.
+
+Recording mechanism is the same nginx `$request_body` capture as task 2.2
+(proxy-config copy + EXIT-trap restore), reusing `record_signed_payloads.js`
+for the isolated sandbox run. Only synthetic parity key material is committed;
+ciphertext bytes change on every rerun and interop is proven by mutual
+decryption/verification.
 
 ## Crypto interop fixtures (Go CLI port, task 2.1)
 

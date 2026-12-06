@@ -1,0 +1,228 @@
+{
+  "description": "TS -> Go recovery-key fixture captured from a real TS CLI 2.5.0 CREATE_RECOVERY_KEY request against the local parity API. Synthetic sandbox key material only.",
+  "generator": "scripts/parity/record_recovery.sh",
+  "capture": {
+    "oracle": "public/app/client/core_process/src/handlers/recovery_keys.ts",
+    "action": "CREATE_RECOVERY_KEY via accounts accept-invite",
+    "phraseSource": "public/app/core/src/lib/crypto/phrase.ts",
+    "kdfSource": "public/app/core/src/lib/crypto/inline.ts encryptPrivateKey",
+    "hostUrl": "localdev-community.envkey.com:2999",
+    "org": "Parity Org",
+    "email": "parity-admin@parity.local",
+    "deviceName": "parity-device",
+    "requestType": "envkey/api/CREATE_RECOVERY_KEY"
+  },
+  "wordlistSha256": "a69be074264e0ccc085ab204ddaca5a265afcf17f4099f278228e2eed6222e5e",
+  "requestBody": {
+    "type": "envkey/api/CREATE_RECOVERY_KEY",
+    "payload": {
+      "keys": {
+        "newDevice": {
+          "3cfe1dee-5191-4c62-af80-31509f53ed99": {
+            "environments": {
+              "6ede1fb5-bce5-4a7b-83c8-ccd66897d870": {
+                "env": {
+                  "nonce": "o9zxahZJBfdrgkmjhqwDNoh67OrBtijr",
+                  "data": "HzPj6ByoF7L0Ma//2bAs8xmrS9HBG8OQ4DqsNFkuap/6fbMQRLE="
+                },
+                "meta": {
+                  "nonce": "timwQ1RfAICe7OZaUWs3OOol7EZ5z5dv",
+                  "data": "40mH0LASI6CwI4tT4C7S6WSe4XKPSOMB1x30W93DH4mka3tAUPg="
+                },
+                "inherits": {
+                  "nonce": "VKl9O8ODtc07oZr7bZa8Px5oOVGe9omY",
+                  "data": "qSpSsmfYLqcPMNlxFgT4zE2jJ2au5lz+/KR1way0eLhYTXla1T8="
+                },
+                "changesets": {
+                  "nonce": "EiYQZTCGhmLgvslGdvs7DdiaoKpq0cSc",
+                  "data": "ihpQgCxLWPF/YzOscLXn6t8vQ0/fyL4ne2i4uVNt0JkN8t/ztmA="
+                }
+              },
+              "34c1ef12-2421-4d11-a1ec-c0f1d6708d38": {
+                "env": {
+                  "nonce": "AOffQtMd1zNI2/sgyfFQoMoKRWo1q/9T",
+                  "data": "fcV4VrQYJP/MgRhMkgdv5AIHh+ciIttJWNnWzEzwr8TKrXm7mG8="
+                },
+                "meta": {
+                  "nonce": "TkfwAtURz+ESfR7bhKh3x4H1SdSiINV0",
+                  "data": "XIKkwN8QbNyPt+t/SlJZRvmJNRYL/R/IJGvvoCMe6dgo6DYhgZ4="
+                },
+                "inherits": {
+                  "nonce": "KK/DhhLqVrpCqN0TmjDT9TLaGsOarGG7",
+                  "data": "7EdwqX0DxP5buwU0vWKf+XCtR9DOcAlkK9z6dAZuro0kzyzl3Ek="
+                },
+                "changesets": {
+                  "nonce": "DS3P0jvc4QryhFhI0Ax9YOv+yOMUpaMN",
+                  "data": "iC8ZvmU5bTr+ergfukp26LKGOXf/lGZMD/+IKfYf9ChC7Eyygsc="
+                }
+              },
+              "756db776-64a7-41f5-a70e-9a838d8bb933": {
+                "env": {
+                  "nonce": "uihYaslBPZM8ToSyP6sM7ZT2jIR5Q/9v",
+                  "data": "7APGKMhnx/UARMwujqn7Pg4Bb/U2sTEwQCdxn26525jiele6o98="
+                },
+                "meta": {
+                  "nonce": "RAyYbhwyC5ajXkti26hTNt63IKHJ5MTx",
+                  "data": "HSvyo17i41IH8gEdM0zV//zQHy8ABkhEJ5oeC6bC9avlGfTq/uI="
+                },
+                "inherits": {
+                  "nonce": "itQ0Q4+uqp0G/r5DjfzXfmElTpzqPdKo",
+                  "data": "oezaRHI4R3sgK4zfWbVq/ISk/LNmOez0r7sR0sZOs942oFt3Y2E="
+                },
+                "changesets": {
+                  "nonce": "hQIqkfm1prLQE2zlIs9cHKXykd4mjuTp",
+                  "data": "S37TZjSHjhlcWb1kZgRqokPIvQqpPqGc+P33R+/XoKewww92J8E="
+                }
+              }
+            },
+            "locals": {
+              "5eed5ea5-9e09-41e8-8f4d-9a651818447e": {
+                "changesets": {
+                  "nonce": "VQOHi5zCmLsD2ftkQKSOfSp0n8fF3qtT",
+                  "data": "g3hHx1fExFkwKPHSvJiBoLTBttWs4mJ79MVC3wQjbIEf9n63++Y="
+                }
+              },
+              "531f8de8-8fa6-4fa3-8df0-de4e06714ef6": {
+                "changesets": {
+                  "nonce": "DInt9N2nVPhzObePsCG7Yw8nPI/pxMef",
+                  "data": "wpNkrIorcBf67gPovLSAhdoBItitrvZ0mvM0mxNTvQN9muKGt+o="
+                }
+              }
+            }
+          },
+          "4a7fb911-1234-4939-8321-37927ef93629": {
+            "environments": {
+              "0eb8b614-72a3-4aef-8fa2-e6bc6457bff8": {
+                "changesets": {
+                  "nonce": "poG/kvdQkKjsm6YdsIUf6Z7VATIuNC0D",
+                  "data": "EJdxpb38AFbuSjXZHSS7Hut0ae5x44YOsLkXMSp1dcL5jZcJo34="
+                }
+              },
+              "c5d12c5f-8b42-4bfd-8194-8fc5cd690e56": {
+                "changesets": {
+                  "nonce": "MsEELy6MHbIoLTsgav2N0TUN61KR97+v",
+                  "data": "FkrrYg1OrjQ8ZYtQjcEQLJPbF8RNUHxKJ2UyZ3dGBaPr4jzhtF4="
+                }
+              },
+              "2b6e8ede-4675-43c7-846f-1b4ad3f48ecd": {
+                "changesets": {
+                  "nonce": "lWFIRb2VIusaJEi04fcxgarVb7tL/xpU",
+                  "data": "MMA7rZ0BiyN+O7psB+HDU2O04hR468qAL9k2AuvZjZLtGGIGMGw="
+                }
+              }
+            },
+            "locals": {
+              "5eed5ea5-9e09-41e8-8f4d-9a651818447e": {
+                "changesets": {
+                  "nonce": "6OWjSCpCj2CB5C7NIHOmq7fGvTou8gUx",
+                  "data": "wF4FFf2hnjzsgX6i9+aWRxPJQKxXWrn4mPQjyNdHd6kI8zyZlpA="
+                }
+              },
+              "531f8de8-8fa6-4fa3-8df0-de4e06714ef6": {
+                "changesets": {
+                  "nonce": "h8xC6HivxOHfTENBrmmoC+guxwoHZJVb",
+                  "data": "3OcQLp/+sZbqmx2P2wxXeT8/aiXq9BLzgX4C1u6sLQEa7fSHp5M="
+                }
+              }
+            }
+          }
+        }
+      },
+      "blobs": {},
+      "recoveryKey": {
+        "identityHash": "59e57445a3f72a9d89a709c8c894be592d8ca09fdbde663fd7b5723b9ed6b974",
+        "pubkey": {
+          "keys": {
+            "signingKey": "SfygEiBQBFOQqAxSHPfvIH0xJsISqwinM/jvXqvnDTQ=",
+            "encryptionKey": "niSlE/i8vlCNzqordjavr09igaw9gRSEUMFJ0SFP5Ck="
+          },
+          "signature": "nSkultbW0zFZKXpQ7O0OFX1Z3kOQaEm9FoiIGt43ozdwcm8ZazXZgP/Z/+bC/wQzqmuAWiOti/8BdslyfHnICw=="
+        },
+        "encryptedPrivkey": {
+          "nonce": "w5Ww4fIPGi/05BytHvVVN+QgBlukAlnj",
+          "data": "6gnC+x2sZ5RSX7Mw7g9ZfeDYcXU9b2AcVLBARjJ5V3Qy5Jf7R46HKFNgjHN+kMxiq59z9qOpVnK5O2Vf09yrFqBSXyxdDElMn/1AXsypu444TUJPnCP2d4NBI+sSD2PzfGz51Qj6k0X30FuDHyd499QFaCaaM4rjO6idSKO2+AqVJCWAUb6axBQ96O6h4zRIoHJnL2Xm0m6U91qJWH2AJpQu8KmyqnwPMvNtqFTFy2f75if+FwwRVKYL7LF7Nd/+nw=="
+        }
+      },
+      "signedTrustedRoot": {
+        "data": "Or2qX4iLUB3ErAK+WR0wb53SIzOV41mK8DRo1CUDWKVGU0sMN4xg/oT8pQA9hgIZkBdVXHKB8T9nYAdaAhSDB3siN2VlOGYxMjFkMmI3NGU1OTllMzdhZDlmYTU5NjU3NGFmYTcwYjg5N2Q2MzNmOWIyZTM0ODA1NTcwNTk3NmZmZSI6WyJyb290Iix7ImtleXMiOnsic2lnbmluZ0tleSI6Ilpna1FvYThMeERCeS85S2pqYWNPT1BCenBoWkJaOXBVNUZyQTI5aG5LZ0E9IiwiZW5jcnlwdGlvbktleSI6IkFpMWNVc1kwSEVWNkg1L0dNZUJuUVJzZnJYQWhScDltanNVZGNWbVNqeGc9In19XX0="
+      }
+    }
+  },
+  "phrase": {
+    "value": "even chapter real son arrangement date spend setting instead pleasant police command",
+    "wordCount": 12,
+    "uniqueWords": 12,
+    "derivedKey": "S6+ZNYTA61i1apfEYWJTG4Qr3+kMPc80DTbNOv8SfJc="
+  },
+  "identityHash": "59e57445a3f72a9d89a709c8c894be592d8ca09fdbde663fd7b5723b9ed6b974",
+  "recoveryKey": {
+    "identityHash": "59e57445a3f72a9d89a709c8c894be592d8ca09fdbde663fd7b5723b9ed6b974",
+    "pubkey": {
+      "keys": {
+        "signingKey": "SfygEiBQBFOQqAxSHPfvIH0xJsISqwinM/jvXqvnDTQ=",
+        "encryptionKey": "niSlE/i8vlCNzqordjavr09igaw9gRSEUMFJ0SFP5Ck="
+      },
+      "signature": "nSkultbW0zFZKXpQ7O0OFX1Z3kOQaEm9FoiIGt43ozdwcm8ZazXZgP/Z/+bC/wQzqmuAWiOti/8BdslyfHnICw=="
+    },
+    "encryptedPrivkey": {
+      "nonce": "w5Ww4fIPGi/05BytHvVVN+QgBlukAlnj",
+      "data": "6gnC+x2sZ5RSX7Mw7g9ZfeDYcXU9b2AcVLBARjJ5V3Qy5Jf7R46HKFNgjHN+kMxiq59z9qOpVnK5O2Vf09yrFqBSXyxdDElMn/1AXsypu444TUJPnCP2d4NBI+sSD2PzfGz51Qj6k0X30FuDHyd499QFaCaaM4rjO6idSKO2+AqVJCWAUb6axBQ96O6h4zRIoHJnL2Xm0m6U91qJWH2AJpQu8KmyqnwPMvNtqFTFy2f75if+FwwRVKYL7LF7Nd/+nw=="
+    }
+  },
+  "recoveryPrivkey": {
+    "keys": {
+      "signingKey": "rceNL6z4BlUh/5aR1HTjJi8lDVOsg6tOIW1UxBMOR3pJ/KASIFAEU5CoDFIc9+8gfTEmwhKrCKcz+O9eq+cNNA==",
+      "encryptionKey": "fPhPVimhH4pPD6/O7vfJK93ify92imccRl4HFsFAnvs="
+    }
+  },
+  "deviceSignerPubkey": {
+    "keys": {
+      "signingKey": "Yq9u50Ny6M3RSSQyKvvkRbDP8pHJGmFjb63wWwZ8DQ0=",
+      "encryptionKey": "cidBdJEcafwRByRAXYO056AFQF2E7njFmHE2hscdvVA="
+    }
+  },
+  "deviceSignerPubkeyId": "0587baf1fc34a4795ad92efb39f52454f9a688b302f730e6073a999c5a534fdf",
+  "deviceSignerPrivkey": {
+    "keys": {
+      "signingKey": "/+7MxQIy00Ab87QADQO0WCE73iemGarvs+nJICFW3D5ir27nQ3LozdFJJDIq++RFsM/ykckaYWNvrfBbBnwNDQ==",
+      "encryptionKey": "YPDLs9OGHBLPoj2r/fIsYpPA4vMDgCVcWui2HxHxgPM="
+    }
+  },
+  "signedTrustedRoot": {
+    "data": "Or2qX4iLUB3ErAK+WR0wb53SIzOV41mK8DRo1CUDWKVGU0sMN4xg/oT8pQA9hgIZkBdVXHKB8T9nYAdaAhSDB3siN2VlOGYxMjFkMmI3NGU1OTllMzdhZDlmYTU5NjU3NGFmYTcwYjg5N2Q2MzNmOWIyZTM0ODA1NTcwNTk3NmZmZSI6WyJyb290Iix7ImtleXMiOnsic2lnbmluZ0tleSI6Ilpna1FvYThMeERCeS85S2pqYWNPT1BCenBoWkJaOXBVNUZyQTI5aG5LZ0E9IiwiZW5jcnlwdGlvbktleSI6IkFpMWNVc1kwSEVWNkg1L0dNZUJuUVJzZnJYQWhScDltanNVZGNWbVNqeGc9In19XX0="
+  },
+  "trustedRoot": {
+    "message": "{\"7ee8f121d2b74e599e37ad9fa596574afa70b897d633f9b2e348055705976ffe\":[\"root\",{\"keys\":{\"signingKey\":\"ZgkQoa8LxDBy/9KjjacOOPBzphZBZ9pU5FrA29hnKgA=\",\"encryptionKey\":\"Ai1cUsY0HEV6H5/GMeBnQRsfrXAhRp9mjsUdcVmSjxg=\"}}]}",
+    "entries": [
+      {
+        "pubkeyId": "7ee8f121d2b74e599e37ad9fa596574afa70b897d633f9b2e348055705976ffe",
+        "trusted": [
+          "root",
+          {
+            "keys": {
+              "signingKey": "ZgkQoa8LxDBy/9KjjacOOPBzphZBZ9pU5FrA29hnKgA=",
+              "encryptionKey": "Ai1cUsY0HEV6H5/GMeBnQRsfrXAhRp9mjsUdcVmSjxg="
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "phraseVectors": [
+    {
+      "name": "ts-known-phrase",
+      "phrase": "ability able aboard about above accept accident according account accurate acres across",
+      "derivedKey": "a/RSU2U5yF7v49vIQWxNi/COQtH6JYJmLi8dHdoWASA=",
+      "privkey": {
+        "keys": {
+          "signingKey": "Zt2wh906OiokBAmvCpN3EWeJT2tD0Mgn28NgdrktW+FY5Tt+WhJRx4ef4ic2bxfw/OunWwj8+4n18LLTPfyDdw==",
+          "encryptionKey": "pKGWhnYnw/s2sBp7+geQuzhsOZ5rXqkfukYea48vpDw="
+        }
+      },
+      "encryptedPrivkey": {
+        "nonce": "ZDntziQrXFCZNB59K6yWqVjQc6Gcdyo2",
+        "data": "Gt1ogN/f78xd7sJkzdAU5paV9kLNKw1z0uQqdGJ769sX/AV/AQSlUpqsibjpDTTnvZGCxgn15AygjWY3/ih+8knCy8Qqx5Z2eFYQCz3CDO31MbecvJUlJbQ6R00k9/5aMPYKzHA7xltNk6iKo0Qkiiv00Jde80qySN4Mqby0HlA/09e4NfjeKCAqohyZSfCEAac0mVJfNVdQW88+SZmtxtjrGLRRJed4NNU5ZOFpGEydMKU2Yr4tLpX9UD4KMcbBmg=="
+      }
+    }
+  ]
+}
