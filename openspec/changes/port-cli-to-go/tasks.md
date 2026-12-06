@@ -10,7 +10,7 @@
 
 - [x] 2.1 Add config encryption/decryption round-trip (rolling keys, per-config keys) to envkey-source `crypto`/`trust` packages and verify Go↔TS golden fixtures decrypt each other's outputs both directions
 - [x] 2.2 Add signed payload construction (config updates, access grants) matching TS wire format and verify fixture API request bodies byte-match the TS captures against the local API
-- [ ] 2.3 Add recovery-key and trust-chain flows to the Go packages and verify the recovery scenarios from the parity fixtures pass
+- [x] 2.3 Add recovery-key and trust-chain flows to the Go packages and verify the recovery scenarios from the parity fixtures pass
 
 ## 3. Command layer port
 
