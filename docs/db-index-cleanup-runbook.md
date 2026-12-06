@@ -101,15 +101,46 @@ SHOW INDEX FROM objects; -- expect no idx_ts / idx_deleted
 SELECT * FROM sys.schema_redundant_indexes WHERE table_schema='envkey';
 ```
 
-## Out of scope (separate follow-ups, from the audit report)
+## Lever 2 — Retention (30 days) — policy approved 2026-12-06
 
-- **R2 — Retention (biggest win, 50–70 GB).** No community retention exists
-  (`registerLimitLogsFn` is defined but never called; `limitLogsFn` is only a
-  read-window clamp, never a delete). Needs: an additive `(orgId, createdAt)`
-  index on `logs`/`transaction_ids`/`by_target`, then a batched purge job for
-  old `fetchEnvkeyAction` rows. Policy approval required (deletes audit history).
-- **R3 — Replace wide `transaction_ids`/`by_target` indexes with narrow
-  time-first ones** (`(orgId, createdAt)`, `(targetId, createdAt)`). Medium
-  risk; requires `EXPLAIN` validation + INVISIBLE observation before dropping
-  the wide ones. Not included here because it changes the access path, unlike
-  these pure-dead drops.
+Purges high-volume `fetchEnvkeyAction` audit rows older than **30 days** from
+`logs`, `transaction_ids`, `transaction_ids_by_target_id`. Admin/auth actions are
+NOT purged. Expected saving 50–70 GB (report R2). `createdAt` is epoch-ms; the
+cutoff is derived from `RETENTION_DAYS`.
+
+Tooling (authored, not run):
+
+- Migration `202612060000010_add_retention_time_indexes.ts` — adds
+  `(orgId, createdAt)` to the three tables. The wide audit indexes place
+  `createdAt` last behind a non-sargable OR, so they cannot prune/order by date;
+  this narrow index can, and the batched purge needs it. Heavy INPLACE build
+  (~90 min on `by_target`) — run in the window with DDL tuning first:
+
+  ```sql
+  SET GLOBAL innodb_ddl_buffer_size = 1073741824;
+  SET GLOBAL innodb_ddl_threads = 4;
+  ```
+
+- `scripts/db_retention_purge.sh` — batched purge, **dry-run by default**.
+
+  ```sh
+  # 1. add the index first (deploy the migration, or run its SQL in the window)
+  # 2. dry-run — see exactly what would be deleted
+  MYSQL_HOST=… MYSQL_PORT=3307 MYSQL_USER=… MYSQL_DB=envkey \
+    RETENTION_DAYS=30 ./scripts/db_retention_purge.sh
+  # 3. execute once the counts look right (same env)
+  MYSQL_HOST=… … RETENTION_DAYS=30 EXECUTE=1 ./scripts/db_retention_purge.sh
+  # 4. reclaim
+  OPTIMIZE TABLE logs, transaction_ids, transaction_ids_by_target_id;
+  ```
+
+Order: **add index → dry-run → execute → reclaim.** Do not purge before the index
+exists (the batched `DELETE` would full-scan). Schedule daily/weekly after the
+initial purge.
+
+## Out of scope (separate follow-up)
+
+- **R3 — Replace the wide `transaction_ids`/`by_target` indexes with narrow
+  time-first ones** (e.g. `(targetId, createdAt)`). Medium risk; needs `EXPLAIN`
+  validation + INVISIBLE observation before dropping the wide ones. The
+  `(orgId, createdAt)` from Lever 2 already covers the common recent-first query.
