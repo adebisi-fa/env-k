@@ -14,7 +14,7 @@
 
 ## 3. Command layer port
 
-- [ ] 3.1 Scaffold `public/app/client/cli-go` (cobra root, config dir + keyring readers compatible with TS state, `--json` plumbing) and verify it reads a TS-CLI-registered machine's state and `envk whoami` passes the parity fixture
+- [x] 3.1 Scaffold `public/app/client/cli-go` (cobra root, config dir + keyring readers compatible with TS state, `--json` plumbing) and verify it reads a TS-CLI-registered machine's state and `envk whoami` passes the parity fixture
 - [ ] 3.2 Port read-oriented clusters (accounts, org, apps list/info, envs get, logs, archives) and verify their parity fixture clusters pass in CI
 - [ ] 3.3 Port write clusters (envs set/import, apps create/grant-access, blocks, branches, teams, users, devices, rbac) and verify their parity fixture clusters pass in CI
 - [ ] 3.4 Port remaining groups (init, branch, completion, aliases, host, clikeys/localkeys, core cmds) and verify the full 39-group fixture set passes
