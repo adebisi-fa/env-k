@@ -3,7 +3,7 @@
 ## 1. Inventory and parity harness
 
 - [x] 1.1 Extract the core-process HTTP route inventory (method, path, auth, request/response shape per route) from `public/app/core/src` client call sites into `docs/core-process-api.md` and verify every `window.electron`-adjacent UI data path and CLI `core` command maps to a documented route
-- [ ] 1.2 Build `scripts/parity/`: spin up local community API (`public/app/tests` harness), run TS CLI 2.5.0 commands, capture golden fixtures (stdout, exit code, `--json` payloads, encrypted blobs, key bundles) and verify a fixture set covering all 39 command groups regenerates deterministically
+- [x] 1.2 Build `scripts/parity/`: spin up local community API (`public/app/tests` harness), run TS CLI 2.5.0 commands, capture golden fixtures (stdout, exit code, `--json` payloads, encrypted blobs, key bundles) and verify a fixture set covering all 39 command groups regenerates deterministically
 - [ ] 1.3 Add a CI parity job that runs any Go binary against the fixture set and fails on diff, and verify it fails on a deliberately altered fixture and passes on the TS CLI itself
 
 ## 2. Go protocol write path
