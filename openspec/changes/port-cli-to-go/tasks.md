@@ -18,12 +18,16 @@
 - [ ] 3.2 Port read-oriented clusters (accounts, org, apps list/info, envs get, logs, archives) and verify their parity fixture clusters pass in CI
 - [ ] 3.3 Port write clusters (envs set/import, apps create/grant-access, blocks, branches, teams, users, devices, rbac) and verify their parity fixture clusters pass in CI
 - [ ] 3.4 Port remaining groups (init, branch, completion, aliases, host, clikeys/localkeys, core cmds) and verify the full 39-group fixture set passes
+- [ ] 3.5 Add `envk core token` (prints the keyring-backed pairing token for token-mode clients) and verify a fresh token authenticates a token-mode request while a wrong token is rejected
+- [ ] 3.6 (optional, deferred) Add `envk core install-service` / `uninstall-service` (systemd user unit, launchd plist) so the core starts without the desktop shell; only needed if the desktop app is removed. Verify boot-time start on Linux and macOS
 
 ## 4. Core process port
 
 - [ ] 4.1 Implement the Go core process (gorilla/mux server per `docs/core-process-api.md`, UA auth, keyring token, health + version endpoints) and verify the desktop app's `core-process-management` scenarios pass against it (health, adopt, version report)
 - [ ] 4.2 Replay recorded UI request traces against the Go core process and verify responses match TS captures for the full recorded session (login → select env → read/write vars)
 - [ ] 4.3 Wire the desktop sidecar to the Go core process in dev and verify a full desktop login session works with the Go binary as the only CLI on the machine
+- [ ] 4.4 Implement the auth-mode seam: config-selected `ua` (default, parity) and `token` (bearer on HTTP, token in the WS handshake) middleware, explicit 127.0.0.1/::1 binding, and token-protected routes in token mode, and verify UA parity fixtures still pass plus a token-mode request matrix (401 without token, 200 with token on `/state`, `/stop` refused without token)
+- [ ] 4.5 Add the browser-UI support routes absent from the TS surface — UI log forwarding to the desktop log file and error-report invocation — and verify they refuse unauthenticated requests in token mode
 
 ## 5. Packaging and sidecar swap
 
@@ -41,3 +45,4 @@
 
 - Verify the change (`openspec verify-change port-cli-to-go`) against the specs, then archive after review.
 - If archive-time review wants the static-binary property under `cli-tool-install`, re-slice that requirement from `cli-commands` during archive.
+- Follow-on change `web-access-core` (stacked on this branch after cluster 4): Origin allowlist, Host check, CORS/PNA preflight, WebSocket origin policy, UI de-bridging (file dialogs, log/error bridge), and service install. Browser access ships there, not here.

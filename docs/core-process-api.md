@@ -334,6 +334,18 @@ through the core lib (`fetchState` / `dispatchCore` / WS), i.e. routes 1/3/4/8 a
 | `reportError`, `reportErrorDialog` | `bridge.rs::report_error`, `report_error_dialog` |
 | `registerLostCoreHandler`, `registerStartedCoreHandler` | events `lost-core-process`, `core-process-alive` (emitted by `core_proc.rs::run_monitor`, which is driven by `GET /alive`) |
 
+### Local UI support routes to add (non-parity, browser mode)
+
+Not part of the TS server surface; required once the UI runs in a browser instead of the Tauri webview. See `openspec/changes/port-cli-to-go/specs/core-process-browser-access/spec.md`.
+
+| UI need | Today (Tauri IPC) | Route to add |
+| --- | --- | --- |
+| Log forwarding | `bridge.rs::ui_logger` | `POST /log` — append batched entries to the desktop log file |
+| Error report | `bridge.rs::report_error` | `POST /report-error` — run the CLI error-report command with the message |
+| Error dialog | `bridge.rs::report_error_dialog` | not needed — a browser UI shows an in-page error |
+
+These routes authenticate like `/state` and `/action` in `token` mode; `/alive` stays open for liveness probes. Origin allowlist, Host check, CORS and PNA preflight are out of scope here (follow-on change `web-access-core`).
+
 ## Session / flow: login → select env → read/write vars
 
 All steps are `POST /action` unless noted; `context.client.clientName` is `"app"` (UI)
