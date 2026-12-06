@@ -159,8 +159,75 @@ func TestVerifyRootPubkeyReplacement(t *testing.T) {
 		})
 	}
 
-	assert.Equal(t, 1, accepted, "fixture needs an accepting replacement")
-	assert.Equal(t, len(fixture.Replacements)-1, rejected)
+	assert.Equal(t, 3, accepted, "fixture needs accepting replacements (synthetic, captured-root, invite)")
+	assert.Equal(t, len(fixture.Replacements)-3, rejected)
+}
+
+// TestForgedRootCasesRejectedForTheRightReason pins the fail-closed hardening:
+// TS would accept both of these forged chains; Go must reject them at the
+// specific invariant that closes the hole (not merely fail for another reason).
+func TestForgedRootCasesRejectedForTheRightReason(t *testing.T) {
+	fixture := loadTrustFixture(t)
+
+	expectations := map[string]string{
+		"forged-root-tuple":   "root tuple in user trust chain",
+		"shadowed-root-entry": "does not match its pubkey hash",
+	}
+	for name, expected := range expectations {
+		name, expected := name, expected
+		t.Run(name, func(t *testing.T) {
+			var replacement *trustFixtureReplacement
+			for i := range fixture.Replacements {
+				if fixture.Replacements[i].Name == name {
+					replacement = &fixture.Replacements[i]
+				}
+			}
+			require.NotNil(t, replacement, "missing fixture case %q", name)
+
+			err := trust.VerifyRootPubkeyReplacement(&replacement.TrustedRoot, &trust.RootPubkeyReplacement{
+				ReplacingPubkey:           &replacement.ReplacingPubkey,
+				SignedReplacingTrustChain: &replacement.SignedReplacingTrustChain,
+			})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), expected)
+		})
+	}
+}
+
+// TestRejectsNonRootTrustedRootEntry proves the anchor itself is validated:
+// a trusted-root map entry that is not a root tuple (or whose id is not its
+// pubkey hash) must not be accepted as trust.
+func TestRejectsNonRootTrustedRootEntry(t *testing.T) {
+	fixture := loadTrustFixture(t)
+
+	var valid *trustFixtureReplacement
+	for i := range fixture.Replacements {
+		if fixture.Replacements[i].Name == "valid-replacement" {
+			valid = &fixture.Replacements[i]
+		}
+	}
+	require.NotNil(t, valid)
+	chain, err := trust.VerifySignedTrustChain(&valid.SignedReplacingTrustChain, &valid.ReplacingPubkey)
+	require.NoError(t, err)
+
+	oldRoot := fixture.Identities["oldRoot"]
+	intermediate := fixture.Identities["intermediate"]
+
+	notRoot := &crypto.TrustChain{Entries: []crypto.TrustEntry{{
+		PubkeyID: oldRoot.ID,
+		Trusted:  crypto.TrustedPubkey{Type: "recoveryKey", Pubkey: &oldRoot.Pubkey},
+	}}}
+	err = trust.VerifyPubkeyWithTrustChain(&valid.ReplacingPubkey, notRoot, chain)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not a root tuple")
+
+	wrongHash := &crypto.TrustChain{Entries: []crypto.TrustEntry{{
+		PubkeyID: oldRoot.ID,
+		Trusted:  crypto.TrustedPubkey{Type: "root", Pubkey: &intermediate.Pubkey},
+	}}}
+	err = trust.VerifyPubkeyWithTrustChain(&valid.ReplacingPubkey, wrongHash, chain)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "does not match its pubkey hash")
 }
 
 // TestVerifyPubkeyWithTrustChainValid proves the chain walk succeeds on the

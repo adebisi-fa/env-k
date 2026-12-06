@@ -224,6 +224,62 @@ if (JSON.stringify(vectorDecrypted) !== JSON.stringify(vectorPrivkey)) {
   throw new Error("TS known-phrase vector does not round-trip");
 }
 
+// --- captured device user trust chain (same run) ----------------------------
+// The sandbox CLI's later GENERATE_KEY carries encryptedByTrustChain: the
+// device's UserTrustChain (device -> invite -> captured root). The anchored
+// replacement below uses this captured entry verbatim, so one accept case is
+// anchored at the real captured root rather than a synthetic one.
+const generateKeyBodies = bodies.filter(
+  (candidate) =>
+    (candidate.type === "GENERATE_KEY" ||
+      candidate.type === "envkey/api/GENERATE_KEY") &&
+    candidate.payload &&
+    candidate.payload.encryptedByTrustChain
+);
+if (generateKeyBodies.length !== 1) {
+  throw new Error(
+    `expected 1 GENERATE_KEY with encryptedByTrustChain, got ${generateKeyBodies.length}`
+  );
+}
+const deviceTrustChainMessage = JSON.stringify(
+  verifyJson({
+    signed: generateKeyBodies[0].payload.encryptedByTrustChain.data,
+    pubkey: devicePubkey,
+  })
+);
+const deviceTrustChainEntries = Object.entries(
+  JSON.parse(deviceTrustChainMessage) as Record<string, any>
+);
+if (deviceTrustChainEntries.length !== 1) {
+  throw new Error(
+    `expected 1 captured device trust-chain entry, got ${deviceTrustChainEntries.length}`
+  );
+}
+const [capturedDeviceEntryId, capturedDeviceEntry] = deviceTrustChainEntries[0];
+if (
+  capturedDeviceEntry[0] !== "orgUserDevice" ||
+  capturedDeviceEntry.length !== 4 ||
+  sha256(JSON.stringify(capturedDeviceEntry[1])) !== capturedDeviceEntryId
+) {
+  throw new Error("captured device trust-chain entry is not a valid orgUserDevice tuple");
+}
+const capturedRootPubkey = (trustedRootVerified as Record<string, any>)[
+  capturedDeviceEntry[3]
+]?.[1];
+if (
+  !capturedRootPubkey ||
+  !verifyPublicKeySignature({
+    signedPubkey: capturedDeviceEntry[1],
+    signerPubkey: capturedDeviceEntry[2],
+  }) ||
+  !verifyPublicKeySignature({
+    signedPubkey: capturedDeviceEntry[2],
+    signerPubkey: capturedRootPubkey,
+  })
+) {
+  throw new Error("captured device trust-chain entry does not verify to the captured root");
+}
+
 // --- trust chains: multi-hop root replacement ------------------------------
 // The captured root chain (verified above) is a real TS artifact signed by the
 // captured recovery key. The replacement variants use fresh synthetic keys so
@@ -318,6 +374,142 @@ const reorderedMessage = (() => {
   return JSON.stringify(reversed);
 })();
 
+// Anchored replacement: new root N signed by the captured sandbox device.
+// The device's captured orgUserDevice entry (device -> invite -> captured root)
+// is copied verbatim, so this accept case ends at the real captured root.
+const anchoredNewRoot = seededKeys("trust-anchored-new-root");
+const signedAnchoredNewRoot = signPublicKey({
+  privkey: accountAuth.privkey,
+  pubkey: anchoredNewRoot.pubkey,
+});
+const anchoredNewRootId = sha256(JSON.stringify(signedAnchoredNewRoot));
+const anchoredChain: Record<string, any> = {
+  [anchoredNewRootId]: [
+    "recoveryKey",
+    signedAnchoredNewRoot,
+    capturedDeviceEntryId,
+  ],
+  [capturedDeviceEntryId]: capturedDeviceEntry,
+};
+const anchoredSignedChain = signJson({
+  data: anchoredChain,
+  privkey: anchoredNewRoot.privkey,
+});
+if (
+  !verifyPublicKeySignature({
+    signedPubkey: signedAnchoredNewRoot,
+    signerPubkey: capturedDeviceEntry[1],
+  }) ||
+  JSON.stringify(
+    verifyJson({ signed: anchoredSignedChain, pubkey: anchoredNewRoot.pubkey })
+  ) !== JSON.stringify(anchoredChain)
+) {
+  throw new Error("anchored captured-root replacement does not verify with TS");
+}
+
+// Invite path: device D signed by invite I, invite I signed by root R.
+// D's tuple is ["orgUserDevice", D, I, R] (the shape the walk exercises).
+const inviteKey = seededKeys("trust-invite");
+const inviteDevice = seededKeys("trust-invite-device");
+const signedInvite = signPublicKey({
+  privkey: oldRoot.privkey,
+  pubkey: inviteKey.pubkey,
+});
+const signedInviteDevice = signPublicKey({
+  privkey: inviteKey.privkey,
+  pubkey: inviteDevice.pubkey,
+});
+const inviteDeviceId = sha256(JSON.stringify(signedInviteDevice));
+const inviteChain = {
+  [inviteDeviceId]: [
+    "orgUserDevice",
+    signedInviteDevice,
+    signedInvite,
+    oldRootId,
+  ],
+};
+const inviteSignedChain = signJson({
+  data: inviteChain,
+  privkey: inviteDevice.privkey,
+});
+const flipSignature = (pubkey: any) => {
+  const buf = Buffer.from(pubkey.signature, "base64");
+  buf[0] ^= 0xff;
+  return { ...pubkey, signature: buf.toString("base64") };
+};
+const badInviteDevice = flipSignature(signedInviteDevice);
+const badInviteDeviceChain = {
+  [sha256(JSON.stringify(badInviteDevice))]: [
+    "orgUserDevice",
+    badInviteDevice,
+    signedInvite,
+    oldRootId,
+  ],
+};
+const badInviteDeviceSignedChain = signJson({
+  data: badInviteDeviceChain,
+  privkey: inviteDevice.privkey,
+});
+const badInvite = flipSignature(signedInvite);
+const badInviteChain = {
+  [inviteDeviceId]: [
+    "orgUserDevice",
+    signedInviteDevice,
+    badInvite,
+    oldRootId,
+  ],
+};
+const badInviteSignedChain = signJson({
+  data: badInviteChain,
+  privkey: inviteDevice.privkey,
+});
+if (
+  !verifyPublicKeySignature({
+    signedPubkey: signedInvite,
+    signerPubkey: oldRoot.pubkey,
+  }) ||
+  !verifyPublicKeySignature({
+    signedPubkey: signedInviteDevice,
+    signerPubkey: signedInvite,
+  }) ||
+  JSON.stringify(
+    verifyJson({ signed: inviteSignedChain, pubkey: signedInviteDevice })
+  ) !== JSON.stringify(inviteChain)
+) {
+  throw new Error("TS invite-chain fixture does not verify with the TS oracle");
+}
+
+// Forged root: leaf signed by an attacker root, plus a root tuple in the user
+// chain. TS accepts this; the Go port must reject it (fail-closed hardening).
+const fakeRoot = seededKeys("trust-fake-root");
+const forgedLeaf = seededKeys("trust-forged-leaf");
+const signedForgedLeaf = signPublicKey({
+  privkey: fakeRoot.privkey,
+  pubkey: forgedLeaf.pubkey,
+});
+const forgedLeafId = sha256(JSON.stringify(signedForgedLeaf));
+const fakeRootId = sha256(JSON.stringify(fakeRoot.pubkey));
+const forgedRootChain = {
+  [forgedLeafId]: ["recoveryKey", signedForgedLeaf, fakeRootId],
+  [fakeRootId]: ["root", fakeRoot.pubkey],
+};
+const forgedRootSignedChain = signJson({
+  data: forgedRootChain,
+  privkey: forgedLeaf.privkey,
+});
+
+// Shadowed root id: forged entry keyed by the real root id. Without the hash
+// check the walk would use this entry as the signer and then hit the root id
+// at the top of the loop; the hash check must reject it.
+const shadowedRootChain = {
+  [forgedLeafId]: ["recoveryKey", signedForgedLeaf, oldRootId],
+  [oldRootId]: ["recoveryKey", fakeRoot.pubkey, oldRootId],
+};
+const shadowedRootSignedChain = signJson({
+  data: shadowedRootChain,
+  privkey: forgedLeaf.privkey,
+});
+
 const replacementCases = [
   {
     name: "valid-replacement",
@@ -330,6 +522,77 @@ const replacementCases = [
     signedReplacingTrustChain: { data: validSignedChain },
     message: JSON.stringify(replacementChain),
     entries: replacementChainEntries,
+  },
+  {
+    name: "valid-replacement-anchored-at-captured-root",
+    expect: "accept",
+    description:
+      "New root N signed by the captured sandbox device; the captured " +
+      "orgUserDevice entry (device -> invite -> captured creator root) anchors " +
+      "the walk at the real captured root.",
+    trustedRoot: trustedRootVerified,
+    replacingPubkey: signedAnchoredNewRoot,
+    signedReplacingTrustChain: { data: anchoredSignedChain },
+    message: JSON.stringify(anchoredChain),
+    entries: Object.entries(anchoredChain).map(([pubkeyId, trusted]) => ({
+      pubkeyId,
+      trusted,
+    })),
+  },
+  {
+    name: "valid-invite-chain",
+    expect: "accept",
+    description:
+      "orgUserDevice invite path: device D signed by invite I, invite I signed " +
+      "by root R.",
+    trustedRoot: replacementTrustedRoot,
+    replacingPubkey: signedInviteDevice,
+    signedReplacingTrustChain: { data: inviteSignedChain },
+    message: JSON.stringify(inviteChain),
+    entries: Object.entries(inviteChain).map(([pubkeyId, trusted]) => ({
+      pubkeyId,
+      trusted,
+    })),
+  },
+  {
+    name: "forged-root-tuple",
+    expect: "reject",
+    description:
+      "Attacker chain leaf -> fake root with a \"root\" tuple inside the user " +
+      "chain. TS would accept; Go must reject root tuples in user chains.",
+    trustedRoot: replacementTrustedRoot,
+    replacingPubkey: signedForgedLeaf,
+    signedReplacingTrustChain: { data: forgedRootSignedChain },
+    message: JSON.stringify(forgedRootChain),
+  },
+  {
+    name: "shadowed-root-entry",
+    expect: "reject",
+    description:
+      "Forged user-chain entry keyed by the real root id. The hash check must " +
+      "reject it before it can shadow the real trusted-root entry.",
+    trustedRoot: replacementTrustedRoot,
+    replacingPubkey: signedForgedLeaf,
+    signedReplacingTrustChain: { data: shadowedRootSignedChain },
+    message: JSON.stringify(shadowedRootChain),
+  },
+  {
+    name: "invite-chain-bad-device-signature",
+    expect: "reject",
+    description: "Device pubkey signature tampered; device -> invite fails.",
+    trustedRoot: replacementTrustedRoot,
+    replacingPubkey: badInviteDevice,
+    signedReplacingTrustChain: { data: badInviteDeviceSignedChain },
+    message: JSON.stringify(badInviteDeviceChain),
+  },
+  {
+    name: "invite-chain-bad-invite-signature",
+    expect: "reject",
+    description: "Invite pubkey signature tampered; invite -> root fails.",
+    trustedRoot: replacementTrustedRoot,
+    replacingPubkey: signedInviteDevice,
+    signedReplacingTrustChain: { data: badInviteSignedChain },
+    message: JSON.stringify(badInviteChain),
   },
   {
     name: "wrong-signer",
@@ -559,6 +822,16 @@ const trustFixture = {
       pubkey: signedNewRoot,
       privkey: newRoot.privkey,
     },
+    // Captured-root-anchored and invite-path keys.
+    anchoredRoot: {
+      id: anchoredNewRootId,
+      pubkey: signedAnchoredNewRoot,
+      privkey: anchoredNewRoot.privkey,
+    },
+    invite: { id: sha256(JSON.stringify(signedInvite)), pubkey: signedInvite },
+    inviteDevice: { id: inviteDeviceId, pubkey: signedInviteDevice },
+    forgedLeaf: { id: forgedLeafId, pubkey: signedForgedLeaf },
+    fakeRoot: { id: fakeRootId, pubkey: fakeRoot.pubkey },
   },
   trustedRoot: {
     signed: { data: signedTrustedRoot.data },

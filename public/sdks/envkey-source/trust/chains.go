@@ -71,6 +71,18 @@ func VerifySignedTrustChain(signed *crypto.SignedData, signer *crypto.Pubkey) (*
 // signature is checked against its signer (directly, or through an invite
 // pubkey for orgUserDevice entries), then the walk continues with the signer
 // unless the signer itself is a trusted root.
+//
+// Fail-closed hardening (deliberate divergence from TS, see the report):
+// TS trusts user-chain map keys as ids and accepts a "root" tuple inside a
+// user chain, so a forged chain can invent a root. This port rejects both:
+//   - a user-chain entry may not have type "root" (root tuples belong only to
+//     the trusted root map);
+//   - every chain id must equal sha256(JSON.stringify(entry pubkey));
+//   - every trusted-root entry used as an anchor must be a "root" tuple whose
+//     id is the hash of its pubkey.
+//
+// Valid TS-generated user chains never contain root tuples and always key
+// entries by getPubkeyHash(), so this rejection is interop-safe.
 func VerifyPubkeyWithTrustChain(verifyPubkey *crypto.Pubkey, trustedRoot, trustChain *crypto.TrustChain) error {
 	if verifyPubkey == nil {
 		return errors.New("trust: pubkey to verify is required")
@@ -95,16 +107,16 @@ func VerifyPubkeyWithTrustChain(verifyPubkey *crypto.Pubkey, trustedRoot, trustC
 		}
 		checked[currentID] = struct{}{}
 
-		if _, isRoot := trustedRoot.Lookup(currentID); isRoot {
-			return nil
+		if rootEntry, isRoot := trustedRoot.Lookup(currentID); isRoot {
+			return verifyRootChainEntry(currentID, rootEntry)
 		}
 
 		trusted, ok := trustChain.Lookup(currentID)
 		if !ok {
 			return errors.New("trust: trusted pubkey chain broken")
 		}
-		if trusted.Pubkey == nil {
-			return errors.New("trust: trusted pubkey chain broken")
+		if err := verifyUserChainEntry(currentID, trusted); err != nil {
+			return err
 		}
 
 		var invitePubkey *crypto.Pubkey
@@ -117,11 +129,18 @@ func VerifyPubkeyWithTrustChain(verifyPubkey *crypto.Pubkey, trustedRoot, trustC
 		}
 
 		signer, ok := trustChain.Lookup(signerID)
-		if !ok {
+		if ok {
+			if err := verifyUserChainEntry(signerID, signer); err != nil {
+				return err
+			}
+		} else {
 			signer, ok = trustedRoot.Lookup(signerID)
-		}
-		if !ok || signer.Pubkey == nil {
-			return errors.New("trust: trusted pubkey chain broken")
+			if !ok {
+				return errors.New("trust: trusted pubkey chain broken")
+			}
+			if err := verifyRootChainEntry(signerID, signer); err != nil {
+				return err
+			}
 		}
 
 		if invitePubkey != nil {
@@ -143,6 +162,48 @@ func VerifyPubkeyWithTrustChain(verifyPubkey *crypto.Pubkey, trustedRoot, trustC
 		currentPubkey = signer.Pubkey
 		currentID = signerID
 	}
+}
+
+// verifyUserChainEntry enforces the fail-closed user-chain invariants: no root
+// tuples, a pubkey whose hash is the entry id, and an invite pubkey for
+// orgUserDevice entries (TS emits one for every non-root device).
+func verifyUserChainEntry(pubkeyID string, trusted *crypto.TrustedPubkey) error {
+	if trusted == nil || trusted.Pubkey == nil {
+		return errors.New("trust: trusted pubkey chain broken")
+	}
+	if trusted.Type == "root" {
+		return fmt.Errorf("trust: root tuple in user trust chain at %q", pubkeyID)
+	}
+	hash, err := crypto.PubkeyHash(trusted.Pubkey)
+	if err != nil {
+		return err
+	}
+	if hash != pubkeyID {
+		return fmt.Errorf("trust: trust chain entry %q does not match its pubkey hash", pubkeyID)
+	}
+	if trusted.Type == "orgUserDevice" && trusted.InvitePubkey == nil {
+		return fmt.Errorf("trust: orgUserDevice trust chain entry %q has no invite pubkey", pubkeyID)
+	}
+	return nil
+}
+
+// verifyRootChainEntry enforces that a trusted-root anchor is a real root
+// tuple keyed by its own pubkey hash.
+func verifyRootChainEntry(pubkeyID string, trusted *crypto.TrustedPubkey) error {
+	if trusted == nil || trusted.Pubkey == nil {
+		return errors.New("trust: trusted root entry is missing its pubkey")
+	}
+	if trusted.Type != "root" {
+		return fmt.Errorf("trust: trusted root entry %q is not a root tuple", pubkeyID)
+	}
+	hash, err := crypto.PubkeyHash(trusted.Pubkey)
+	if err != nil {
+		return err
+	}
+	if hash != pubkeyID {
+		return fmt.Errorf("trust: trusted root entry %q does not match its pubkey hash", pubkeyID)
+	}
+	return nil
 }
 
 // VerifyRootPubkeyReplacement checks a root-pubkey replacement: the replacing
