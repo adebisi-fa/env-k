@@ -4,14 +4,18 @@
 # groups) in manifest order against a CLI and fails on any normalized diff.
 #
 # Default = TS CLI self-check (the frozen 2.5.0 oracle). A candidate CLI binary
-# (the Go port) is supplied by the workflow_dispatch / workflow_call input:
+# (the Go port) is supplied by inputs:
 #   candidate: "ts" (default) | path to a prebuilt executable | https URL
+#   candidate_artifact: artifact name to download into this run (workflow_call)
 #   candidate_args: optional space-separated leading args for that executable
 #
-# Later cli-go tasks add their build job and either pass
-# `candidate: public/app/client/cli-go/envk` or call this workflow with
-# `uses: ./.github/workflows/cli-parity.yml`. No Go build step is wired here
-# on purpose: the cli-go tree does not exist yet (tasks 2.x/3.x).
+# A reusable workflow runs in a fresh workspace, so a caller's build output is
+# NOT available as a plain path. Later cli-go tasks should upload their build
+# (e.g. `actions/upload-artifact` with the binary named `envk` at the artifact
+# root) and call this workflow with `candidate_artifact: envk-linux-amd64`.
+# Alternatively, add a build step in this workflow and pass `candidate: <path>`.
+# No Go build step is wired here on purpose: the cli-go tree does not exist yet
+# (tasks 2.x/3.x).
 #
 # HONESTY: this workflow has never run on GitHub Actions. Task 1.3 is proven
 # locally only (see .superpowers/sdd/tasks-port-cli-to-go/task-1.3-report.md
@@ -36,6 +40,11 @@ on:
         required: false
         default: ts
         type: string
+      candidate_artifact:
+        description: "Optional artifact name containing an `envk` executable at its root (same-run artifacts)"
+        required: false
+        default: ""
+        type: string
       candidate_args:
         description: "Optional space-separated leading args for the candidate executable"
         required: false
@@ -48,6 +57,11 @@ on:
         required: false
         default: ts
         type: string
+      candidate_artifact:
+        description: "Optional artifact name containing an `envk` executable at its root (caller uploads it in the same run)"
+        required: false
+        default: ""
+        type: string
       candidate_args:
         description: "Optional space-separated leading args for the candidate executable"
         required: false
@@ -56,6 +70,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # download the caller's candidate artifact (workflow_call)
 
 concurrency:
   group: cli-parity-${{ github.ref }}
@@ -69,6 +84,7 @@ jobs:
     env:
       NODE_OPTIONS: --openssl-legacy-provider
       CANDIDATE: ${{ inputs.candidate }}
+      CANDIDATE_ARTIFACT: ${{ inputs.candidate_artifact }}
       CANDIDATE_ARGS: ${{ inputs.candidate_args }}
     steps:
       - name: Check out repository
@@ -124,26 +140,42 @@ jobs:
       - name: Seed deterministic state (fresh DB + snapshot)
         run: bash scripts/parity/setup.sh
 
+      - name: Download candidate artifact
+        if: env.CANDIDATE_ARTIFACT != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.candidate_artifact }}
+          path: scripts/parity/.state/candidate-artifact
+
       - name: Resolve candidate CLI
-        if: env.CANDIDATE != '' && env.CANDIDATE != 'ts'
+        if: env.CANDIDATE_ARTIFACT != '' || (env.CANDIDATE != '' && env.CANDIDATE != 'ts')
         run: |
           set -euo pipefail
-          mkdir -p scripts/parity/.state/candidate
-          case "$CANDIDATE" in
-            http://*|https://*)
-              candidate_path="$PWD/scripts/parity/.state/candidate/envk"
-              curl -fsSL --retry 3 -o "$candidate_path" "$CANDIDATE"
-              chmod +x "$candidate_path"
-              ;;
-            *)
-              candidate_path=$(realpath "$CANDIDATE")
-              [ -f "$candidate_path" ] || {
-                echo "::error::candidate binary not found: $CANDIDATE"
-                exit 1
-              }
-              chmod +x "$candidate_path"
-              ;;
-          esac
+          if [ -n "${CANDIDATE_ARTIFACT:-}" ]; then
+            candidate_path="$PWD/scripts/parity/.state/candidate-artifact/envk"
+            [ -f "$candidate_path" ] || {
+              echo "::error::artifact '$CANDIDATE_ARTIFACT' must contain an 'envk' executable at its root"
+              exit 1
+            }
+            chmod +x "$candidate_path"
+          else
+            mkdir -p scripts/parity/.state/candidate
+            case "$CANDIDATE" in
+              http://*|https://*)
+                candidate_path="$PWD/scripts/parity/.state/candidate/envk"
+                curl -fsSL --retry 3 -o "$candidate_path" "$CANDIDATE"
+                chmod +x "$candidate_path"
+                ;;
+              *)
+                candidate_path=$(realpath "$CANDIDATE")
+                [ -f "$candidate_path" ] || {
+                  echo "::error::candidate binary not found: $CANDIDATE"
+                  exit 1
+                }
+                chmod +x "$candidate_path"
+                ;;
+            esac
+          fi
           echo "CANDIDATE_PATH=$candidate_path" >> "$GITHUB_ENV"
           echo "candidate: $candidate_path"
 

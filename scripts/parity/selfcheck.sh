@@ -76,7 +76,7 @@ if ! grep -q 'accounts/list-json/stdout.txt' "$TMP/altered.log"; then
 fi
 
 echo "diff excerpt:"
-grep -A4 -m1 '^diff -r .*accounts/list-json/stdout.txt' "$TMP/altered.log" || true
+grep -A4 -m1 'accounts/list-json/stdout.txt' "$TMP/altered.log" || true
 
 after=$(fixtures_checksum "$FIXTURES")
 if [ "$before" != "$after" ]; then

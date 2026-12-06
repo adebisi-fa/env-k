@@ -4,8 +4,10 @@
 #
 # Reads fixtures/manifest.json + each spec.json (resolved argv, documented
 # order), executes them against fresh equivalent API state in a fresh sandbox,
-# applies the same normalize.js rules, and diffs the result against the
-# committed fixtures. Zero diff = replay contract holds.
+# applies the same normalize.js rules, and compares the result against the
+# committed fixtures. Zero diff = replay contract holds. stderr.txt is not
+# compared for cases with "skipStderr": true (known-error fixtures whose JS
+# stack / error text is implementation-specific; exit code + stdout still are).
 #
 # usage: replay.sh [FIXTURES_DIR] [--cli-exec HOST_PATH [--cli-arg ARG]...]
 #
@@ -73,9 +75,10 @@ done
 FIXTURES=${FIXTURES:-$HERE/fixtures}
 [ -d "$FIXTURES" ] || { echo "no fixtures dir: $FIXTURES" >&2; exit 1; }
 FIXTURES=$(cd "$FIXTURES" && pwd)
-REPLAY_OUT=/tmp/envk-parity-replay
-rm -rf "$REPLAY_OUT"
-mkdir -p "$REPLAY_OUT"
+# Fresh output dir per run: a stale /tmp tree may be owned by another UID
+# (CI runners are not UID 1000), which made retries fail on `rm -rf`.
+REPLAY_OUT=$(mktemp -d "${TMPDIR:-/tmp}/envk-parity-replay.XXXXXX")
+echo "replay output: $REPLAY_OUT"
 
 # mkcert CA root: Linux default, overridable for non-standard hosts (CI sets it).
 CA_ROOT=${CAROOT:-$HOME/.local/share/mkcert}
@@ -136,15 +139,19 @@ docker run -d --name envkey-parity-replay --hostname envkey-parity \
   -e WORKER_PATH=/worker/worker.js \
   -e ENVKEY_CLOUD_PROD_HOST=localdev-community.envkey.com:2999 \
   -e NODE_EXTRA_CA_CERTS=/parity-ca.pem \
+  -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
   -e NO_TTY=1 -e TERM=dumb -e NO_COLOR=1 -e COLUMNS=100 -e SHELL=/bin/bash \
   node:24 sleep 3600 >/dev/null
 
 docker exec -e PARITY_CLI="$PARITY_CLI_JSON" \
   envkey-parity-replay node /parity/run_cases.js --replay
+# run_cases.js already chowns /out; repeat here so the host-side normalize
+# works even if it exited early (e.g. a case crashed the runner).
+docker exec envkey-parity-replay chown -R "$(id -u):$(id -g)" /out
 node "$HERE/normalize.js" "$REPLAY_OUT"
 
-if diff -r "$FIXTURES" "$REPLAY_OUT"; then
-  echo "REPLAY OK: corpus replayed byte-identically with $PARITY_CLI_JSON in documented order"
+if node "$HERE/compare.js" "$FIXTURES" "$REPLAY_OUT"; then
+  echo "REPLAY OK: corpus replayed byte-identically with $PARITY_CLI_JSON in documented order (known-error stderr excluded)"
 else
   echo "REPLAY FAIL: fixtures differ from replay (see diff above)"
   exit 1

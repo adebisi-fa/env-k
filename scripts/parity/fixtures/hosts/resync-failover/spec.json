@@ -4,5 +4,7 @@
   "argv": [
     "hosts",
     "resync-failover"
-  ]
+  ],
+  "note": "community API has no failover handler: error text is not a cross-implementation contract",
+  "skipStderr": true
 }

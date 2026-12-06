@@ -18,8 +18,10 @@ scripts/parity/
   seed.ts        seeds deterministic org state via the in-process core client engine
   cases.json     case matrix (order = capture order = replay order)
   capture.sh     one capture run: reset DB to snapshot -> sandboxed TS CLI -> fixtures
-  replay.sh      replay fixtures/manifest.json + spec.json in order -> diff (TS or candidate CLI)
+  replay.sh      replay fixtures/manifest.json + spec.json in order -> compare (TS or candidate CLI)
+  compare.js     fixture-tree compare honoring per-case skipStderr (known-error cases)
   selfcheck.sh   gate proof: TS corpus passes, one-byte altered fixture fails
+  selfcheck-go-shape.sh  direct-executable dummy with different stderr passes
   run_cases.js   runs inside the container (core + accept-invite + cases or replay specs)
   normalize.js   scrub rules + manifest generation
   verify.sh      2 captures diff + replay + state-isolation proof
@@ -174,9 +176,12 @@ env: `NO_TTY=1 TERM=dumb NO_COLOR=1 COLUMNS=100 SHELL=/bin/bash`, stdin closed
 Determinism bar: two `capture.sh` runs against fresh equivalent API state
 (snapshot restore) produce **byte-identical** fixtures after normalization.
 Replay bar: `replay.sh` re-executes `spec.json` in `manifest.json` order against
-fresh equivalent state, normalizes with the same rules, and `diff -r` against
-the committed fixtures must be empty (the property 1.3's CI enforces for the Go
-binary).
+fresh equivalent state, normalizes with the same rules, and `compare.js` against
+the committed fixtures must report no differences (the property 1.3's CI
+enforces for the Go binary). `compare.js` is byte-exact for every file except
+`stderr.txt` of cases whose `spec.json` has `"skipStderr": true`: those are the
+known-error fixtures, where exit code + scrubbed stdout are the contract and
+error text (JS stack traces) is implementation-specific.
 
 ### `--json` (auto-mode) coverage
 
@@ -284,6 +289,11 @@ port must decide bug-for-bug parity per case (1.3 contract below):
 - `logs --host`: community API rejects the CLI payload ("Invalid payload").
   The successful logs path is covered by `logs --auth --json`.
 
+The four fixtures above carry `"skipStderr": true` in `cases.json` and in their
+committed `spec.json`, so `compare.js` excludes their `stderr.txt` from the
+parity diff. Their exit code and scrubbed stdout are still compared
+byte-exactly; a Go port may emit its own error text on stderr.
+
 ## Stack bring-up evidence
 
 ```
@@ -324,10 +334,11 @@ A Go binary replays the corpus by:
    `fixtures/<group>/<case>/spec.json` run the Go binary with its resolved
    `argv`, `stdin`, `env`, `cwd`; copy/compare `spec.artifacts` as `files/`;
 5. **same normalization**: apply `normalize.js` scrub rules to stdout/stderr
-   and artifacts, then diff against `stdout.txt`/`stderr.txt`/`exit-code`/
-   `files/`. `spec.json` + `exit-code` are byte-exact (not scrubbed). For the
-   known error fixtures compare exit code + scrubbed stdout only (JS stack
-   frames excluded).
+   and artifacts, then compare against `stdout.txt`/`stderr.txt`/`exit-code`/
+   `files/` with `compare.js`. `spec.json` + `exit-code` are byte-exact (not
+   scrubbed). Cases whose `spec.json` has `"skipStderr": true` (the known-error
+   fixtures above) skip the `stderr.txt` comparison; their exit code + scrubbed
+   stdout are still enforced.
 
 CI note: the container approach is CI-portable (docker + repo mount +
 `--add-host host-gateway`); the `/etc/hosts` + host seed steps only apply to
@@ -369,36 +380,72 @@ candidate. The core process remains the TS bundle: the parity stack contract is
 a fresh device signing into the same core/API, and the Go CLI talks to the same
 local core HTTP surface.
 
+Host ownership: `run_cases.js` requires `HOST_UID`/`HOST_GID` (set by
+`capture.sh`/`replay.sh` to the invoking user) and chowns `/out` to them; CI
+runners are not UID 1000. `replay.sh` additionally chowns `/out` before
+`normalize.js` and uses a fresh `mktemp` output dir per run, so a stale
+foreign-owned tree cannot break a retry.
+
 ## CI parity job (`.github/workflows/cli-parity.yml`)
 
 Triggers: `pull_request` and `push` scoped to `scripts/parity/**`,
 `public/app/client/cli-go/**` (future) and the workflow file; `workflow_dispatch`
 with inputs `candidate` (`ts` default | path to a prebuilt executable | https
-URL) and `candidate_args` (space-separated leading args); `workflow_call` with
-the same inputs, so a later cli-go build job can call this workflow instead of
-duplicating it.
+URL), `candidate_artifact` (artifact name, see below) and `candidate_args`
+(space-separated leading args); `workflow_call` with the same inputs, so a later
+cli-go build job can call this workflow instead of duplicating it.
+
+Candidate sources:
+
+- **path** (dispatch only): executable already present on the runner, e.g. a
+  build step added to this workflow before the replay;
+- **URL** (dispatch): downloaded to `scripts/parity/.state/candidate/envk`;
+- **artifact** (dispatch/call): `actions/download-artifact@v4` fetches a
+  same-run artifact. The artifact must contain an `envk` executable at its
+  root. This is the supported `workflow_call` path: a reusable workflow runs in
+  a fresh workspace, so a caller's plain `candidate: <path>` would not bring
+  the caller's build output with it. Caller sketch:
+
+  ```yaml
+  jobs:
+    build:
+      steps:
+        - run: CGO_ENABLED=0 go build -o envk ./public/app/client/cli-go
+        - uses: actions/upload-artifact@v4
+          with: { name: envk-linux-amd64, path: envk }
+    parity:
+      needs: build
+      uses: ./.github/workflows/cli-parity.yml
+      with: { candidate_artifact: envk-linux-amd64 }
+  ```
 
 Job (ubuntu-latest, Node 24): install mkcert (pinned release download; the CA is
 generated but never installed into the system trust store) -> generate the local
 proxy certificate into `public/resources/local_proxy/certs` -> `npm ci
 --legacy-peer-deps` at the repo root and in `public/app` -> `up.sh` -> `setup.sh`
-(fresh DB, boot migrations, seed, snapshot) -> resolve the candidate (download a
-URL / absolutize a path) -> `replay.sh [--cli-exec ...]`. Any normalized diff
-fails the job. `CAROOT` is set once at job level and shared by `setup.sh` (host
-seed) and `replay.sh` (sandbox CA mount).
+(fresh DB, boot migrations, seed, snapshot) -> resolve the candidate (artifact /
+URL / path) -> `replay.sh [--cli-exec ...]`. Any normalized diff fails the job.
+`CAROOT` is set once at job level and shared by `setup.sh` (host seed) and
+`replay.sh` (sandbox CA mount).
 
 Local equivalent of every step except the GitHub-only ones
-(`actions/checkout`, `actions/setup-node`, and the runner's mkcert binary
-download): `npm ci --legacy-peer-deps` (root and `public/app`), the mkcert cert
-command, `up.sh`, `setup.sh`, `replay.sh`. The candidate-resolution shell (path
-absolutization and URL download from a local HTTP server) and the replay-arg
-assembly were also simulated locally with the TS wrapper as candidate.
+(`actions/checkout`, `actions/setup-node`, `actions/download-artifact`, and the
+runner's mkcert binary download): `npm ci --legacy-peer-deps` (root and
+`public/app`), the mkcert cert command, `up.sh`, `setup.sh`, `replay.sh`. The
+candidate-resolution shell (path absolutization and URL download from a local
+HTTP server), the replay-arg assembly, and artifact-root resolution were also
+simulated locally.
 
 **Not proven on GitHub Actions yet** (task 1.3 landed without a push): a green
 workflow run, runner docker / `--add-host host-gateway` behavior, npm
-install duration/cache, and the action steps themselves. Locally proven: the TS
-default replay, a mounted wrapper candidate (entrypoint + leading args via both
-path and URL resolution), and the self-check below.
+install duration/cache, the action steps themselves, and the candidate
+artifact download. Cold builds were proven locally (both `public/app/core/build`
+and `public/app/client/cli/build` removed, then rebuilt by `setup.sh` /
+`replay.sh`) but not on a runner; their duration is part of the timeout risk.
+The host-ownership fix (`HOST_UID`/`HOST_GID`, not a hardcoded 1000) is likewise
+runner-unproven until a green run, though the local non-1000 simulation passes.
+Locally proven: the TS default replay, a direct-executable dummy candidate with
+different stderr, the self-check below, and the cold-build run.
 
 ## Self-check proof (altered fixture must fail)
 
@@ -414,6 +461,13 @@ scripts/parity/selfcheck.sh [FIXTURES_DIR]
 The committed fixtures are checksummed before/after and never modified. This is
 the failure proof for the CI gate, run through the same `replay.sh` the workflow
 calls.
+
+`scripts/parity/selfcheck-go-shape.sh` is the Go-shape proof: a **direct
+executable** (no `node`, no leading args) whose stdout/exit code proxy the TS
+CLI but whose stderr differs on the four known-error cases must PASS; the same
+replay compared with `skipStderr` stripped must FAIL on `blocks/list` stderr;
+and a dummy that tampers with stdout on an error case must FAIL. Two replays,
+~1 minute on the local stack.
 
 ## Adding cases
 

@@ -36,7 +36,7 @@
     {
       "name": "blocks",
       "cases": [
-        { "id": "list", "argv": ["blocks", "list", "{{seed.appName}}"] },
+        { "id": "list", "argv": ["blocks", "list", "{{seed.appName}}"], "skipStderr": true, "note": "TS bundle crash: JS stack frames are not comparable across implementations (README known quirks)" },
         { "id": "create", "argv": ["blocks", "create", "parity-block-two"] },
         { "id": "create-json", "argv": ["blocks", "create", "parity-block-three", "--json"] }
       ]
@@ -54,7 +54,7 @@
       "cases": [
         { "id": "list", "argv": ["cli-keys", "list"] },
         { "id": "list-json", "argv": ["cli-keys", "list", "--json"] },
-        { "id": "create", "argv": ["cli-keys", "create", "parity-cli-key", "Basic User"] }
+        { "id": "create", "argv": ["cli-keys", "create", "parity-cli-key", "Basic User"], "skipStderr": true, "note": "2.5.0 -1 device-limit error path: exit code + stdout are the oracle" }
       ]
     },
     {
@@ -99,7 +99,7 @@
     {
       "name": "hosts",
       "cases": [
-        { "id": "resync-failover", "argv": ["hosts", "resync-failover"] }
+        { "id": "resync-failover", "argv": ["hosts", "resync-failover"], "skipStderr": true, "note": "community API has no failover handler: error text is not a cross-implementation contract" }
       ]
     },
     {
@@ -134,7 +134,7 @@
           "argv": ["logs", "--auth", "--json"],
           "note": "org-scope read with loggableTypes filter (community API schema requires it); --json sets pageSize 100"
         },
-        { "id": "host-logs", "argv": ["logs", "--host"] }
+        { "id": "host-logs", "argv": ["logs", "--host"], "skipStderr": true, "note": "community API rejects the CLI payload: error text is not a cross-implementation contract" }
       ]
     },
     {

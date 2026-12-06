@@ -19,6 +19,12 @@
 // ["node", "/cli/envkey-cli.js"]. replay.sh mounts a host binary and sets this;
 // every case argv is appended after the leading args. Exit-code semantics are
 // unchanged. The core process stays the TS bundle (the parity stack contract).
+//
+// HOST_UID/HOST_GID are required: the container runs as root and must hand the
+// /out tree to the host-side normalizer/diff (CI runners are not UID 1000).
+//
+// Cases with skipStderr: true are known-error fixtures: only exit code + stdout
+// are compared (see README "Known TS-2.5.0 / community-API quirks").
 const { spawn, spawnSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
@@ -50,6 +56,8 @@ const CLI_ENTRYPOINT = parseCliEntrypoint();
 const CLI = CLI_ENTRYPOINT[0];
 const CLI_LEAD_ARGS = CLI_ENTRYPOINT.slice(1);
 const CORE = "/cli/envkey-core.js";
+const HOST_UID = process.env.HOST_UID;
+const HOST_GID = process.env.HOST_GID;
 const OUT = "/out";
 const RAW = path.join(OUT, "_raw");
 const CASE_TIMEOUT_MS = 90 * 1000;
@@ -114,6 +122,10 @@ const runCli = (argv, { cwd, stdin, env } = {}) => {
 const write = (file, data) => fs.writeFileSync(file, data);
 
 const main = async () => {
+  if (!HOST_UID || !HOST_GID) {
+    console.error("HOST_UID and HOST_GID are required (output ownership)");
+    process.exit(1);
+  }
   fs.rmSync(RAW, { recursive: true, force: true });
   fs.mkdirSync(RAW, { recursive: true });
   console.log(`cli entrypoint: ${JSON.stringify(CLI_ENTRYPOINT)}`);
@@ -190,6 +202,7 @@ const main = async () => {
             ...(c.cwd !== undefined ? { cwd } : {}),
             ...(artifacts.length ? { artifacts } : {}),
             ...(c.note ? { note: c.note } : {}),
+            ...(c.skipStderr ? { skipStderr: true } : {}),
           },
           null,
           2
@@ -214,8 +227,13 @@ const main = async () => {
     timeout: 30000,
   });
   spawnSync("kill", ["-TERM", String(core.pid)]);
-  // container runs as root; hand the output tree to the host user
-  spawnSync("chown", ["-R", "1000:1000", "/out"]);
+  // container runs as root; hand the output tree to the host user (CI runners
+  // and dev machines differ; never assume UID 1000)
+  const chown = spawnSync("chown", ["-R", `${HOST_UID}:${HOST_GID}`, "/out"]);
+  if (chown.error || chown.status !== 0) {
+    console.error(`chown /out to ${HOST_UID}:${HOST_GID} failed`, chown.error ?? "");
+    process.exit(1);
+  }
   process.exit(0);
 };
 
