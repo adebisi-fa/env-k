@@ -391,20 +391,22 @@ foreign-owned tree cannot break a retry.
 Triggers: `pull_request` and `push` scoped to `scripts/parity/**`,
 `public/app/client/cli-go/**` (future) and the workflow file; `workflow_dispatch`
 with inputs `candidate` (`ts` default | path to a prebuilt executable | https
-URL), `candidate_artifact` (artifact name, see below) and `candidate_args`
-(space-separated leading args); `workflow_call` with the same inputs, so a later
-cli-go build job can call this workflow instead of duplicating it.
+URL) and `candidate_args` (space-separated leading args); `workflow_call` with
+the same inputs plus `candidate_artifact` (artifact name), so a later cli-go
+build job can call this workflow instead of duplicating it.
 
 Candidate sources:
 
 - **path** (dispatch only): executable already present on the runner, e.g. a
   build step added to this workflow before the replay;
 - **URL** (dispatch): downloaded to `scripts/parity/.state/candidate/envk`;
-- **artifact** (dispatch/call): `actions/download-artifact@v4` fetches a
-  same-run artifact. The artifact must contain an `envk` executable at its
-  root. This is the supported `workflow_call` path: a reusable workflow runs in
-  a fresh workspace, so a caller's plain `candidate: <path>` would not bring
-  the caller's build output with it. Caller sketch:
+- **artifact** (`workflow_call` only): `actions/download-artifact@v4` fetches a
+  same-run artifact. A dispatch run cannot use this (there is no prior job to
+  upload the artifact and no `run-id`/token is supplied). The artifact must
+  contain an `envk` executable at its root. This is the supported
+  `workflow_call` path: a reusable workflow runs in a fresh workspace, so a
+  caller's plain `candidate: <path>` would not bring the caller's build output
+  with it. Caller sketch:
 
   ```yaml
   jobs:
@@ -442,8 +444,10 @@ install duration/cache, the action steps themselves, and the candidate
 artifact download. Cold builds were proven locally (both `public/app/core/build`
 and `public/app/client/cli/build` removed, then rebuilt by `setup.sh` /
 `replay.sh`) but not on a runner; their duration is part of the timeout risk.
-The host-ownership fix (`HOST_UID`/`HOST_GID`, not a hardcoded 1000) is likewise
-runner-unproven until a green run, though the local non-1000 simulation passes.
+The host-ownership fix (`HOST_UID`/`HOST_GID`, not a hardcoded 1000) is
+code-verified and passes the normal local run (UID 1000), but **no non-1000
+execution has been run — not even simulated**; it stays runner-unproven until a
+green CI run.
 Locally proven: the TS default replay, a direct-executable dummy candidate with
 different stderr, the self-check below, and the cold-build run.
 

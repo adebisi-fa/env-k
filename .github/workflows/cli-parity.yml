@@ -6,7 +6,8 @@
 # Default = TS CLI self-check (the frozen 2.5.0 oracle). A candidate CLI binary
 # (the Go port) is supplied by inputs:
 #   candidate: "ts" (default) | path to a prebuilt executable | https URL
-#   candidate_artifact: artifact name to download into this run (workflow_call)
+#   candidate_artifact: artifact name to download into this run
+#                       (workflow_call only; dispatch has no same-run artifact)
 #   candidate_args: optional space-separated leading args for that executable
 #
 # A reusable workflow runs in a fresh workspace, so a caller's build output is
@@ -39,11 +40,6 @@ on:
         description: 'CLI candidate: "ts" (default), path to a prebuilt executable, or https URL'
         required: false
         default: ts
-        type: string
-      candidate_artifact:
-        description: "Optional artifact name containing an `envk` executable at its root (same-run artifacts)"
-        required: false
-        default: ""
         type: string
       candidate_args:
         description: "Optional space-separated leading args for the candidate executable"
