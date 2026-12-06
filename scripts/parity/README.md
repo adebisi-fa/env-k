@@ -480,3 +480,19 @@ note?}`; `{{seed.*}}` placeholders substitute from `.state/seed.json`,
 `cwd: "{{workdir}}"` = fixed per-case sandbox workdir; insert cases in
 execution order and keep read-before-write), run `setup.sh` if seed state
 changed, then `capture.sh` + `verify.sh`, commit regenerated `fixtures/`.
+
+## Crypto interop fixtures (Go CLI port, task 2.1)
+
+The config-encryption write path is gated by two committed synthetic fixtures
+in `public/sdks/envkey-source/crypto/testdata/`:
+
+```
+scripts/parity/gen_crypto_fixtures.sh     # regenerate ts_to_go.json (real TS crypto) and go_to_ts.json (Go)
+scripts/parity/verify_go_crypto.sh [f]    # TS @core/lib/crypto/inline decrypts a Go fixture
+scripts/parity/prove_crypto_interop.sh    # TS->Go test + fresh Go->TS proof + full module tests
+```
+
+`KDF` vectors (passphrase + fixed salt -> derived key) and keypairs are
+deterministic; nonces, PBKDF2 salts, and generated config keys are random, so
+interop is proven by mutual decryption, never equal ciphertext. Regeneration
+changes ciphertext bytes by design.

@@ -1,0 +1,366 @@
+{
+  "description": "Go -\u003e TS crypto interop fixtures generated from the Go config-envelope write path. Synthetic data only.",
+  "generator": "scripts/parity/gen_crypto_fixtures.sh",
+  "deterministic": [
+    "keypairs",
+    "kdf[].derivedKey",
+    "plaintexts"
+  ],
+  "nonceRandom": [
+    "box[].encrypted",
+    "symmetric[].encrypted",
+    "passphrase[].encrypted",
+    "envelopes[].initial/rotated"
+  ],
+  "keypairs": {
+    "deviceA": {
+      "pubkey": {
+        "keys": {
+          "signingKey": "",
+          "encryptionKey": "U41Amytch9ajQLvFLMN3MH300nP99hQ2Bi0o9uIdZHA="
+        },
+        "signature": ""
+      },
+      "privkey": {
+        "keys": {
+          "signingKey": "",
+          "encryptionKey": "0IA27I3QC/7NL/Gp+uI9mmf7BLUwao0TP+46hw6stKI="
+        }
+      }
+    },
+    "deviceB": {
+      "pubkey": {
+        "keys": {
+          "signingKey": "",
+          "encryptionKey": "GVjEQKAKMs3wcspeQc6jv+um7h6sxmDQSEnhmvxwJQ8="
+        },
+        "signature": ""
+      },
+      "privkey": {
+        "keys": {
+          "signingKey": "",
+          "encryptionKey": "3o8DLWp4/wn0lwjIPJHHI1F9AZMJPGWZC6sihRoJEqk="
+        }
+      }
+    },
+    "generatedEnvkey1": {
+      "pubkey": {
+        "keys": {
+          "signingKey": "",
+          "encryptionKey": "3a1AVVopKEWa2Gc/t9am+zo8zeifftJGad7XRyOXCjU="
+        },
+        "signature": ""
+      },
+      "privkey": {
+        "keys": {
+          "signingKey": "",
+          "encryptionKey": "OF6M1/hKi8ET/iLDId+KAY1oWCynNhinN1vie7Xzdcc="
+        }
+      }
+    },
+    "senderDevice": {
+      "pubkey": {
+        "keys": {
+          "signingKey": "",
+          "encryptionKey": "zdj4gUEf3PeWLGXnHqxiTuBEzuHdHYEW8rZWUA4uNj4="
+        },
+        "signature": ""
+      },
+      "privkey": {
+        "keys": {
+          "signingKey": "",
+          "encryptionKey": "5P1qi+JpxXAO6Cv2hRxAmNMr8mVs35h3cyrMHC/lM9U="
+        }
+      }
+    },
+    "trustedRootSigner": {
+      "pubkey": {
+        "keys": {
+          "signingKey": "6KLQs7eKg7wSnqILjClUJ8mYVV31N4C8dfcPyeQ41UA=",
+          "encryptionKey": ""
+        },
+        "signature": ""
+      },
+      "privkey": {
+        "keys": {
+          "signingKey": "OcjCTlVfnetHQ5ciFCfyrJhsd7NLKE8/Bs53erPMz8TootCzt4qDvBKeoguMKVQnyZhVXfU3gLx19w/J5DjVQA==",
+          "encryptionKey": ""
+        }
+      }
+    }
+  },
+  "box": [
+    {
+      "name": "box-ascii",
+      "sender": "senderDevice",
+      "recipient": "deviceA",
+      "plaintext": "go -\u003e TS box payload",
+      "encrypted": {
+        "data": "oygQYxV/+YwfHLf0uldlD0RcM56wpMV26o8jnJh2CexVM8o9",
+        "nonce": "e0W871CYpUiscUlaDGmxAsxVCeDJsRJE"
+      }
+    },
+    {
+      "name": "box-unicode",
+      "sender": "deviceA",
+      "recipient": "deviceB",
+      "plaintext": "héllo → 世界 ✓ from Go\nsecond line",
+      "encrypted": {
+        "data": "cKEahN6T3NVvr80uel3gkqHeop+ts/Cz+sKkPEsWOyMbuIu+ml0vRIRajJfSj9hNIwAY/dIzoGc4",
+        "nonce": "fFWlinAQ3q0N8enEmv4koyOAOVzTNvrF"
+      }
+    },
+    {
+      "name": "box-json",
+      "sender": "generatedEnvkey1",
+      "recipient": "senderDevice",
+      "plaintext": "{\"API_HOST\":\"https://synthetic.example\",\"COUNT\":\"3\"}",
+      "encrypted": {
+        "data": "rAjPjVM5UP1k7/B1ob+C4KWVWjq+yHUi2QsJmkIPJK24TLYIIi63vPWYqUzDS0Ztjl7v7ewVUXxXiSbaJDWachm41IU=",
+        "nonce": "iIVH04xQYGz9pFCp7LX5CQJedtLLCTZW"
+      }
+    }
+  ],
+  "symmetric": [
+    {
+      "name": "symmetric-env-json",
+      "key": "Go5Kp2Wq8RtVxYbNc3LmTz",
+      "plaintext": "{\"API_HOST\":\"https://synthetic.example\",\"DEBUG\":\"false\"}",
+      "encrypted": {
+        "data": "0U18GT3Wv+eZoDdP7NJfxhwHVxvUSi0nh8e3XNJivvr2YTDO/wAZEtTqNFL86Ea1lQZsaFyqrS3roEXgAsdqg2PHUBB9a7lc",
+        "nonce": "NQIUZABK1wHfooUFKG+Uw3h28C3CqzPw"
+      }
+    },
+    {
+      "name": "symmetric-unicode",
+      "key": "X1nQxW8vT4yZcE6hK2pRfD",
+      "plaintext": "go unicode secret: 日本語 — ünïcödé\nwith newline",
+      "encrypted": {
+        "data": "rGBFoEwDsQ7J2b6gTyl6JLLQNGrcQrmJH4/wuWphAk+y1tH+m2T914bWW3vwtxUmiaDLvP1wv7coxBnoUNbyGTns5EWHrOjzEg==",
+        "nonce": "i44MVjTP7hERvaC0ZW+NAwgMzAVrtCvt"
+      }
+    }
+  ],
+  "kdf": [
+    {
+      "name": "kdf-ascii",
+      "passphrase": "synthetic correct horse battery staple",
+      "salt": "AXMqfIJUqBBbF4m9HLyZueGnUzqavt8U",
+      "iterations": 300000,
+      "derivedKey": "JgOr5S/8VfmYWpE7WL8w+rrLEOhwUQURm0JNSNy8Hdw="
+    },
+    {
+      "name": "kdf-unicode",
+      "passphrase": "pässphrase-日本語-✓",
+      "salt": "NQbtr+WCGnPT90uZWc1HzMrkYGdUGBZD",
+      "iterations": 300000,
+      "derivedKey": "HyiG3o05svZbfqt7jVIT+fDXlHO6Aw+aVBGcl84zjzA="
+    }
+  ],
+  "passphrase": [
+    {
+      "name": "passphrase-ascii",
+      "passphrase": "synthetic passphrase 12345",
+      "plaintext": "{\"keys\":{\"signingKey\":\"synthetic\",\"encryptionKey\":\"synthetic\"}}",
+      "encrypted": {
+        "data": "uYTYW1Fwb9ey+pB+5WTOXrdTZxF4djEnhUiTkT3xdXHaXy/IfKEiOpPYkw4v9JfTcGSkZlobNy5f9B5JzzT2ZOVWrFgVHV7HlnZ0BCWXIA==",
+        "nonce": "CZyRYLFsu1vFCUeGwT9VVdJFk1oRb1BC",
+        "salt": "c4ceh18zrez1V4rC9BPiqPdPzKRFikkN"
+      }
+    },
+    {
+      "name": "passphrase-unicode",
+      "passphrase": "pässphrase-日本語-✓",
+      "plaintext": "go unicode passphrase payload ✓",
+      "encrypted": {
+        "data": "55Clzq6sSsP8u0cyruU2w2dmYoY1O2FLCgxSi29JpqFqjVBcfsZbO/HPG8zhl/7fyw==",
+        "nonce": "pA6NgU91ItlzAJLQtpqDEMA/N1eZYFgs",
+        "salt": "efEKxTOqfEBXcEl7SC/6QXx9Zbvv0tEF"
+      }
+    }
+  ],
+  "signed": [
+    {
+      "name": "signed-trust-chain",
+      "signer": "trustedRootSigner",
+      "data": {
+        "trustChain": {
+          "deviceA": "signed-by-root"
+        },
+        "trustedRoot": {
+          "6KLQs7eKg7wSnqILjClUJ8mYVV31N4C8dfcPyeQ41UA=": "root"
+        }
+      },
+      "dataJson": "{\"trustChain\":{\"deviceA\":\"signed-by-root\"},\"trustedRoot\":{\"6KLQs7eKg7wSnqILjClUJ8mYVV31N4C8dfcPyeQ41UA=\":\"root\"}}",
+      "signed": "1kxGN+OC4Z+DrLmWLkrZlfaK7caUv+E4w7UfOX8TKJS/74Bely1IFxtjMjTi1D60lBusROE+MzbCCFT6ViOFDHsidHJ1c3RDaGFpbiI6eyJkZXZpY2VBIjoic2lnbmVkLWJ5LXJvb3QifSwidHJ1c3RlZFJvb3QiOnsiNktMUXM3ZUtnN3dTbnFJTGpDbFVKOG1ZVlYzMU40QzhkZmNQeWVRNDFVQT0iOiJyb290In19"
+    }
+  ],
+  "envelopes": [
+    {
+      "name": "config-envelope-rotate-env-and-changesets",
+      "sender": "senderDevice",
+      "keyables": {
+        "deviceA": [
+          "synthetic-env-a||env",
+          "synthetic-env-a||meta",
+          "synthetic-env-a||changesets"
+        ],
+        "deviceB": [
+          "synthetic-env-a||env",
+          "synthetic-env-a||inherits"
+        ],
+        "generatedEnvkey1": [
+          "synthetic-env-a||env",
+          "synthetic-env-b||inheritanceOverrides||synthetic-env-a"
+        ]
+      },
+      "plaintexts": {
+        "synthetic-env-a||changesets": "[{\"actions\":[{\"type\":\"IMPORT_ENVIRONMENT\"}],\"message\":\"synthetic commit\"}]",
+        "synthetic-env-a||env": "{\"API_HOST\":\"https://synthetic.example\",\"PORT\":\"8080\"}",
+        "synthetic-env-a||inherits": "{}",
+        "synthetic-env-a||meta": "{\"name\":\"Synthetic Development\",\"isSub\":false}",
+        "synthetic-env-b||inheritanceOverrides||synthetic-env-a": "{\"API_HOST\":\"https://override.example\"}"
+      },
+      "initial": {
+        "keys": {
+          "synthetic-env-a||changesets": "37v6WLNSRQfUS7xKQ1QxkN",
+          "synthetic-env-a||env": "3QCxFZKAL6drGCMFDAFNBN",
+          "synthetic-env-a||inherits": "2kinQ73A9socSA7Hd6TDX7",
+          "synthetic-env-a||meta": "2e8wQLwyYkBAFxTcAKvpBH",
+          "synthetic-env-b||inheritanceOverrides||synthetic-env-a": "rTFhnG1ByoCXvi3gcWj8Nf"
+        },
+        "blobs": {
+          "synthetic-env-a||changesets": {
+            "data": "nvuE+zBZ+OIeOY+tmnHUbmVW2hvROcecy8Njgm8Uxgsb5DdTP2lcrVRIqIH7AGLuKO826+kjO8vYKqrho7Z6sLg6qyPYRKJnXt3NcSX+khW4j7zt670LxnzC",
+            "nonce": "PUGXDWxDavtNd16TuBBvJvNit65wN1Wc"
+          },
+          "synthetic-env-a||env": {
+            "data": "g4B/KwIRLQj/TmDcnz3XT6rs/de2+e7IABv0aOotsJToGpwa+NH28ZZRpT60DIQ1xVXrWakRP3tgI8f9TpQWmrH3t39KMw==",
+            "nonce": "vlvZIvnmoi5YHMwsmIqUePsJ7hdHV58S"
+          },
+          "synthetic-env-a||inherits": {
+            "data": "yawhjDKJa27ujlJDCB5TUlHa",
+            "nonce": "d55dmmPZdZ3gcVOcw7+XAVWy6yOwcLz7"
+          },
+          "synthetic-env-a||meta": {
+            "data": "ejPZmbwQ3t3bU1u3FddozUGmTppaYz0D3vPDQRyEljwUJpyt0bhXoqbY4KRw8JIJO23W86VsAkO3maxakSc=",
+            "nonce": "WzDIp9etzWXmYoaGfgkxAZ8SXNSBewQU"
+          },
+          "synthetic-env-b||inheritanceOverrides||synthetic-env-a": {
+            "data": "SsUnU0w7HiIBf7hr69plo9No/o7PhaYrDFLeHYSE88RckDAoY/xoJsD8yoyWG16/gPeEK4KTsg==",
+            "nonce": "5RSvJqIs1gU6oXtQZXlIievJt4GezL42"
+          }
+        },
+        "wrappedKeys": {
+          "deviceA": {
+            "synthetic-env-a||changesets": {
+              "data": "WNXcYPYJyXhZNawggGUVlHVX/+hHN17G5xXXlVA0VfqwNLWnHIY=",
+              "nonce": "WfRLXUbH+8CHwtBAjL009P8nvPs3HAWZ"
+            },
+            "synthetic-env-a||env": {
+              "data": "ET/N892W0CRusZbaG0DaFFiypkesBIcTLX9dnlZw37Zepz7Lork=",
+              "nonce": "qSqUEzG1O/gWQkyUWy20BoJGYv9IS8C+"
+            },
+            "synthetic-env-a||meta": {
+              "data": "Sx6Swhc3XSmUmRjtaqhTEuO/H+WunGA6uwnGfL3+FVCkBrGqpvA=",
+              "nonce": "10fOIRYJ/PlkRoNl+Jb5k7F56tHwayP7"
+            }
+          },
+          "deviceB": {
+            "synthetic-env-a||env": {
+              "data": "Iruqa5PRiep+4zaBqwM70J++HmenD2QaodmmboRXCmXCOzlzL4c=",
+              "nonce": "lHzGCtOO97WE4QnH7PpAVzONXD4NFRJ7"
+            },
+            "synthetic-env-a||inherits": {
+              "data": "ClinYb+fDr352zown5hZH9cXDslimWI9P1lPtbAXo3lJpGMjWQ0=",
+              "nonce": "wQjvkDBYFfF8GmwPowa2bf7xs9xh4QQL"
+            }
+          },
+          "generatedEnvkey1": {
+            "synthetic-env-a||env": {
+              "data": "b+YsIAiU/QeIklTYXoESimcuMfaMTX7Yo6utX9cxhrQ7M3nfTpY=",
+              "nonce": "G80I88ValHUeP6BNFgDQ39x0sE9nheYN"
+            },
+            "synthetic-env-b||inheritanceOverrides||synthetic-env-a": {
+              "data": "PVBknTWNicNAZxLUBbhri8HHPA+cdMpsz0cZWoTsFEyiQ6r7rMc=",
+              "nonce": "m8M2hdht7b3B+QBep2YBOMByYX5hf/So"
+            }
+          }
+        }
+      },
+      "rotated": {
+        "parts": [
+          "synthetic-env-a||env",
+          "synthetic-env-a||changesets"
+        ],
+        "envelope": {
+          "keys": {
+            "synthetic-env-a||changesets": "5r2Sfm6tZX1G5kjqm2kwuW",
+            "synthetic-env-a||env": "7F1g8Hn6YetTrsroUdRaZN",
+            "synthetic-env-a||inherits": "2kinQ73A9socSA7Hd6TDX7",
+            "synthetic-env-a||meta": "2e8wQLwyYkBAFxTcAKvpBH",
+            "synthetic-env-b||inheritanceOverrides||synthetic-env-a": "rTFhnG1ByoCXvi3gcWj8Nf"
+          },
+          "blobs": {
+            "synthetic-env-a||changesets": {
+              "data": "89CJym56cT7D4KhC9ctnCl0VpzCNT6ijlqj4zzmNsdrb79R5ov/XdjzAhM8Lnv0gGiJYwk+nXRUnAZT+cvbtxQmW1YtX5RbTgRlFNrejNyB3SC9eVNu9xXtk",
+              "nonce": "D6ISO6mLgcsrRmTPBEGfRIRveePOvDgA"
+            },
+            "synthetic-env-a||env": {
+              "data": "UHYasbu+szpMuyXNda0oIHEmq9kGJAfnL5Ywq9z4g9DUx4XAiM2xcpWSFAfmkw+5x7+8Y0bPuwu9OlXVvcT9PxERDwJRjA==",
+              "nonce": "XOzBW/0+c+ldjBOg+GulNIdf/LpbEKhY"
+            },
+            "synthetic-env-a||inherits": {
+              "data": "yawhjDKJa27ujlJDCB5TUlHa",
+              "nonce": "d55dmmPZdZ3gcVOcw7+XAVWy6yOwcLz7"
+            },
+            "synthetic-env-a||meta": {
+              "data": "ejPZmbwQ3t3bU1u3FddozUGmTppaYz0D3vPDQRyEljwUJpyt0bhXoqbY4KRw8JIJO23W86VsAkO3maxakSc=",
+              "nonce": "WzDIp9etzWXmYoaGfgkxAZ8SXNSBewQU"
+            },
+            "synthetic-env-b||inheritanceOverrides||synthetic-env-a": {
+              "data": "SsUnU0w7HiIBf7hr69plo9No/o7PhaYrDFLeHYSE88RckDAoY/xoJsD8yoyWG16/gPeEK4KTsg==",
+              "nonce": "5RSvJqIs1gU6oXtQZXlIievJt4GezL42"
+            }
+          },
+          "wrappedKeys": {
+            "deviceA": {
+              "synthetic-env-a||changesets": {
+                "data": "7ZSc1lD/dgBji0ErjNOEXl+jdSyuFtQ6wnoon002Yz8PJNzdmlw=",
+                "nonce": "XnVr63+nACvX+1wBZZ2epWyRNCpYy/xA"
+              },
+              "synthetic-env-a||env": {
+                "data": "+WUbBdX1lu8eB3H+JnB3SawLnheL4MqWyvpCPomH2ibBi8VSoz0=",
+                "nonce": "YImdAw1BRgsE0qB8gn51Ms5f0o40Axbv"
+              },
+              "synthetic-env-a||meta": {
+                "data": "xRn1nBQHDSmLOeZu/ACjawIVmQqcqXSVNhT1F20lLCl5PGLxQSg=",
+                "nonce": "hMXscDXdgn++uVDSkK9QN1LNPlkLkMcT"
+              }
+            },
+            "deviceB": {
+              "synthetic-env-a||env": {
+                "data": "EyKCOpraIkljOqAaYWuFrfLbrCU7w5TZIU6K/Xe13dM2rypGIDU=",
+                "nonce": "huDtDRJ132c7c8lEqy+1DUBO8PtBNfFr"
+              },
+              "synthetic-env-a||inherits": {
+                "data": "y3z3z2RaZixnwF3kORShFxIF1vrkYAxBymWrKuUUtZhMJI+2E7E=",
+                "nonce": "VAzgrqD5gD/n819fdmhFsvRgCcX7qmdX"
+              }
+            },
+            "generatedEnvkey1": {
+              "synthetic-env-a||env": {
+                "data": "jlmrctUuJmWFcoSwPK2YkReMYdFzKL1mwqEj5KFu+rOCmiKDwMA=",
+                "nonce": "qoob0xvhI3Hwkh3y//7OxmmWt1SAaxls"
+              },
+              "synthetic-env-b||inheritanceOverrides||synthetic-env-a": {
+                "data": "g6k9Cv17MeojH+KDfsjzQ2ZDx4oVXRyKuXI2/l0Ulr+sKyvZpW0=",
+                "nonce": "qPBLXW00Y5Bcn7QNNHfykrcaXdiugVrW"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
