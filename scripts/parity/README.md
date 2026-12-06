@@ -250,7 +250,7 @@ ENVKEYs) is scrubbed to `<envkey>`/`<encryption-token>`/`<secret>` per the
 rules above. The Go port must reproduce the same scrubbed plaintext-equivalent
 output; byte-level encryption parity is explicitly out of scope (random keys).
 
-## Coverage (21 groups / 55 cases, 21 with `--json`)
+## Coverage (21 groups / 58 cases, 23 with `--json`)
 
 One meaningful case per group at minimum; write commands exercised on the
 seeded state; `--json` (auto-mode) variants for every group whose command
@@ -261,7 +261,7 @@ list) and `cases.json` (matrix).
 |-------|-------|-------|
 | accounts | list, list-json, device-settings | signed-in sandbox device |
 | aliases | show, show-json | top-level `show` alias |
-| apps | list, list-json, create, create-json, collaborators, collaborators-json | create is a write on the throwaway API |
+| apps | list, list-json, create, create-json, collaborators, collaborators-json, grant-access-json | create is a write on the throwaway API; grant-access grants the seeded Basic User the Developer app role (auto-mode result) |
 | archives | export, export-json | writes org archive inside sandbox (encrypted file excluded) |
 | blocks | list, create, create-json | `list` captures a 2.5.0 bundle crash (see below); create is the meaningful case |
 | branch | list, list-json, create | list runs before create (order contract) |
@@ -269,7 +269,7 @@ list) and `cases.json` (matrix).
 | completion | check | needs `.bashrc` in sandbox HOME (harness provides) |
 | core | status | sandbox core process (isolated container) |
 | devices | list, list-json | owner + sandbox device |
-| envs | ls, ls-json, show, show-json, set, commit, export | commit is `--json` (skips prompt, actually commits); export captures `files/export.json` |
+| envs | ls, ls-json, show, show-json, set, commit, export, import, import-json | commit is `--json` (skips prompt, actually commits); export captures `files/export.json`; import reads that file in the following cases (TS import takes a path, not stdin) |
 | hosts | resync-failover | community API: no handler (error path) |
 | init | attach-app, attach-app-json | attaches seeded app in workdir; captures `files/.envkey` |
 | local-keys | list, list-json, create | key material scrubbed |
@@ -522,6 +522,12 @@ note?}`; `{{seed.*}}` placeholders substitute from `.state/seed.json`,
 `cwd: "{{workdir}}"` = fixed per-case sandbox workdir; insert cases in
 execution order and keep read-before-write), run `setup.sh` if seed state
 changed, then `capture.sh` + `verify.sh`, commit regenerated `fixtures/`.
+
+`stdin` is passed to the child as bytes. A command that needs an input *file*
+cannot read `/dev/stdin` reliably in the capture container (opening it returns
+ENXIO), so file-dependent cases should consume an earlier case's artifact
+(the `envs/import` cases read the `envs/export` output and must stay after it
+in manifest order).
 
 ## Signed-payload fixtures (Go CLI port, task 2.2)
 

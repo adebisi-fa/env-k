@@ -1,0 +1,13 @@
+{
+  "group": "apps",
+  "id": "grant-access-json",
+  "argv": [
+    "apps",
+    "grant-access",
+    "parity-app",
+    "parity-basic@parity.local",
+    "Developer",
+    "--json"
+  ],
+  "note": "GRANT_APPS_ACCESS payload + auto-mode result; grantee has no org-role app mapping"
+}

@@ -53,6 +53,11 @@ func (a *app) envsCommand() *cobra.Command {
 	showCmd.Flags().BoolVarP(&localOverride, "local-override", "l", false, "show local overrides for the current user")
 	showCmd.Flags().StringVarP(&overrideForUser, "override-for-user", "u", "", "show local overrides for another user")
 	cmd.AddCommand(showCmd)
+
+	cmd.AddCommand(a.envsSetCommand())
+	cmd.AddCommand(a.envsCommitCommand())
+	cmd.AddCommand(a.envsExportCommand())
+	cmd.AddCommand(a.envsImportCommand())
 	return cmd
 }
 
@@ -74,7 +79,7 @@ func (a *app) runEnvsList(arg string) error {
 
 	tree := environmentTree(s.state.Graph, envParent.ID)
 	a.line(tree, "\n")
-	if err := a.writeOut(cliout.Object{{Key: "environments", Value: environmentTreeJSON(s.state.Graph, envParent.ID, "")}}); err != nil {
+	if err := a.writeOut(cliout.Object{{Key: "environments", Value: environmentTreeJSON(s.state.Graph, envParent.ID, "", "")}}); err != nil {
 		return err
 	}
 	return nil
@@ -97,12 +102,16 @@ func environmentTree(g coreproc.Graph, envParentID string) string {
 
 // environmentTreeJSON mirrors getEnvironmentTreeJson. currentBranchID is only
 // set when the caller knows the current branch; `envs list` (like TS) does not
-// pass one, so the field is omitted there.
-func environmentTreeJSON(g coreproc.Graph, envParentID, currentBranchID string) []cliout.Object {
+// pass one, so the field is omitted there. parentEnvironmentID restricts the
+// result to one base environment (branch list).
+func environmentTreeJSON(g coreproc.Graph, envParentID, parentEnvironmentID, currentBranchID string) []cliout.Object {
 	byParent := g.SubEnvironmentsByParentID()
 	out := make([]cliout.Object, 0)
 	for _, env := range g.EnvironmentsByEnvParentID()[envParentID] {
 		if env.IsSub {
+			continue
+		}
+		if parentEnvironmentID != "" && env.ID != parentEnvironmentID {
 			continue
 		}
 		branches := make([]cliout.Object, 0, len(byParent[env.ID]))
@@ -312,6 +321,25 @@ func pendingDiffs(st *coreproc.State, envParentID string, envIDs []string, entry
 func autoCommitEnabled(st *coreproc.State, envID string) bool {
 	env, ok := st.Graph[envID]
 	if !ok {
+		// Locals composite id: envParentId|userId.
+		parts := strings.SplitN(envID, "|", 2)
+		if len(parts) != 2 {
+			return false
+		}
+		if parent, ok := st.Graph[parts[0]]; ok {
+			var settings struct {
+				AutoCommitLocals *bool `json:"autoCommitLocals"`
+			}
+			if json.Unmarshal(parent.Settings, &settings) == nil && settings.AutoCommitLocals != nil {
+				return *settings.AutoCommitLocals
+			}
+		}
+		if org := st.Graph.Org(); org != nil {
+			var settings coreproc.OrgSettings
+			if json.Unmarshal(org.Settings, &settings) == nil {
+				return settings.Envs.AutoCommitLocals
+			}
+		}
 		return false
 	}
 	if value, present := settingAutoCommit(env.Settings); present {

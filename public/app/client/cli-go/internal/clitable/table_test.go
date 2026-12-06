@@ -58,6 +58,63 @@ func TestAutoWidthsAndSpanRows(t *testing.T) {
 	}
 }
 
+// Word-wrap tokens and wrapping widths: rbac descriptions at 48, headers at 8.
+func TestWordWrap(t *testing.T) {
+	description := "Can view and update all environments. Can manage servers, manage users, manage CLI keys, and update app settings. Can connect and disconnect blocks. Can read app logs."
+	want := []string{
+		"Can view and update all environments. Can manage",
+		"servers, manage users, manage CLI keys, and",
+		"update app settings. Can connect and disconnect",
+		"blocks. Can read app logs.",
+	}
+	if got := wordWrap(48, description); !equalStrings(got, want) {
+		t.Fatalf("wordWrap = %#v\nwant       %#v", got, want)
+	}
+	if got := wordWrap(8, "Allows CLI Keys"); !equalStrings(got, []string{"Allows", "CLI Keys"}) {
+		t.Fatalf("header wrap = %#v", got)
+	}
+}
+
+// Fixed-width word wrap plus centered vertical alignment: rbac/app-roles row.
+func TestWordWrapAndVAlign(t *testing.T) {
+	table := &Table{
+		ColWidths: []int{11, 50, 18},
+		WordWrap:  true,
+		Head: []Cell{
+			{Content: "Name"}, {Content: "Description"}, {Content: "Default All Apps"},
+		},
+		Rows: [][]Cell{{
+			{Content: "Admin", VAlign: VAlignCenter, SetVAlign: true},
+			{Content: "Can view and update all environments. Can manage servers, manage users, manage CLI keys, and update app settings. Can connect and disconnect blocks. Can read app logs."},
+			{Content: "Yes", HAlign: AlignCenter, SetHAlign: true, VAlign: VAlignCenter, SetVAlign: true},
+		}},
+	}
+	want := "" +
+		"┌───────────┬──────────────────────────────────────────────────┬──────────────────┐\n" +
+		"│ Name      │ Description                                      │ Default All Apps │\n" +
+		"├───────────┼──────────────────────────────────────────────────┼──────────────────┤\n" +
+		"│           │ Can view and update all environments. Can manage │                  │\n" +
+		"│           │ servers, manage users, manage CLI keys, and      │                  │\n" +
+		"│ Admin     │ update app settings. Can connect and disconnect  │       Yes        │\n" +
+		"│           │ blocks. Can read app logs.                       │                  │\n" +
+		"└───────────┴──────────────────────────────────────────────────┴──────────────────┘"
+	if got := table.String(); got != want {
+		t.Errorf("app role table mismatch\n--- got ---\n%s\n--- want ---\n%s", got, want)
+	}
+}
+
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 // Auto widths from content: collaborators fixtures.
 func TestAutoWidths(t *testing.T) {
 	table := &Table{

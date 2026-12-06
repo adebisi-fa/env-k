@@ -1,0 +1,3 @@
+Successfully parsed environment...
+Successfully imported PARITY_KEY1, PARITY_KEY2, PARITY_KEY3, PARITY_NEW_KEY to parity-app (Development) from  <home>/export.json.
+ Changes are pending. Use envkey commit to finish importing.

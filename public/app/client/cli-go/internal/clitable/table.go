@@ -6,6 +6,7 @@
 package clitable
 
 import (
+	"regexp"
 	"strings"
 )
 
@@ -18,6 +19,15 @@ const (
 	AlignRight
 )
 
+// VAlign is a cell's vertical alignment.
+type VAlign int
+
+const (
+	VAlignTop VAlign = iota
+	VAlignCenter
+	VAlignBottom
+)
+
 // Cell is one table cell. ColSpan defaults to 1.
 type Cell struct {
 	Content string
@@ -25,6 +35,8 @@ type Cell struct {
 	HAlign  Align
 	// SetHAlign distinguishes an explicit left from "inherit column align".
 	SetHAlign bool
+	VAlign    VAlign
+	SetVAlign bool
 }
 
 // Table mirrors the cli-table3 options used by the CLI.
@@ -33,8 +45,11 @@ type Table struct {
 	// auto-sized, matching cli-table3's [] semantics.
 	ColWidths []int
 	ColAligns []Align
-	Head      []Cell
-	Rows      [][]Cell
+	// WordWrap wraps cell content to the fixed column width (cli-table3's
+	// `wordWrap: true`). Only fixed-width columns are wrapped.
+	WordWrap bool
+	Head     []Cell
+	Rows     [][]Cell
 }
 
 type drawCell struct {
@@ -44,6 +59,8 @@ type drawCell struct {
 	y          int
 	hAlign     Align
 	hasAlign   bool
+	vAlign     VAlign
+	hasVAlign  bool
 	widths     []int
 	width      int
 	lines      []string
@@ -73,7 +90,17 @@ func (t *Table) String() string {
 				cell.width += w + 1
 			}
 			cell.lastColumn = len(widths)
-			cell.lines = strings.Split(cell.content, "\n")
+			content := cell.content
+			if t.WordWrap && cell.x < len(t.ColWidths) && t.ColWidths[cell.x] > 0 {
+				// cli-table3: fixedWidth = colWidths[x] - padding, plus the
+				// raw widths of spanned columns.
+				wrapWidth := t.ColWidths[cell.x] - 2
+				for k := 1; k < cell.colSpan && cell.x+k < len(t.ColWidths); k++ {
+					wrapWidth += t.ColWidths[cell.x+k]
+				}
+				content = strings.Join(wordWrap(wrapWidth, content), "\n")
+			}
+			cell.lines = strings.Split(content, "\n")
 			if !cell.hasAlign && cell.x < len(t.ColAligns) {
 				cell.hAlign = t.ColAligns[cell.x]
 			}
@@ -96,8 +123,25 @@ func (t *Table) String() string {
 				if !ok {
 					continue
 				}
+				// cli-table3 vertical alignment: pad top/bottom so short
+				// cells center or sit at the bottom of a multi-line row.
+				padLen := height - len(cell.lines)
+				if padLen < 0 {
+					padLen = 0
+				}
+				padTop := 0
+				switch cell.vAlign {
+				case VAlignCenter:
+					padTop = (padLen + 1) / 2
+				case VAlignBottom:
+					padTop = padLen
+				}
+				if line < padTop || line >= padTop+len(cell.lines) {
+					b.WriteString(cell.drawLine(-1, false))
+					continue
+				}
 				forceTruncate := len(cell.lines) > height && line+1 >= height
-				b.WriteString(cell.drawLine(line, forceTruncate))
+				b.WriteString(cell.drawLine(line-padTop, forceTruncate))
 			}
 			out = append(out, b.String())
 		}
@@ -209,7 +253,11 @@ func makeRow(cells []Cell) row {
 		if c.ColSpan < 1 {
 			c.ColSpan = 1
 		}
-		r = append(r, &drawCell{content: c.Content, colSpan: c.ColSpan, hAlign: c.HAlign, hasAlign: c.SetHAlign})
+		r = append(r, &drawCell{
+			content: c.Content, colSpan: c.ColSpan,
+			hAlign: c.HAlign, hasAlign: c.SetHAlign,
+			vAlign: c.VAlign, hasVAlign: c.SetVAlign,
+		})
 	}
 	return r
 }
@@ -404,7 +452,7 @@ func (c *drawCell) drawLine(line int, forceTruncate bool) string {
 	}
 	inner := c.width - 2
 	var content string
-	if line < len(c.lines) {
+	if line >= 0 && line < len(c.lines) {
 		content = c.lines[line]
 		if forceTruncate {
 			content += "…"
@@ -464,6 +512,59 @@ func displayWidth(s string) int {
 		}
 	}
 	return max
+}
+
+var whitespaceRe = regexp.MustCompile(`(\s+)`)
+
+// wordWrap mirrors cli-table3's utils.wordWrap: greedy wrap on whitespace,
+// keeping the original separators between words on the same line. A word
+// longer than the limit stays on its own overlong line.
+func wordWrap(maxLength int, input string) []string {
+	lines := []string{}
+	parts := splitWhitespace(input)
+	var line strings.Builder
+	lineLength := 0
+	whitespace := ""
+	for i := 0; i < len(parts); i += 2 {
+		word := parts[i]
+		newLength := lineLength + displayWidth(word)
+		if lineLength > 0 && whitespace != "" {
+			newLength += displayWidth(whitespace)
+		}
+		if newLength > maxLength {
+			if lineLength != 0 {
+				lines = append(lines, line.String())
+			}
+			line.Reset()
+			line.WriteString(word)
+			lineLength = displayWidth(word)
+		} else {
+			line.WriteString(whitespace)
+			line.WriteString(word)
+			lineLength = newLength
+		}
+		if i+1 < len(parts) {
+			whitespace = parts[i+1]
+		} else {
+			whitespace = ""
+		}
+	}
+	if lineLength != 0 {
+		lines = append(lines, line.String())
+	}
+	return lines
+}
+
+// splitWhitespace returns alternating word and whitespace-run tokens,
+// mirroring `input.split(/(\s+)/g)`.
+func splitWhitespace(input string) []string {
+	parts := []string{}
+	last := 0
+	for _, idx := range whitespaceRe.FindAllStringIndex(input, -1) {
+		parts = append(parts, input[last:idx[0]], input[idx[0]:idx[1]])
+		last = idx[1]
+	}
+	return append(parts, input[last:])
 }
 
 func runeWidth(r rune) int {

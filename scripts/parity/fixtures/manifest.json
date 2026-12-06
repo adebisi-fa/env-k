@@ -63,7 +63,8 @@
         "create",
         "create-json",
         "collaborators",
-        "collaborators-json"
+        "collaborators-json",
+        "grant-access-json"
       ]
     },
     {
@@ -125,7 +126,9 @@
         "show-json",
         "set",
         "commit",
-        "export"
+        "export",
+        "import",
+        "import-json"
       ]
     },
     {
@@ -202,5 +205,5 @@
     }
   ],
   "groupCount": 21,
-  "caseCount": 55
+  "caseCount": 58
 }

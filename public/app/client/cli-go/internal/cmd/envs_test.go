@@ -31,7 +31,7 @@ func envsGraph() coreproc.Graph {
 }
 
 func TestEnvironmentTreeJSONCurrentBranch(t *testing.T) {
-	got := environmentTreeJSON(envsGraph(), "a1", "b1")
+	got := environmentTreeJSON(envsGraph(), "a1", "", "b1")
 	raw, err := json.Marshal(got)
 	if err != nil {
 		t.Fatal(err)

@@ -1,0 +1,13 @@
+{
+  "group": "envs",
+  "id": "import-json",
+  "argv": [
+    "envs",
+    "import",
+    "parity-app",
+    "development",
+    "/sandbox/export.json",
+    "--json"
+  ],
+  "note": "auto-mode entryKeys prove the parsed JSON import payload; depends on envs/export in capture order"
+}

@@ -3,8 +3,11 @@ package coreproc
 import (
 	"bytes"
 	"io"
+	"os"
 	"strings"
 )
+
+func homeDir() (string, error) { return os.UserHomeDir() }
 
 func equalFold(a, b string) bool { return strings.EqualFold(a, b) }
 

@@ -4,27 +4,37 @@ First real module of the Go CLI port
 (`openspec/changes/port-cli-to-go`). Task 3.1 provides the cobra scaffold,
 readers for the frozen TS CLI 2.5.0 on-disk/keyring state, the shared
 `--json` (auto-mode) output plumbing, and `envk whoami`. Task 3.2 adds the
-read-oriented command clusters behind the parity fixtures.
+read-oriented command clusters behind the parity fixtures; task 3.3 adds the
+write-oriented clusters.
 
 `whoami` has **no TS CLI counterpart** (grepped `public/app/client/cli/src`);
 it is a plan-mandated fork addition. Its compatibility proof is a state
 snapshot created by the TS CLI and read by Go, not a differential stdout
 capture.
 
-## Commands ported so far (task 3.2)
+## Commands ported so far (tasks 3.2 + 3.3)
 
 | group | commands | parity fixtures |
 |-------|----------|-----------------|
 | accounts | `accounts list` (aliases `accounts`, `account`), `accounts device-settings` | `accounts/{list,list-json,device-settings}` |
 | org | `org settings` | `org/settings` |
-| apps | `apps list`, `apps collaborators` (alias `people`) | `apps/{list,list-json,collaborators,collaborators-json}` |
+| apps | `apps list`, `apps collaborators` (alias `people`), `apps create [name] --dir`, `apps grant-access [app] [person-or-team] [app-role]` | `apps/{list,list-json,create,create-json,collaborators,collaborators-json,grant-access-json}` |
+| blocks | `blocks create [name]`; `blocks list` matches the oracle's crash contract (see gaps) | `blocks/{list,create,create-json}` |
+| branch | `branch list [app-or-block] [parent-environment]`, `branch create [app-or-block] [parent-environment] [name]` (aliases `branches`) | `branch/{list,list-json,create}` |
+| envs writes | `envs set`, `envs commit`, `envs export`, `envs import` | `envs/{set,commit,export,import,import-json}` |
 | envs reads | `envs list`, `envs show` | `envs/{ls,ls-json,show,show-json}` |
+| teams | `teams list` (aliases `teams`, `team`), `teams create` (no community-API handler; gap) | `teams/{list,list-json}` |
+| users | `users list` (aliases `users`, `user`, `people`, `person`) | `users/{list,list-json}` |
+| devices | `devices list [person] --mine` (aliases `devices`, `device`) | `devices/{list,list-json}` |
+| rbac | `rbac org-roles`, `rbac app-roles`, `rbac environment-roles` | `rbac/{org-roles,org-roles-json,app-roles,environment-roles}` |
 | logs | `logs` (`--auth`, `--host`, page/filter flags) | `logs/{auth-json,host-logs}` |
 | archives | `archives export` | `archives/{export,export-json}` |
 
-Write clusters (apps create, envs set/commit, branches, aliases, …) are later
-tasks. `accounts accept-invite` (used by the parity sandbox setup) stays on the
-TS oracle until the write clusters land.
+Still on the TS oracle in the parity sandbox: `accounts accept-invite`.
+Other members of these groups that are not listed above (for example
+`apps delete`, `blocks connect`, `branch delete`, `teams add-member`,
+`users invite`, `devices grant`, `envs pending/reset`) are later clusters; the
+fixture-gated surface and the named un-capturable commands are ported here.
 
 ## Transitional core-process architecture
 
@@ -36,7 +46,10 @@ the TS CLI:
 - `GET /state?clientId=<uuid>[&accountIdOrCliKey=<id>]` for client/account state;
 - `POST /action {action, context:{client:{clientName:"cli",clientVersion:"2.5.0"},
   accountIdOrCliKey, clientId}}` for `REFRESH_SESSION`, `FETCH_ENVS`,
-  `FETCH_LOGS`, `EXPORT_ORG`.
+  `FETCH_LOGS`, `EXPORT_ORG`, and the write actions
+  (`CREATE_APP`, `CREATE_BLOCK`, `CREATE_ENVIRONMENT` as
+  `envkey/api/CREATE_ENVIRONMENT`, `UPDATE_ENTRY_VAL`, `IMPORT_ENVIRONMENT`,
+  `COMMIT_ENVS`, `EXPORT_ENVIRONMENT`, `GRANT_APPS_ACCESS`, `CREATE_GROUP`).
 
 Auth is the UA token: `EnvKey-Client|Node|<base64(JSON{nonce,data})>`, where
 `{nonce,data}` is NaCl secretbox of `Client.CORE_PROC_AUTH_TOKEN` under
@@ -65,7 +78,8 @@ public/app/client/cli-go/
   main.go                     entrypoint (binary name: envk)
   internal/cmd/root.go        cobra root, global flags, auto-mode wiring
   internal/cmd/session.go     initCore: /state, account selection, REFRESH_SESSION
-  internal/cmd/{accounts,apps,envs,logs,archives,org}.go
+  internal/cmd/{accounts,apps,blocks,branch,envs,teams_users,devices,rbac}.go
+  internal/cmd/{envs_write,envparse,pending_envs}.go   write actions + pending diffs
   internal/cmd/whoami.go      identity command (human + --json)
   internal/coreproc/          UA token, /state, /action, graph/env state helpers
   internal/clitable/          cli-table3-compatible table renderer
@@ -116,19 +130,51 @@ archives/export,archives/export-json \
   --setup-cases branch/create,aliases/show
 ```
 
-`branch/create` is a TS-oracle state prerequisite (the seeded envs fixtures
-were captured after the branch case); `aliases/show` warms the core's envs
-cache, which is why the captured `envs/show` stderr is empty. Both are executed
-but not compared. The default `scripts/parity/replay.sh` still runs the full
-55-case TS corpus.
+Parity gate for the write clusters (32 fixtures, zero diff):
 
-Scoped parity gap: a **cold-cache** `envs show` fetches envs and TS writes
-`- Fetching and decrypting...` to stderr (another captured spinner frame); Go
-does not render spinners. The gate avoids the ambiguous state by warming the
-cache with the `aliases/show` setup case. `envs show --local-override` and
-`--override-for-user` are parsed and rejected with an explicit "not supported
-in this build" error until the locals/override port lands; `--branches` and
-`--vars` are implemented.
+```
+scripts/parity/replay.sh --cli-exec public/app/client/cli-go/envk \
+  --groups apps,blocks,branch,envs,teams,users,devices,rbac \
+  --setup-cases aliases/show
+```
+
+`branch/create` is a TS-oracle state prerequisite for the read selection (the
+seeded envs fixtures were captured after the branch case); in the write
+selection `branch/create` is itself a compared case, so it runs in manifest
+order instead of as a setup case. `aliases/show` warms the core's envs cache,
+which is why the captured `envs/show` stderr is empty. Setup cases are executed
+but not compared. The default `scripts/parity/replay.sh` still runs the full
+58-case TS corpus.
+
+Scoped parity gaps and decisions:
+
+- **Cold-cache `envs show`** fetches envs and TS writes
+  `- Fetching and decrypting...` to stderr (another captured spinner frame); Go
+  does not render spinners. The gate avoids the ambiguous state by warming the
+  cache with the `aliases/show` setup case.
+- **`blocks list`** crashes in the frozen 2.5.0 webpack bundle
+  (`TypeError: ... reading 'sortBy'`) before any output. The fixture contract
+  is exit 1 + empty stdout with `skipStderr`; Go reports the oracle failure
+  instead of emitting a JS stack. Implementing the intended listing would
+  diverge from the fixture. `blocks create` is fully implemented.
+- **`teams create`** dispatches the faithful `envkey/api/CREATE_GROUP` action
+  (`{objectType:"orgUser", name}`), but the community API has no handler
+  (task 1.2 genuine gap), so it cannot be fixture-captured. Its action/payload
+  and failure rendering are unit-tested; the success path is unreachable
+  against the parity API.
+- **`envs import`** takes a file path (it does not read stdin in TS 2.5.0).
+  The fixture imports `/sandbox/export.json` written by the preceding
+  `envs/export` case, so it is stateful in capture/replay order and its
+  selection must include `envs/export`. A `/dev/stdin` attempt failed in the
+  capture container (ENXIO), so no fabricated stdin fixture was added.
+- **Prompts.** Commands that would prompt for a missing positional in the TS
+  CLI return `Missing required arguments or flags` (the TS auto-mode prompt
+  error) in this non-interactive build. `envs set/commit --local-override` and
+  `--override-user` are parsed and rejected explicitly until locals are
+  ported. `envs show --local-override` and `--override-for-user` behave the
+  same way; `--branches` and `--vars` are implemented.
+- **`--json` table/list quirks.** `rbac app-roles --json` mirrors the TS array
+  spread (`{"ok":true,"0":{...},"1":{...}}`); no fixture covers that form.
 
 ## TS state compatibility (exact)
 

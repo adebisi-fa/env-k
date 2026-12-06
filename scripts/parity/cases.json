@@ -23,7 +23,12 @@
         { "id": "create", "argv": ["apps", "create", "parity-app-two", "--dir", "/sandbox/app-two"] },
         { "id": "create-json", "argv": ["apps", "create", "parity-app-three", "--dir", "/sandbox/app-three", "--json"] },
         { "id": "collaborators", "argv": ["apps", "collaborators", "{{seed.appName}}"] },
-        { "id": "collaborators-json", "argv": ["apps", "collaborators", "{{seed.appName}}", "--json"] }
+        { "id": "collaborators-json", "argv": ["apps", "collaborators", "{{seed.appName}}", "--json"] },
+        {
+          "id": "grant-access-json",
+          "argv": ["apps", "grant-access", "{{seed.appName}}", "{{seed.basicEmail}}", "Developer", "--json"],
+          "note": "GRANT_APPS_ACCESS payload + auto-mode result; grantee has no org-role app mapping"
+        }
       ]
     },
     {
@@ -93,6 +98,16 @@
           "id": "export",
           "argv": ["envs", "export", "{{seed.appName}}", "development", "/sandbox/export.json"],
           "artifacts": ["/sandbox/export.json"]
+        },
+        {
+          "id": "import",
+          "argv": ["envs", "import", "{{seed.appName}}", "development", "/sandbox/export.json"],
+          "note": "imports the file envs/export just wrote (the TS command reads a path, not stdin); adds pending changes only"
+        },
+        {
+          "id": "import-json",
+          "argv": ["envs", "import", "{{seed.appName}}", "development", "/sandbox/export.json", "--json"],
+          "note": "auto-mode entryKeys prove the parsed JSON import payload; depends on envs/export in capture order"
         }
       ]
     },

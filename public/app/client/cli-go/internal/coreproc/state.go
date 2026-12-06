@@ -44,8 +44,11 @@ type Obj struct {
 	AutoAppRoleID         string          `json:"autoAppRoleId"`
 	AppRoleID             string          `json:"appRoleId"`
 	AppID                 string          `json:"appId"`
+	BlockID               string          `json:"blockId"`
 	EnvkeyShort           string          `json:"envkeyShort"`
 	UserID                string          `json:"userId"`
+	GroupID               string          `json:"groupId"`
+	ObjectType            string          `json:"objectType"`
 	EnvironmentRoleID     string          `json:"environmentRoleId"`
 	EnvParentID           string          `json:"envParentId"`
 	IsSub                 bool            `json:"isSub"`
@@ -54,10 +57,19 @@ type Obj struct {
 	OrderIndex            *int64          `json:"orderIndex"`
 	IsDefault             bool            `json:"isDefault"`
 	DefaultName           string          `json:"defaultName"`
+	Description           string          `json:"description"`
 	Permissions           []string        `json:"permissions"`
 	ExtendsRoleID         string          `json:"extendsRoleId"`
 	AddPermissions        []string        `json:"addPermissions"`
 	RemovePermissions     []string        `json:"removePermissions"`
+	CanManageAppRoleIDs   []string        `json:"canManageAppRoleIds"`
+	CanInviteAppRoleIDs   []string        `json:"canInviteAppRoleIds"`
+	DefaultAllApps        bool            `json:"defaultAllApps"`
+	DefaultAllBlocks      bool            `json:"defaultAllBlocks"`
+	HasLocalKeys          bool            `json:"hasLocalKeys"`
+	HasServers            bool            `json:"hasServers"`
+	CanHaveCliUsers       bool            `json:"canHaveCliUsers"`
+	HasFullEnvPermissions bool            `json:"hasFullEnvironmentPermissions"`
 	DeletedAt             int64           `json:"deletedAt"`
 	DeactivatedAt         int64           `json:"deactivatedAt"`
 	CreatedAt             int64           `json:"createdAt"`
@@ -236,7 +248,10 @@ func (g Graph) envLess(a, b Obj) bool {
 	if ar != br {
 		return ar < br
 	}
-	return an < bn
+	if an != bn {
+		return an < bn
+	}
+	return a.ID < b.ID
 }
 
 // EnvironmentsByEnvParentID groups environments by envParentId, preserving the
@@ -319,13 +334,77 @@ func (g Graph) AppRoleForUser(appID, userID string) *Obj {
 	return nil
 }
 
-// defaultOrgPermissions is the subset of Rbac default role permissions the read
-// commands check. Owner is returned as "all" by HasOrgPermission.
-var defaultAdminPermissions = map[string]bool{
-	"org_read_logs": true,
+// defaultOrgBasicPermissions and defaultOrgAdminPermissions mirror
+// Rbac.DEFAULT_ORG_BASIC_USER_PERMISSIONS / DEFAULT_ORG_ADMIN_PERMISSIONS.
+// Org Owner is all org permissions (Rbac.DEFAULT_ORG_OWNER_PERMISSIONS).
+var defaultOrgBasicPermissions = map[string]bool{
+	"apps_read_permitted":                     true,
+	"org_invite_users_to_permitted_apps":      true,
+	"org_create_cli_users_for_permitted_apps": true,
+	"org_approve_devices_for_permitted":       true,
+	"blocks_write_envs_permitted":             true,
+	"blocks_manage_connections_permitted":     true,
+	"org_generate_recovery_key":               true,
 }
 
-var defaultBasicPermissions = map[string]bool{}
+var defaultOrgAdminPermissions = func() map[string]bool {
+	perms := map[string]bool{}
+	for p := range defaultOrgBasicPermissions {
+		perms[p] = true
+	}
+	for _, p := range []string{
+		"apps_create", "apps_delete", "blocks_create", "blocks_read_all",
+		"blocks_rename", "blocks_manage_settings", "blocks_write_envs_all",
+		"blocks_delete", "blocks_manage_environments", "org_manage_users",
+		"org_manage_user_devices", "org_manage_cli_users", "org_read_logs",
+		"org_manage_app_roles", "org_manage_teams", "org_manage_app_groups",
+		"org_manage_block_groups", "org_manage_environment_roles",
+	} {
+		perms[p] = true
+	}
+	return perms
+}()
+
+// OrgPermissions mirrors graph.getOrgPermissions.
+func (g Graph) OrgPermissions(orgRoleID string) map[string]bool {
+	return g.orgPermissions(orgRoleID, map[string]bool{})
+}
+
+func (g Graph) orgPermissions(orgRoleID string, seen map[string]bool) map[string]bool {
+	role, ok := g[orgRoleID]
+	if !ok || role.Type != "orgRole" || seen[orgRoleID] {
+		return map[string]bool{}
+	}
+	seen[orgRoleID] = true
+	if role.IsDefault {
+		switch role.DefaultName {
+		case "Org Owner":
+			return allPermissions()
+		case "Org Admin":
+			return defaultOrgAdminPermissions
+		default:
+			return defaultOrgBasicPermissions
+		}
+	}
+	perms := map[string]bool{}
+	for _, p := range role.Permissions {
+		perms[p] = true
+	}
+	if role.ExtendsRoleID != "" {
+		parent := g.orgPermissions(role.ExtendsRoleID, seen)
+		perms = make(map[string]bool, len(parent))
+		for p, v := range parent {
+			perms[p] = v
+		}
+		for _, p := range role.RemovePermissions {
+			delete(perms, p)
+		}
+	}
+	for _, p := range role.AddPermissions {
+		perms[p] = true
+	}
+	return perms
+}
 
 // HasOrgPermission mirrors authz.hasOrgPermission for the checks in this task.
 func (g Graph) HasOrgPermission(userID, permission string) bool {
@@ -333,40 +412,33 @@ func (g Graph) HasOrgPermission(userID, permission string) bool {
 	if user == nil || user.DeactivatedAt != 0 || user.DeletedAt != 0 {
 		return false
 	}
-	role, ok := g[user.OrgRoleID]
-	if !ok || role.Type != "orgRole" {
-		return false
-	}
-	return g.orgRoleHas(role, permission, map[string]bool{})
+	return g.OrgPermissions(user.OrgRoleID)[permission]
 }
 
-func (g Graph) orgRoleHas(role Obj, permission string, seen map[string]bool) bool {
-	if seen[role.ID] {
-		return false
+// allPermissions is Rbac.DEFAULT_ORG_OWNER_PERMISSIONS (every org permission).
+func allPermissions() map[string]bool {
+	perms := map[string]bool{}
+	for _, p := range []string{
+		"org_rename", "org_manage_settings", "org_manage_auth_settings",
+		"org_manage_billing", "org_manage_users", "org_manage_user_devices",
+		"org_invite_users_to_permitted_apps", "org_approve_devices_for_permitted",
+		"org_manage_cli_users", "org_create_cli_users_for_permitted_apps",
+		"org_manage_app_roles", "org_manage_org_roles",
+		"org_manage_environment_roles", "org_manage_teams",
+		"org_manage_app_groups", "org_manage_block_groups", "org_read_logs",
+		"org_manage_firewall", "org_generate_recovery_key", "org_clear_tokens",
+		"org_archive_import_export", "org_manage_integrations", "org_delete",
+		"apps_create", "apps_delete", "apps_read_permitted",
+		"blocks_create", "blocks_read_all", "blocks_rename",
+		"blocks_manage_settings", "blocks_write_envs_all",
+		"blocks_write_envs_permitted", "blocks_manage_connections_permitted",
+		"blocks_manage_environments", "blocks_delete",
+		"self_hosted_upgrade", "self_hosted_manage_host",
+		"self_hosted_read_host_logs",
+	} {
+		perms[p] = true
 	}
-	seen[role.ID] = true
-	if role.IsDefault {
-		switch role.DefaultName {
-		case "Org Owner":
-			return true
-		case "Org Admin":
-			return defaultAdminPermissions[permission]
-		default:
-			return defaultBasicPermissions[permission]
-		}
-	}
-	if role.ExtendsRoleID != "" {
-		parent, ok := g[role.ExtendsRoleID]
-		if !ok || parent.Type != "orgRole" || !g.orgRoleHas(parent, permission, seen) {
-			// addPermissions can still grant it below
-			if !contains(role.AddPermissions, permission) {
-				return false
-			}
-		} else if !contains(role.RemovePermissions, permission) {
-			return true
-		}
-	}
-	return contains(role.Permissions, permission) || contains(role.AddPermissions, permission)
+	return perms
 }
 
 // FindUser mirrors lib/args.ts findUser for log actor labels.

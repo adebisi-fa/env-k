@@ -1,10 +1,21 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/envkey/envkey/public/app/client/cli-go/internal/cliout"
 )
+
+// errMissingArguments is console_io.ts's disabled-prompt error: a non-auto
+// invocation that would need to prompt in this non-interactive build.
+var errMissingArguments = errors.New("Missing required arguments or flags")
+
+// errNoTeamsPermission mirrors teams_cmd/list.ts's permission failure.
+var errNoTeamsPermission = errors.New("You don't have permission to list teams.")
+
+func itoa(n int) string { return strconv.Itoa(n) }
 
 // line mirrors console.log: join args with spaces and write one newline. In
 // auto mode console output is discarded (console_io.ts disables console).

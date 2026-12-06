@@ -1,0 +1,12 @@
+{
+  "group": "envs",
+  "id": "import",
+  "argv": [
+    "envs",
+    "import",
+    "parity-app",
+    "development",
+    "/sandbox/export.json"
+  ],
+  "note": "imports the file envs/export just wrote (the TS command reads a path, not stdin); adds pending changes only"
+}

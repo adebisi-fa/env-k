@@ -130,9 +130,17 @@ const alive = () =>
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const runEntry = (entrypoint, argv, { cwd, stdin, env } = {}) => {
+  // spawnSync with encoding:"buffer" rejects a string `input`; cases declare
+  // stdin as a JSON string, so give the child bytes.
+  const input =
+    stdin === undefined
+      ? Buffer.alloc(0)
+      : Buffer.isBuffer(stdin)
+        ? stdin
+        : Buffer.from(stdin);
   const res = spawnSync(entrypoint[0], [...entrypoint.slice(1), ...argv], {
     cwd,
-    input: stdin ?? "",
+    input,
     env: { ...process.env, ...(env ?? {}) },
     timeout: CASE_TIMEOUT_MS,
     encoding: "buffer",

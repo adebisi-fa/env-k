@@ -12,6 +12,42 @@ type PendingAction struct {
 	Diffs json.RawMessage
 }
 
+// PendingEnvAction is one queued pending environment update with the meta the
+// write commands filter on.
+type PendingEnvAction struct {
+	EnvParentID   string
+	EnvironmentID string
+	EntryKeys     []string
+	Diffs         json.RawMessage
+}
+
+// PendingEnvActions returns every queued pending env update in core order.
+func (s *State) PendingEnvActions() []PendingEnvAction {
+	out := []PendingEnvAction{}
+	for _, raw := range s.PendingEnvUpdates {
+		var action struct {
+			Payload struct {
+				Diffs json.RawMessage `json:"diffs"`
+			} `json:"payload"`
+			Meta struct {
+				EnvParentID   string   `json:"envParentId"`
+				EnvironmentID string   `json:"environmentId"`
+				EntryKeys     []string `json:"entryKeys"`
+			} `json:"meta"`
+		}
+		if err := json.Unmarshal(raw, &action); err != nil {
+			continue
+		}
+		out = append(out, PendingEnvAction{
+			EnvParentID:   action.Meta.EnvParentID,
+			EnvironmentID: action.Meta.EnvironmentID,
+			EntryKeys:     action.Meta.EntryKeys,
+			Diffs:         action.Payload.Diffs,
+		})
+	}
+	return out
+}
+
 // PendingUpdates returns the pending env actions for one environment, in the
 // order the core process queued them.
 func (s *State) PendingUpdates(envParentID, environmentID string) []PendingAction {
