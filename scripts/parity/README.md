@@ -390,10 +390,14 @@ script:
     `--groups`);
   - selected cases always execute/compare in `manifest.json` order, never the
     requested order;
-  - `--setup-cases branch/create` runs state prerequisites with the TS oracle
-    **before** the candidate and never captures/compares them. It is required
-    when a selected fixture depends on an unported write case (e.g. the
-    seeded `envs/ls` branch comes from `branch/create`).
+  - `--setup-cases branch/create,aliases/show` runs state prerequisites with
+    the TS oracle **before** the candidate and never captures/compares them.
+    They are required when a selected fixture depends on earlier capture
+    state: the seeded `envs/ls` branch comes from `branch/create`, and
+    `aliases/show` warms the core's envs cache (the captured `envs/show`
+    stderr is empty only because of that warmth; a cold-cache TS run writes a
+    `- Fetching and decrypting...` spinner frame, a scoped parity gap because
+    Go does not render spinners).
 
   Selection is built by `selection.js` (unit-checked by `filter_test.js` on
   every replay), passed to `run_cases.js` as `PARITY_FILTER`, to `normalize.js`
@@ -406,8 +410,9 @@ script:
   scripts/parity/replay.sh --cli-exec public/app/client/cli-go/envk \
     --cases accounts/list,accounts/list-json,accounts/device-settings,\
   org/settings,apps/list,apps/list-json,apps/collaborators,apps/collaborators-json,\
-  envs/ls,envs/ls-json,envs/show,envs/show-json,logs/auth-json,archives/export,archives/export-json \
-    --setup-cases branch/create
+  envs/ls,envs/ls-json,envs/show,envs/show-json,logs/auth-json,logs/host-logs,\
+archives/export,archives/export-json \
+    --setup-cases branch/create,aliases/show
   ```
 
 `capture.sh` keeps the TS CLI (it produces the oracle); only replay accepts a

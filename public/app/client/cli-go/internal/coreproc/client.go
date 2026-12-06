@@ -38,6 +38,10 @@ type DispatchResult struct {
 	ResultAction json.RawMessage
 	State        *State
 	Status       int
+	// ErrorReason is the top-level errorReason on non-200 bodies (the core's
+	// error middleware uses this shape). TS's logAndExitIfActionFailed reads it
+	// after resultAction.payload.errorReason.
+	ErrorReason string
 }
 
 // Client is one CLI process's core-process connection. clientId is ephemeral
@@ -162,7 +166,16 @@ func (c *Client) Dispatch(action Action) (*DispatchResult, error) {
 	}
 	res := &DispatchResult{Status: status}
 	if status != http.StatusOK {
-		return res, httpError(status, respBody)
+		// TS coreMethodJson parses the JSON body on any status and appends
+		// `status`; dispatch never treats HTTP status as a transport error.
+		// Keep the body's top-level errorReason (500 middleware) so
+		// logAndExitIfActionFailed renders message + reason/status, not raw HTTP.
+		var body struct {
+			ErrorReason string `json:"errorReason"`
+		}
+		_ = json.Unmarshal(respBody, &body)
+		res.ErrorReason = body.ErrorReason
+		return res, nil
 	}
 	var decoded struct {
 		Success      bool            `json:"success"`
@@ -251,6 +264,9 @@ func (r *DispatchResult) FailureReason() string {
 	}
 	if action.Payload.ErrorReason != "" {
 		return action.Payload.ErrorReason
+	}
+	if r.ErrorReason != "" {
+		return r.ErrorReason
 	}
 	if action.ErrorReason != "" {
 		return action.ErrorReason

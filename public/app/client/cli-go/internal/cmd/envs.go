@@ -1,7 +1,9 @@
 package cmd
 
 import (
+	"encoding/json"
 	"fmt"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -31,6 +33,11 @@ func (a *app) envsCommand() *cobra.Command {
 			return a.runEnvsList(arg)
 		},
 	})
+	var (
+		branches        []string
+		localOverride   bool
+		overrideForUser string
+	)
 	var showCmd = &cobra.Command{
 		Use:   "show [app-or-block] [environments...]",
 		Short: "Show environment variables",
@@ -38,13 +45,13 @@ func (a *app) envsCommand() *cobra.Command {
 		RunE: func(_ *cobra.Command, args []string) error {
 			appArg := args[0]
 			envArgs := args[1:]
-			return a.runEnvsShow(appArg, envArgs)
+			return a.runEnvsShow(appArg, envArgs, branches, localOverride, overrideForUser)
 		},
 	}
-	showCmd.Flags().StringArrayP("branches", "b", nil, "branches to show")
+	showCmd.Flags().StringArrayVarP(&branches, "branches", "b", nil, "branches to show")
 	showCmd.Flags().StringArrayVarP(&a.showVars, "vars", "k", nil, "which variables to show")
-	showCmd.Flags().BoolP("local-override", "l", false, "show local overrides for the current user")
-	showCmd.Flags().StringP("override-for-user", "u", "", "show local overrides for another user")
+	showCmd.Flags().BoolVarP(&localOverride, "local-override", "l", false, "show local overrides for the current user")
+	showCmd.Flags().StringVarP(&overrideForUser, "override-for-user", "u", "", "show local overrides for another user")
 	cmd.AddCommand(showCmd)
 	return cmd
 }
@@ -67,7 +74,7 @@ func (a *app) runEnvsList(arg string) error {
 
 	tree := environmentTree(s.state.Graph, envParent.ID)
 	a.line(tree, "\n")
-	if err := a.writeOut(cliout.Object{{Key: "environments", Value: environmentTreeJSON(s.state.Graph, envParent.ID)}}); err != nil {
+	if err := a.writeOut(cliout.Object{{Key: "environments", Value: environmentTreeJSON(s.state.Graph, envParent.ID, "")}}); err != nil {
 		return err
 	}
 	return nil
@@ -88,7 +95,10 @@ func environmentTree(g coreproc.Graph, envParentID string) string {
 	return strings.Join(lines, "\n")
 }
 
-func environmentTreeJSON(g coreproc.Graph, envParentID string) []cliout.Object {
+// environmentTreeJSON mirrors getEnvironmentTreeJson. currentBranchID is only
+// set when the caller knows the current branch; `envs list` (like TS) does not
+// pass one, so the field is omitted there.
+func environmentTreeJSON(g coreproc.Graph, envParentID, currentBranchID string) []cliout.Object {
 	byParent := g.SubEnvironmentsByParentID()
 	out := make([]cliout.Object, 0)
 	for _, env := range g.EnvironmentsByEnvParentID()[envParentID] {
@@ -96,25 +106,38 @@ func environmentTreeJSON(g coreproc.Graph, envParentID string) []cliout.Object {
 			continue
 		}
 		branches := make([]cliout.Object, 0, len(byParent[env.ID]))
+		var currentBranch *cliout.Object
 		for _, sub := range byParent[env.ID] {
-			branches = append(branches, cliout.Object{
+			branch := cliout.Object{
 				{Key: "id", Value: sub.ID},
 				{Key: "name", Value: sub.SubName},
-			})
+			}
+			branches = append(branches, branch)
+			if sub.ID == currentBranchID {
+				copy := branch
+				currentBranch = &copy
+			}
 		}
-		out = append(out, cliout.Object{
+		entry := cliout.Object{
 			{Key: "id", Value: env.ID},
 			{Key: "name", Value: g.EnvName(env.ID)},
 			{Key: "branches", Value: branches},
-		})
+		}
+		if currentBranch != nil {
+			entry = append(entry, cliout.Field{Key: "currentBranch", Value: *currentBranch})
+		}
+		out = append(out, entry)
 	}
 	return out
 }
 
-func (a *app) runEnvsShow(appArg string, envArgs []string) error {
+func (a *app) runEnvsShow(appArg string, envArgs, branchArgs []string, localOverride bool, overrideForUser string) error {
 	s, err := a.initCore(true)
 	if err != nil {
 		return err
+	}
+	if localOverride || overrideForUser != "" {
+		return fmt.Errorf("envs show --local-override/--override-for-user is not supported in this build (port pending)")
 	}
 	envParent := s.state.Graph.App(appArg)
 	if envParent == nil {
@@ -139,6 +162,26 @@ func (a *app) runEnvsShow(appArg string, envArgs []string) error {
 		environments = filtered
 	}
 
+	if len(branchArgs) > 0 {
+		names := make(map[string]bool, len(branchArgs))
+		for _, name := range branchArgs {
+			names[strings.ToLower(name)] = true
+		}
+		byParent := s.state.Graph.SubEnvironmentsByParentID()
+		var branches []coreproc.Obj
+		for _, env := range environments {
+			if env.IsSub {
+				continue
+			}
+			for _, sub := range byParent[env.ID] {
+				if len(names) == 0 || names[strings.ToLower(sub.SubName)] {
+					branches = append(branches, sub)
+				}
+			}
+		}
+		environments = branches
+	}
+
 	if err := a.fetchEnvsIfNeeded(s, envParent.ID); err != nil {
 		return err
 	}
@@ -157,13 +200,155 @@ func (a *app) runEnvsShow(appArg string, envArgs []string) error {
 	}
 	output, envsJSON := showEnvs(s.state, envParent, envIDs, entryKeys)
 	a.line(output, "\n")
+
+	pending, hasPending := pendingDiffs(s.state, envParent.ID, envIDs, entryKeys)
+	if hasPending {
+		a.line("You have", "changes pending", "for some of these variables. Use", "envkey pending", "for details.\n")
+	}
+	var pendingValue any
+	if hasPending {
+		pendingValue = pending
+	}
 	if err := a.writeOut(cliout.Object{
 		{Key: "envs", Value: envsJSON},
-		{Key: "pending", Value: nil},
+		{Key: "pending", Value: pendingValue},
 	}); err != nil {
 		return err
 	}
 	return nil
+}
+
+// pendingDiffs mirrors lib/envs.ts getPending's diffsByEnvironmentId for the
+// displayed environments: apply the queued RFC-6902 diffs to the current
+// EnvWithMeta and report per-key from/to cells. Empty => pending is null.
+func pendingDiffs(st *coreproc.State, envParentID string, envIDs []string, entryKeys map[string]bool) (cliout.Object, bool) {
+	pending := cliout.Object{}
+	for _, envID := range envIDs {
+		actions := st.PendingUpdates(envParentID, envID)
+		if len(actions) == 0 || autoCommitEnabled(st, envID) {
+			continue
+		}
+		variables, inherits := st.EnvVariables(envID)
+		current, err := coreproc.EnvDoc(variables, inherits)
+		if err != nil {
+			continue
+		}
+		next, err := coreproc.EnvDoc(variables, inherits)
+		if err != nil {
+			continue
+		}
+		failed := false
+		for _, action := range actions {
+			patched, err := coreproc.ApplyPatch(next, action.Diffs)
+			if err != nil {
+				failed = true
+				break
+			}
+			asMap, ok := patched.(map[string]any)
+			if !ok {
+				failed = true
+				break
+			}
+			next = asMap
+		}
+		if failed {
+			continue
+		}
+
+		from := coreproc.DocVariables(current)
+		to := coreproc.DocVariables(next)
+		_, ordered, _ := st.EnvCells(envID)
+		keys := make([]string, 0, len(from)+len(to))
+		seen := map[string]bool{}
+		for _, k := range ordered {
+			if !seen[k] {
+				seen[k] = true
+				keys = append(keys, k)
+			}
+		}
+		var extras []string
+		for k := range to {
+			if !seen[k] {
+				seen[k] = true
+				extras = append(extras, k)
+			}
+		}
+		sort.Strings(extras)
+		keys = append(keys, extras...)
+
+		diffs := cliout.Object{}
+		for _, k := range keys {
+			if entryKeys != nil && !entryKeys[k] {
+				continue
+			}
+			fromVal, hasFrom := from[k]
+			toVal, hasTo := to[k]
+			diff := cliout.Object{}
+			switch {
+			case hasFrom && !hasTo:
+				diff = append(diff, cliout.Field{Key: "fromValue", Value: fromVal})
+			case hasTo && !hasFrom:
+				diff = append(diff, cliout.Field{Key: "toValue", Value: toVal})
+			case hasFrom && hasTo && !reflect.DeepEqual(fromVal, toVal):
+				diff = append(diff,
+					cliout.Field{Key: "fromValue", Value: fromVal},
+					cliout.Field{Key: "toValue", Value: toVal},
+				)
+			default:
+				continue
+			}
+			diffs = append(diffs, cliout.Field{Key: k, Value: diff})
+		}
+		if len(diffs) > 0 {
+			pending = append(pending, cliout.Field{Key: envID, Value: diffs})
+		}
+	}
+	return pending, len(pending) > 0
+}
+
+// autoCommitEnabled mirrors graph.getEnvironmentOrLocalsAutoCommitEnabled for
+// real environments: env settings, then the parent for branches, then the
+// environment role, then the org's autoCommitLocals.
+func autoCommitEnabled(st *coreproc.State, envID string) bool {
+	env, ok := st.Graph[envID]
+	if !ok {
+		return false
+	}
+	if value, present := settingAutoCommit(env.Settings); present {
+		return value
+	}
+	if env.IsSub {
+		if parent, ok := st.Graph[env.ParentEnvironmentID]; ok {
+			if value, present := settingAutoCommit(parent.Settings); present && value {
+				return true
+			}
+		}
+	}
+	if role, ok := st.Graph[env.EnvironmentRoleID]; ok {
+		if value, present := settingAutoCommit(role.Settings); present {
+			return value
+		}
+	}
+	if org := st.Graph.Org(); org != nil {
+		var settings coreproc.OrgSettings
+		if json.Unmarshal(org.Settings, &settings) == nil {
+			return settings.Envs.AutoCommitLocals
+		}
+	}
+	return false
+}
+
+func settingAutoCommit(raw json.RawMessage) (bool, bool) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return false, false
+	}
+	var settings struct {
+		AutoCommit *bool `json:"autoCommit"`
+	}
+	if json.Unmarshal(raw, &settings) != nil || settings.AutoCommit == nil {
+		return false, false
+	}
+	return *settings.AutoCommit, true
 }
 
 func (a *app) fetchEnvsIfNeeded(s *session, envParentID string) error {
@@ -213,9 +398,12 @@ func showEnvsTable(st *coreproc.State, envParent *coreproc.Obj, envIDs []string,
 	envs := cliout.Object{}
 	for _, envID := range envIDs {
 		name := strings.ToLower(st.Graph.EnvName(envID))
+		if env, ok := st.Graph[envID]; ok && env.IsSub {
+			name = strings.ToLower(st.Graph.EnvName(env.ParentEnvironmentID)) + " > " + name
+		}
 		title = append(title, clitable.Cell{Content: name, HAlign: clitable.AlignCenter, SetHAlign: true})
 
-		cells, keys, inherits := st.EnvCells(envID)
+		_, keys, inherits := st.EnvCells(envID)
 		for _, k := range keys {
 			if entryKeys != nil && !entryKeys[k] {
 				continue
@@ -227,10 +415,16 @@ func showEnvsTable(st *coreproc.State, envParent *coreproc.Obj, envIDs []string,
 			{Key: "variables", Value: variables},
 			{Key: "inherits", Value: inherits},
 		}})
-		_ = cells
 	}
 
 	table := &clitable.Table{}
+	if len(envIDs) > 1 {
+		widths := []int{30}
+		for range envIDs {
+			widths = append(widths, 34)
+		}
+		table.ColWidths = widths
+	}
 	table.Rows = append(table.Rows, title)
 	keys := make([]string, 0, len(keySet))
 	for k := range keySet {

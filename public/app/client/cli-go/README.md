@@ -111,13 +111,24 @@ Parity gate for the read clusters (stack must be up: `scripts/parity/up.sh`,
 scripts/parity/replay.sh --cli-exec public/app/client/cli-go/envk \
   --cases accounts/list,accounts/list-json,accounts/device-settings,\
 org/settings,apps/list,apps/list-json,apps/collaborators,apps/collaborators-json,\
-envs/ls,envs/ls-json,envs/show,envs/show-json,logs/auth-json,archives/export,archives/export-json \
-  --setup-cases branch/create
+envs/ls,envs/ls-json,envs/show,envs/show-json,logs/auth-json,logs/host-logs,\
+archives/export,archives/export-json \
+  --setup-cases branch/create,aliases/show
 ```
 
 `branch/create` is a TS-oracle state prerequisite (the seeded envs fixtures
-were captured after the branch case); it is executed but not compared. The
-default `scripts/parity/replay.sh` still runs the full 55-case TS corpus.
+were captured after the branch case); `aliases/show` warms the core's envs
+cache, which is why the captured `envs/show` stderr is empty. Both are executed
+but not compared. The default `scripts/parity/replay.sh` still runs the full
+55-case TS corpus.
+
+Scoped parity gap: a **cold-cache** `envs show` fetches envs and TS writes
+`- Fetching and decrypting...` to stderr (another captured spinner frame); Go
+does not render spinners. The gate avoids the ambiguous state by warming the
+cache with the `aliases/show` setup case. `envs show --local-override` and
+`--override-for-user` are parsed and rejected with an explicit "not supported
+in this build" error until the locals/override port lands; `--branches` and
+`--vars` are implemented.
 
 ## TS state compatibility (exact)
 

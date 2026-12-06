@@ -47,6 +47,28 @@ func fakeCore(t *testing.T, state map[string]any) *httptest.Server {
 	return srv
 }
 
+func fakeCoreAction(t *testing.T, state map[string]any, status int, body string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/alive":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"cliVersion":"2.5.0"}`))
+		case "/state":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(state)
+		case "/action":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(body))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
 func runWithFakeCore(t *testing.T, coreURL, configDir string, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
 	t.Setenv("CLI_ENVKEY", "")
@@ -78,6 +100,7 @@ func signedInState() map[string]any {
 			"r1":  map[string]any{"type": "orgRole", "id": "r1", "name": "Org Owner", "isDefault": true, "defaultName": "Org Owner", "autoAppRoleId": "ar1"},
 			"ar1": map[string]any{"type": "appRole", "id": "ar1", "name": "Org Owner"},
 			"a1":  map[string]any{"type": "app", "id": "a1", "name": "parity-app"},
+			"o1":  map[string]any{"type": "org", "id": "o1", "name": "Parity Org", "settings": map[string]any{}},
 		},
 	}
 }
@@ -118,6 +141,38 @@ func TestUnknownAppExits1(t *testing.T) {
 	}
 	if obj["ok"] != false {
 		t.Fatalf("unexpected object: %v", obj)
+	}
+}
+
+func TestHTTPActionFailureUsesActionRenderer(t *testing.T) {
+	cfg := tempConfig(t)
+	cases := []struct {
+		status int
+		body   string
+		want   string
+	}{
+		{500, `{"type":"error","errorReason":"boom"}`, "There was a problem exporting the org archive.\nboom"},
+		{401, `{"error":"Unauthorized"}`, "There was a problem exporting the org archive.\n401"},
+	}
+	for _, tc := range cases {
+		srv := fakeCoreAction(t, signedInState(), tc.status, tc.body)
+		stdout, stderr, code := runWithFakeCore(t, srv.URL, cfg, "archives", "export", "/tmp", "--json")
+		if code != 1 {
+			t.Fatalf("status %d: exit = %d, want 1 (stdout %q stderr %q)", tc.status, code, stdout, stderr)
+		}
+		var obj struct {
+			OK    bool   `json:"ok"`
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(stdout), &obj); err != nil {
+			t.Fatalf("status %d: not JSON: %v (%q)", tc.status, err, stdout)
+		}
+		if obj.OK || obj.Error != tc.want {
+			t.Fatalf("status %d: got ok=%v error=%q, want error=%q", tc.status, obj.OK, obj.Error, tc.want)
+		}
+		if stderr != "" {
+			t.Fatalf("status %d: auto mode wrote stderr %q", tc.status, stderr)
+		}
 	}
 }
 

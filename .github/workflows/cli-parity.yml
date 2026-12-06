@@ -16,7 +16,7 @@
 #
 # Example read-cluster gate (task 3.2): set `cases` to the fixture-gated reads
 # (accounts/list,...,envs/show-json,logs/auth-json,archives/export*) and
-# `setup_cases: branch/create`; see scripts/parity/README "Replay contract".
+# `setup_cases: branch/create,aliases/show`; see scripts/parity/README "Replay contract".
 # Empty inputs keep the FULL-corpus TS self-check unchanged.
 #
 # A reusable workflow runs in a fresh workspace, so a caller's build output is
