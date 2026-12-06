@@ -15,7 +15,9 @@ import (
 // 'sortBy') before printing anything. The parity fixture asserts exit 1 with
 // empty stdout; stderr is not compared. Implementing the intended listing
 // would make the fixture diverge, so the command reports the oracle failure.
-var errBlocksListOracle = errors.New("blocks list is unavailable in this build: the 2.5.0 oracle crashes in the webpack bundle (TypeError: Cannot read properties of undefined (reading 'sortBy'))")
+// The silent marker also covers --json: the oracle crashes before yargs/auto
+// output, so stdout is empty in every mode.
+var errBlocksListOracle = silentFailureError{errors.New("blocks list is unavailable in this build: the 2.5.0 oracle crashes in the webpack bundle (TypeError: Cannot read properties of undefined (reading 'sortBy'))")}
 
 func (a *app) blocksCommand() *cobra.Command {
 	cmd := &cobra.Command{

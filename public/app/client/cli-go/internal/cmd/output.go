@@ -8,9 +8,24 @@ import (
 	"github.com/envkey/envkey/public/app/client/cli-go/internal/cliout"
 )
 
-// errMissingArguments is console_io.ts's disabled-prompt error: a non-auto
-// invocation that would need to prompt in this non-interactive build.
-var errMissingArguments = errors.New("Missing required arguments or flags")
+// silentFailureError marks errors whose auto-mode rendering is suppressed,
+// mirroring TS yargs failFn (cmd.ts): it console.logs the error object, but
+// auto mode has disabled console, so stdout stays empty and the exit is 1.
+type silentFailureError struct{ err error }
+
+func (e silentFailureError) Error() string  { return e.err.Error() }
+func (e silentFailureError) Unwrap() error  { return e.err }
+func (e silentFailureError) silentFailure() {}
+
+// errMissingArguments is console_io.ts's disabled-prompt error: an invocation
+// that would need to prompt in this non-interactive build. TS routes it through
+// yargs failFn, which writes nothing in auto mode.
+var errMissingArguments = silentFailureError{errors.New("Missing required arguments or flags")}
+
+func isSilentFailure(err error) bool {
+	var marker interface{ silentFailure() }
+	return errors.As(err, &marker)
+}
 
 // errNoTeamsPermission mirrors teams_cmd/list.ts's permission failure.
 var errNoTeamsPermission = errors.New("You don't have permission to list teams.")

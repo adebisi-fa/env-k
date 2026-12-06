@@ -153,8 +153,9 @@ Scoped parity gaps and decisions:
   does not render spinners. The gate avoids the ambiguous state by warming the
   cache with the `aliases/show` setup case.
 - **`blocks list`** crashes in the frozen 2.5.0 webpack bundle
-  (`TypeError: ... reading 'sortBy'`) before any output. The fixture contract
-  is exit 1 + empty stdout with `skipStderr`; Go reports the oracle failure
+  (`TypeError: ... reading 'sortBy'`) before any output, including `--json`
+  (the crash precedes the auto-mode writer). Every form is exit 1 with empty
+  stdout; the fixture also skips stderr, and Go reports the oracle failure
   instead of emitting a JS stack. Implementing the intended listing would
   diverge from the fixture. `blocks create` is fully implemented.
 - **`teams create`** dispatches the faithful `envkey/api/CREATE_GROUP` action
@@ -168,11 +169,18 @@ Scoped parity gaps and decisions:
   selection must include `envs/export`. A `/dev/stdin` attempt failed in the
   capture container (ENXIO), so no fabricated stdin fixture was added.
 - **Prompts.** Commands that would prompt for a missing positional in the TS
-  CLI return `Missing required arguments or flags` (the TS auto-mode prompt
-  error) in this non-interactive build. `envs set/commit --local-override` and
-  `--override-user` are parsed and rejected explicitly until locals are
-  ported. `envs show --local-override` and `--override-for-user` behave the
-  same way; `--branches` and `--vars` are implemented.
+  CLI fail with `Missing required arguments or flags`. In auto mode this
+  matches yargs `failFn`: TS's `console.log` is suppressed by auto mode, so
+  Go exits 1 with **empty stdout** as well; text mode writes the error to
+  stderr. Explicit errors that skip the prompt (`envs export/import` with an
+  unknown app argument, permission failures, duplicate names) still use the
+  normal auto-mode error object. `envs set/commit --local-override` and
+  `--override-user`/`--override-for-user` — including every alias spelling
+  (`-l`, `--local-overrides`, `-u`, `--overrides-for-user`) — are bound to the
+  same flags and rejected explicitly before the core process is touched, until
+  locals are ported. `envs show --local-override` and
+  `--override-for-user` behave the same way; `--branches` and `--vars` are
+  implemented.
 - **`--json` table/list quirks.** `rbac app-roles --json` mirrors the TS array
   spread (`{"ok":true,"0":{...},"1":{...}}`); no fixture covers that form.
 

@@ -331,11 +331,12 @@ func TestEnvsSetInvalidKVDoesNotPrompt(t *testing.T) {
 func TestWriteErrorPaths(t *testing.T) {
 	missingFile := filepath.Join(t.TempDir(), "missing.env")
 	cases := []struct {
-		name      string
-		args      []string
-		failType  string
-		failText  string
-		wantError string
+		name       string
+		args       []string
+		failType   string
+		failText   string
+		wantError  string
+		wantSilent bool
 	}{
 		{
 			name:      "duplicate app name",
@@ -348,14 +349,34 @@ func TestWriteErrorPaths(t *testing.T) {
 			wantError: "You don't have permission to modify Development.",
 		},
 		{
-			name:      "unknown environment prompts",
-			args:      []string{"envs", "set", "parity-app", "nope-env", "A=1", "--json"},
-			wantError: "Missing required arguments or flags",
+			// TS throws the disabled-prompt error, routed through yargs
+			// failFn; its console.log is suppressed in auto mode, so exit 1
+			// with empty stdout.
+			name:       "unknown environment prompts",
+			args:       []string{"envs", "set", "parity-app", "nope-env", "A=1", "--json"},
+			wantSilent: true,
 		},
 		{
-			name:      "unknown export app prompts",
+			name:       "missing kv prompts",
+			args:       []string{"envs", "set", "parity-app", "development", "--json"},
+			wantSilent: true,
+		},
+		{
+			name:       "grant-access missing person prompts",
+			args:       []string{"apps", "grant-access", "parity-app", "--json"},
+			wantSilent: true,
+		},
+		{
+			// TS skips the prompt when the app argument is present and exits
+			// through the normal auto-mode error path.
+			name:      "unknown export app",
 			args:      []string{"envs", "export", "nope", "development", "/tmp/x", "--json"},
-			wantError: "Missing required arguments or flags",
+			wantError: "App not found.",
+		},
+		{
+			name:      "unknown import app",
+			args:      []string{"envs", "import", "nope", "development", "/tmp/x", "--json"},
+			wantError: "App not found.",
 		},
 		{
 			name:      "missing import file",
@@ -388,6 +409,13 @@ func TestWriteErrorPaths(t *testing.T) {
 			if code != 1 {
 				t.Fatalf("exit = %d, want 1 (stdout %q stderr %q)", code, stdout, stderr)
 			}
+			if tc.wantSilent {
+				// yargs failFn in TS: auto mode writes nothing at all.
+				if stdout != "" || stderr != "" {
+					t.Fatalf("prompt failure must be silent, got stdout %q stderr %q", stdout, stderr)
+				}
+				return
+			}
 			var obj struct {
 				OK    bool   `json:"ok"`
 				Error string `json:"error"`
@@ -406,17 +434,58 @@ func TestWriteErrorPaths(t *testing.T) {
 }
 
 func TestBlocksListOracleContract(t *testing.T) {
-	state := writeState()
-	srv, actions := writeFakeCore(t, state, nil, nil)
-	stdout, _, code := runWithFakeCore(t, srv.URL, tempConfig(t), "blocks", "list", "parity-app")
-	if code != 1 {
-		t.Fatalf("exit = %d, want 1", code)
+	for _, args := range [][]string{
+		{"blocks", "list", "parity-app"},
+		{"blocks", "list", "parity-app", "--json"},
+		{"blocks", "--json"},
+	} {
+		state := writeState()
+		srv, actions := writeFakeCore(t, state, nil, nil)
+		stdout, _, code := runWithFakeCore(t, srv.URL, tempConfig(t), args...)
+		if code != 1 {
+			t.Fatalf("%v: exit = %d, want 1", args, code)
+		}
+		if stdout != "" {
+			t.Fatalf("%v: stdout must be empty (oracle crashes before output): %q", args, stdout)
+		}
+		if len(*actions) != 0 {
+			t.Fatalf("%v: blocks list must not dispatch: %+v", args, *actions)
+		}
 	}
-	if stdout != "" {
-		t.Fatalf("blocks list stdout must be empty (fixture contract): %q", stdout)
+}
+
+func TestEnvsOverrideFlagAliasesRejectedBeforeCore(t *testing.T) {
+	// Dead core URL: reaching initCore would produce the core-not-running
+	// error instead of the documented rejection.
+	const deadCore = "http://127.0.0.1:1"
+	cases := [][]string{
+		{"envs", "set", "parity-app", "development", "A=1", "--local-override"},
+		{"envs", "set", "parity-app", "development", "A=1", "-l"},
+		{"envs", "set", "parity-app", "development", "A=1", "--local-overrides"},
+		{"envs", "set", "parity-app", "development", "A=1", "--override-user", "someone"},
+		{"envs", "set", "parity-app", "development", "A=1", "-u", "someone"},
+		{"envs", "set", "parity-app", "development", "A=1", "--override-for-user", "someone"},
+		{"envs", "set", "parity-app", "development", "A=1", "--overrides-for-user", "someone"},
+		{"envs", "commit", "--local-override"},
+		{"envs", "commit", "-l"},
+		{"envs", "commit", "--local-overrides"},
+		{"envs", "commit", "--override-for-user", "someone"},
+		{"envs", "commit", "-u", "someone"},
+		{"envs", "commit", "--overrides-for-user", "someone"},
 	}
-	if len(*actions) != 0 {
-		t.Fatalf("blocks list must not dispatch: %+v", *actions)
+	for _, args := range cases {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			stdout, stderr, code := runWithFakeCore(t, deadCore, tempConfig(t), args...)
+			if code != 1 {
+				t.Fatalf("%v: exit = %d, want 1 (stdout %q stderr %q)", args, code, stdout, stderr)
+			}
+			if stdout != "" {
+				t.Fatalf("%v: unexpected stdout %q", args, stdout)
+			}
+			if !strings.Contains(stderr, "not supported in this build") {
+				t.Fatalf("%v: stderr = %q, want the explicit rejection", args, stderr)
+			}
+		})
 	}
 }
 

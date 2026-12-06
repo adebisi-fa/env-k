@@ -33,10 +33,10 @@ func (a *app) envsSetCommand() *cobra.Command {
 	cmd.Flags().StringVar(&flags.remove, "remove", "", "Delete a variable from the environment")
 	cmd.Flags().StringVarP(&flags.branch, "branch", "b", "", "branch name")
 	cmd.Flags().BoolVarP(&flags.localOverride, "local-override", "l", false, "Set this key as a local override for the current user")
-	cmd.Flags().Bool("local-overrides", false, "alias for --local-override")
+	cmd.Flags().BoolVar(&flags.localOverride, "local-overrides", false, "alias for --local-override")
 	cmd.Flags().StringVarP(&flags.overrideForUser, "override-user", "u", "", "Set this key as a local override for another user")
-	cmd.Flags().String("override-for-user", "", "alias for --override-user")
-	cmd.Flags().String("overrides-for-user", "", "alias for --override-user")
+	cmd.Flags().StringVar(&flags.overrideForUser, "override-for-user", "", "alias for --override-user")
+	cmd.Flags().StringVar(&flags.overrideForUser, "overrides-for-user", "", "alias for --override-user")
 	cmd.Flags().BoolVarP(&flags.commit, "commit", "c", false, "Commit this change immediately")
 	cmd.Flags().StringVarP(&flags.message, "message", "m", "", "Add a commit message")
 	return cmd
@@ -64,9 +64,9 @@ func (a *app) envsCommitCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVarP(&localOverride, "local-override", "l", false, "Commit local overrides for the current user")
-	cmd.Flags().Bool("local-overrides", false, "alias for --local-override")
+	cmd.Flags().BoolVar(&localOverride, "local-overrides", false, "alias for --local-override")
 	cmd.Flags().StringVarP(&overrideForUser, "override-for-user", "u", "", "Commit local overrides for another user")
-	cmd.Flags().String("overrides-for-user", "", "alias for --override-for-user")
+	cmd.Flags().StringVar(&overrideForUser, "overrides-for-user", "", "alias for --override-for-user")
 	cmd.Flags().StringVarP(&message, "message", "m", "", "Add a commit message")
 	return cmd
 }
@@ -101,14 +101,16 @@ func (a *app) envsImportCommand() *cobra.Command {
 }
 
 func (a *app) envsSet(args []string, flags *envsSetFlags) error {
+	// Every TS alias spelling lands in the same bound field, so all of them
+	// reject before touching the core process.
+	if flags.localOverride || flags.overrideForUser != "" {
+		return fmt.Errorf("envs set --local-override/--override-user is not supported in this build (port pending)")
+	}
 	s, err := a.initCore(true)
 	if err != nil {
 		return err
 	}
 	g := s.state.Graph
-	if flags.localOverride || flags.overrideForUser != "" {
-		return fmt.Errorf("envs set --local-override/--override-user is not supported in this build (port pending)")
-	}
 
 	envParents := append(g.Apps(), g.Blocks()...)
 	if len(envParents) == 0 {
@@ -342,14 +344,15 @@ func (a *app) runEnvsSet(args []string, flags *envsSetFlags) error {
 }
 
 func (a *app) runEnvsCommit(appArg, envArg string, localOverride bool, overrideForUser, message string) error {
+	// All TS alias spellings share these bound fields; reject before core work.
+	if localOverride || overrideForUser != "" {
+		return fmt.Errorf("envs commit --local-override/--override-for-user is not supported in this build (port pending)")
+	}
 	s, err := a.initCore(true)
 	if err != nil {
 		return err
 	}
 	g := s.state.Graph
-	if localOverride || overrideForUser != "" {
-		return fmt.Errorf("envs commit --local-override/--override-for-user is not supported in this build (port pending)")
-	}
 
 	shouldCommitAll := appArg == ""
 	var envParent, environment *coreproc.Obj
@@ -460,7 +463,12 @@ func (a *app) runEnvsExport(appArg, envArg, filePath, format string) error {
 		app = g.App(appArg)
 	}
 	if app == nil {
-		return errMissingArguments
+		// TS: an app argument skips the prompt and renders "App not found.";
+		// only a missing argument reaches the (silent, non-interactive) prompt.
+		if appArg == "" {
+			return errMissingArguments
+		}
+		return fmt.Errorf("App not found.")
 	}
 	if envArg == "" {
 		return errMissingArguments
@@ -511,7 +519,10 @@ func (a *app) runEnvsImport(appArg, envArg, filePath string) error {
 		app = g.App(appArg)
 	}
 	if app == nil {
-		return errMissingArguments
+		if appArg == "" {
+			return errMissingArguments
+		}
+		return fmt.Errorf("App not found.")
 	}
 
 	if envArg == "" {

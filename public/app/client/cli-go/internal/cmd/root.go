@@ -51,7 +51,11 @@ func Run(opts Options, args []string) int {
 	a.root.SetArgs(args)
 	if err := a.root.Execute(); err != nil {
 		if a.mode != nil && a.mode.IsAuto() {
-			a.mode.Fail(err.Error())
+			// TS yargs failFn (prompt rejections) and the blocks-list bundle
+			// crash both exit 1 with empty stdout in auto mode.
+			if !isSilentFailure(err) {
+				a.mode.Fail(err.Error())
+			}
 		} else {
 			fmt.Fprintln(a.err, err)
 		}
