@@ -16,7 +16,7 @@
 
 - [x] 3.1 Scaffold `public/app/client/cli-go` (cobra root, config dir + keyring readers compatible with TS state, `--json` plumbing) and verify it reads a TS-CLI-registered machine's state and `envk whoami` passes the parity fixture
 - [x] 3.2 Port read-oriented clusters (accounts, org, apps list/info, envs get, logs, archives) and verify their parity fixture clusters pass in CI
-- [ ] 3.3 Port write clusters (envs set/import, apps create/grant-access, blocks, branches, teams, users, devices, rbac) and verify their parity fixture clusters pass in CI
+- [x] 3.3 Port write clusters (envs set/import, apps create/grant-access, blocks, branches, teams, users, devices, rbac) and verify their parity fixture clusters pass in CI
 - [ ] 3.4 Port remaining groups (init, branch, completion, aliases, host, clikeys/localkeys, core cmds) and verify the full 39-group fixture set passes
 - [ ] 3.5 Add `envk core token` (prints the keyring-backed pairing token for token-mode clients) and verify a fresh token authenticates a token-mode request while a wrong token is rejected
 - [ ] 3.6 (optional, deferred) Add `envk core install-service` / `uninstall-service` (systemd user unit, launchd plist) so the core starts without the desktop shell; only needed if the desktop app is removed. Verify boot-time start on Linux and macOS
