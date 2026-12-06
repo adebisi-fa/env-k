@@ -4,6 +4,6 @@
   "argv": [
     "local-keys",
     "list",
-    "{{seed.appName}}"
+    "parity-app"
   ]
 }

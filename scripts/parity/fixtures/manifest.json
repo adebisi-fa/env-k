@@ -2,13 +2,29 @@
   "cliVersion": "2.5.0",
   "cliBuild": "webpack build of public/app/client/cli (envkey-cli.js)",
   "api": "community API (public/scripts harness, express runtime :3014 via localdev-community.envkey.com:2999 proxy)",
+  "order": "groups and cases are listed in capture order; replay MUST follow this order (stateful cases depend on earlier ones)",
+  "setup": {
+    "argv": [
+      "accounts",
+      "accept-invite",
+      "--invite-token",
+      "<seed.json:inviteToken>",
+      "--encryption-token",
+      "<seed.json:encryptionToken>",
+      "--name",
+      "parity-device"
+    ],
+    "note": "fresh sandbox HOME + no core process running; device name parity-device, hostname envkey-parity"
+  },
   "scrubRules": [
     "home-path",
+    "cli-path",
     "uuid",
     "iso-timestamp",
     "datetime",
     "date",
     "epoch-ms",
+    "ip",
     "relative-time",
     "envkey-triple",
     "encryption-token",
@@ -26,49 +42,58 @@
     {
       "name": "accounts",
       "cases": [
-        "device-settings",
-        "list"
+        "list",
+        "list-json",
+        "device-settings"
       ]
     },
     {
       "name": "aliases",
       "cases": [
-        "show"
+        "show",
+        "show-json"
       ]
     },
     {
       "name": "apps",
       "cases": [
-        "collaborators",
+        "list",
+        "list-json",
         "create",
-        "list"
+        "create-json",
+        "collaborators",
+        "collaborators-json"
       ]
     },
     {
       "name": "archives",
       "cases": [
-        "export"
+        "export",
+        "export-json"
       ]
     },
     {
       "name": "blocks",
       "cases": [
+        "list",
         "create",
-        "list"
+        "create-json"
       ]
     },
     {
       "name": "branch",
       "cases": [
-        "create",
-        "list"
+        "list",
+        "list-json",
+        "create"
       ]
     },
     {
       "name": "cli-keys",
       "cases": [
-        "create",
-        "list"
+        "list",
+        "list-json",
+        "create"
       ]
     },
     {
@@ -86,17 +111,20 @@
     {
       "name": "devices",
       "cases": [
-        "list"
+        "list",
+        "list-json"
       ]
     },
     {
       "name": "envs",
       "cases": [
-        "commit",
-        "export",
         "ls",
+        "ls-json",
+        "show",
+        "show-json",
         "set",
-        "show"
+        "commit",
+        "export"
       ]
     },
     {
@@ -108,19 +136,22 @@
     {
       "name": "init",
       "cases": [
-        "attach-app"
+        "attach-app",
+        "attach-app-json"
       ]
     },
     {
       "name": "local-keys",
       "cases": [
-        "create",
-        "list"
+        "list",
+        "list-json",
+        "create"
       ]
     },
     {
       "name": "logs",
       "cases": [
+        "auth-json",
         "host-logs"
       ]
     },
@@ -133,37 +164,42 @@
     {
       "name": "rbac",
       "cases": [
+        "org-roles",
+        "org-roles-json",
         "app-roles",
-        "environment-roles",
-        "org-roles"
+        "environment-roles"
       ]
     },
     {
       "name": "servers",
       "cases": [
-        "create",
-        "list"
+        "list",
+        "list-json",
+        "create"
       ]
     },
     {
       "name": "teams",
       "cases": [
-        "list"
+        "list",
+        "list-json"
       ]
     },
     {
       "name": "users",
       "cases": [
-        "list"
+        "list",
+        "list-json"
       ]
     },
     {
       "name": "versions",
       "cases": [
-        "list"
+        "list",
+        "list-json"
       ]
     }
   ],
   "groupCount": 21,
-  "caseCount": 35
+  "caseCount": 55
 }

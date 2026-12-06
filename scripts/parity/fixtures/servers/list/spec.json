@@ -3,6 +3,7 @@
   "id": "list",
   "argv": [
     "servers",
-    "list"
+    "list",
+    "parity-app"
   ]
 }

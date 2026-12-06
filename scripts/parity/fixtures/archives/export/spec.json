@@ -4,6 +4,6 @@
   "argv": [
     "archives",
     "export",
-    "<home>"
+    "/sandbox"
   ]
 }

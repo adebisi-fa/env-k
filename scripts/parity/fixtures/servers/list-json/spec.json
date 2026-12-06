@@ -1,0 +1,10 @@
+{
+  "group": "servers",
+  "id": "list-json",
+  "argv": [
+    "servers",
+    "list",
+    "parity-app",
+    "--json"
+  ]
+}

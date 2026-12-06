@@ -1,0 +1,10 @@
+{
+  "group": "aliases",
+  "id": "show-json",
+  "argv": [
+    "show",
+    "parity-app",
+    "development",
+    "--json"
+  ]
+}

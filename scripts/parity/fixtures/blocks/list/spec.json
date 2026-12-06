@@ -4,6 +4,6 @@
   "argv": [
     "blocks",
     "list",
-    "{{seed.appName}}"
+    "parity-app"
   ]
 }

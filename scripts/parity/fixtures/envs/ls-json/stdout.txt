@@ -1,0 +1,1 @@
+{"ok":true,"environments":[{"id":"<uuid>","name":"Development","branches":[{"id":"<uuid>","name":"parity-branch"}]},{"id":"<uuid>","name":"Staging","branches":[]},{"id":"<uuid>","name":"Production","branches":[]}]}

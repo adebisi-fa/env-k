@@ -1,3 +1,3 @@
-[?25l[?25h[36m?[39m [1mSelect app:[22m [2m…[22m 
-[36m[4mparity-app[24m[39m
-parity-app-two[2A[17G[?25h
+There are no servers viewable for the app parity-app. 
+ 
+Use envkey servers create to add a new server ENVKEY.

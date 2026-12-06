@@ -4,6 +4,6 @@
   "argv": [
     "envs",
     "list",
-    "{{seed.appName}}"
+    "parity-app"
   ]
 }

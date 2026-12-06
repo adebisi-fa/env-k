@@ -1,0 +1,1 @@
+{"ok":true,"versions":[{"version":1,"entryKeys":["PARITY_KEY1","PARITY_KEY2","PARITY_KEY3"],"message":"parity seed commit"},{"version":2,"entryKeys":["PARITY_NEW_KEY"]}]}

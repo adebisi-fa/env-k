@@ -6,6 +6,6 @@
     "create",
     "parity-app-two",
     "--dir",
-    "<home>/app-two"
+    "/sandbox/app-two"
   ]
 }

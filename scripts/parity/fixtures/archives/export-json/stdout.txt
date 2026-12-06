@@ -1,0 +1,1 @@
+{"ok":true,"filePath":"<home>/parity-org-<date>.envkey-archive","encryptionKey":"<secret>"}

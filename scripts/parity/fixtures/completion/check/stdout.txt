@@ -1,3 +1,3 @@
-Warning! Installing bash completion has unexpected behavior when the binary is not named 'envkey' (binary is: /cli/envkey-cli.js)
+Warning! Installing bash completion has unexpected behavior when the binary is not named 'envkey' (binary is: <cli-path>)
 Using <home>/.bashrc
 EnvKey CLI completion does NOT appear to be installed

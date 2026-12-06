@@ -4,7 +4,9 @@
   "argv": [
     "envs",
     "commit",
-    "{{seed.appName}}",
-    "development"
-  ]
+    "parity-app",
+    "development",
+    "--json"
+  ],
+  "note": "auto-mode skips the interactive confirm; JSON result proves committed state"
 }

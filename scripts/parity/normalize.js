@@ -1,7 +1,15 @@
 // envk parity harness — normalization / scrubbing of raw captures.
 //
-// Reads $OUT/_raw/<group>/<case>/{stdout.txt,stderr.txt,exit-code,spec.json}
+// Reads $OUT/_raw/<group>/<case>/{stdout,stderr,exit-code,spec.json,files/}
 // and writes scrubbed fixtures to $OUT/<group>/<case>/ plus $OUT/manifest.json.
+//
+// Group/case order is the capture order (cases.json) — the SAME order is
+// written to manifest.json and is the required replay order (stateful cases:
+// apps list before create, envs set before commit, ...). Never sort.
+//
+// spec.json is copied verbatim: run_cases.js resolves all substitutions at
+// capture time, so specs are directly replayable. Only stdout/stderr/artifacts
+// are scrubbed.
 //
 // Every rule below is a documented scrub rule (see README "Scrub rules").
 // The same rules MUST be applied to Go-port output by the 1.3 CI parity job.
@@ -11,19 +19,25 @@
 const fs = require("fs");
 const path = require("path");
 
+const HERE = __dirname;
 const HEX64 = "[0-9a-f]{64}";
 const ALNUM = "[A-Za-z0-9]";
 
 const SCRUB_RULES = [
   // sandbox home path inside the capture container
   ["home-path", /\/sandbox/g, "<home>"],
+  // CLI binary path printed by `completion` (differs for any other binary)
+  ["cli-path", /\/cli\/envkey-cli\.js/g, "<cli-path>"],
   // identifiers: org/user/device/app/env/branch ids are UUIDs
   ["uuid", new RegExp(`\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b`, "gi"), "<uuid>"],
   // timestamps
   ["iso-timestamp", /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, "<timestamp>"],
   ["datetime", /\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?/g, "<timestamp>"],
   ["date", /\d{4}-\d{2}-\d{2}/g, "<date>"],
-  ["epoch-ms", /\b\d{13}\b/g, "<epoch-ms>"],
+  // type-preserving fixed sentinel so scrubbed JSON stays parseable
+  ["epoch-ms", /\b\d{13}\b/g, "1700000000000"],
+  // container/client IP addresses (logs) vary per run
+  ["ip", /\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "<ip>"],
   ["relative-time", /\b\d+ (seconds?|minutes?|hours?|days?|weeks?) ago\b/g, "<relative-time>"],
   // ENVKEY triples (id-key[-host]); id is a 64-hex, key is random alnum
   ["envkey-triple", new RegExp(`${HEX64}-${ALNUM}{22}(-localdev-community\\.envkey\\.com:2999)?`, "g"), "<envkey>"],
@@ -64,36 +78,77 @@ const main = () => {
     process.exit(1);
   }
 
+  // capture order is authoritative (also the replay order)
+  const cases = JSON.parse(
+    fs.readFileSync(path.join(HERE, "cases.json"), "utf8")
+  );
+
   const manifest = {
     cliVersion: "2.5.0",
     cliBuild: "webpack build of public/app/client/cli (envkey-cli.js)",
     api: "community API (public/scripts harness, express runtime :3014 via localdev-community.envkey.com:2999 proxy)",
+    order: "groups and cases are listed in capture order; replay MUST follow this order (stateful cases depend on earlier ones)",
+    setup: {
+      argv: [
+        "accounts",
+        "accept-invite",
+        "--invite-token",
+        "<seed.json:inviteToken>",
+        "--encryption-token",
+        "<seed.json:encryptionToken>",
+        "--name",
+        "parity-device",
+      ],
+      note: "fresh sandbox HOME + no core process running; device name parity-device, hostname envkey-parity",
+    },
     scrubRules: SCRUB_RULES.map(([name]) => name),
     groups: [],
     groupCount: 0,
     caseCount: 0,
   };
 
-  for (const group of fs.readdirSync(raw).sort()) {
-    if (group.startsWith("_")) continue; // _setup logs
-    const gdir = path.join(raw, group);
-    if (!fs.statSync(gdir).isDirectory()) continue;
+  for (const group of cases.groups) {
+    const gdir = path.join(raw, group.name);
+    if (!fs.existsSync(gdir)) {
+      console.error(`missing raw group: ${group.name}`);
+      process.exit(1);
+    }
     const caseIds = [];
-    for (const caseId of fs.readdirSync(gdir).sort()) {
-      const cdir = path.join(gdir, caseId);
-      const dest = path.join(out, group, caseId);
+    for (const c of group.cases) {
+      const cdir = path.join(gdir, c.id);
+      if (!fs.existsSync(cdir)) {
+        console.error(`missing raw case: ${group.name}/${c.id}`);
+        process.exit(1);
+      }
+      const dest = path.join(out, group.name, c.id);
       fs.rmSync(dest, { recursive: true, force: true });
       fs.mkdirSync(dest, { recursive: true });
-      for (const f of ["stdout.txt", "stderr.txt", "exit-code", "spec.json"]) {
+      for (const f of ["stdout.txt", "stderr.txt", "exit-code"]) {
         const src = path.join(cdir, f);
         if (!fs.existsSync(src)) continue;
         const content = fs.readFileSync(src, "utf8");
         fs.writeFileSync(path.join(dest, f), f === "exit-code" ? content : scrub(content));
       }
-      caseIds.push(caseId);
+      // resolved spec is replayable: copy verbatim
+      fs.copyFileSync(
+        path.join(cdir, "spec.json"),
+        path.join(dest, "spec.json")
+      );
+      // plaintext side-effect artifacts
+      const filesSrc = path.join(cdir, "files");
+      if (fs.existsSync(filesSrc)) {
+        fs.mkdirSync(path.join(dest, "files"), { recursive: true });
+        for (const f of fs.readdirSync(filesSrc)) {
+          fs.writeFileSync(
+            path.join(dest, "files", f),
+            scrub(fs.readFileSync(path.join(filesSrc, f), "utf8"))
+          );
+        }
+      }
+      caseIds.push(c.id);
       manifest.caseCount++;
     }
-    manifest.groups.push({ name: group, cases: caseIds });
+    manifest.groups.push({ name: group.name, cases: caseIds });
     manifest.groupCount++;
   }
 

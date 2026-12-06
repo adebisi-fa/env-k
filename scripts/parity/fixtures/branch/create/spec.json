@@ -4,7 +4,7 @@
   "argv": [
     "branch",
     "create",
-    "{{seed.appName}}",
+    "parity-app",
     "development",
     "parity-branch"
   ]

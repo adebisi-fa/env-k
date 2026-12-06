@@ -19,7 +19,7 @@ Options:
   --unconnected  show blocks *not* connected to an app  [boolean]
   --all          show all permitted blocks in the org  [boolean]
 TypeError: Cannot read properties of undefined (reading 'sortBy')
-    at /cli/envkey-cli.js:187427:30
+    at <cli-path>:187427:30
     at Generator.next (<anonymous>)
-    at fulfilled (/cli/envkey-cli.js:187325:58)
+    at fulfilled (<cli-path>:187325:58)
     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)

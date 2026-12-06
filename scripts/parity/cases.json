@@ -4,40 +4,48 @@
       "name": "accounts",
       "cases": [
         { "id": "list", "argv": ["accounts", "list"] },
+        { "id": "list-json", "argv": ["accounts", "list", "--json"] },
         { "id": "device-settings", "argv": ["accounts", "device-settings"] }
       ]
     },
     {
       "name": "aliases",
       "cases": [
-        { "id": "show", "argv": ["show", "{{seed.appName}}", "development"] }
+        { "id": "show", "argv": ["show", "{{seed.appName}}", "development"] },
+        { "id": "show-json", "argv": ["show", "{{seed.appName}}", "development", "--json"] }
       ]
     },
     {
       "name": "apps",
       "cases": [
         { "id": "list", "argv": ["apps", "list"] },
+        { "id": "list-json", "argv": ["apps", "list", "--json"] },
         { "id": "create", "argv": ["apps", "create", "parity-app-two", "--dir", "/sandbox/app-two"] },
-        { "id": "collaborators", "argv": ["apps", "collaborators", "{{seed.appName}}"] }
+        { "id": "create-json", "argv": ["apps", "create", "parity-app-three", "--dir", "/sandbox/app-three", "--json"] },
+        { "id": "collaborators", "argv": ["apps", "collaborators", "{{seed.appName}}"] },
+        { "id": "collaborators-json", "argv": ["apps", "collaborators", "{{seed.appName}}", "--json"] }
       ]
     },
     {
       "name": "archives",
       "cases": [
-        { "id": "export", "argv": ["archives", "export", "/sandbox"] }
+        { "id": "export", "argv": ["archives", "export", "/sandbox"] },
+        { "id": "export-json", "argv": ["archives", "export", "/sandbox", "--json"] }
       ]
     },
     {
       "name": "blocks",
       "cases": [
         { "id": "list", "argv": ["blocks", "list", "{{seed.appName}}"] },
-        { "id": "create", "argv": ["blocks", "create", "parity-block-two"] }
+        { "id": "create", "argv": ["blocks", "create", "parity-block-two"] },
+        { "id": "create-json", "argv": ["blocks", "create", "parity-block-three", "--json"] }
       ]
     },
     {
       "name": "branch",
       "cases": [
         { "id": "list", "argv": ["branch", "list", "{{seed.appName}}", "development"] },
+        { "id": "list-json", "argv": ["branch", "list", "{{seed.appName}}", "development", "--json"] },
         { "id": "create", "argv": ["branch", "create", "{{seed.appName}}", "development", "parity-branch"] }
       ]
     },
@@ -45,6 +53,7 @@
       "name": "cli-keys",
       "cases": [
         { "id": "list", "argv": ["cli-keys", "list"] },
+        { "id": "list-json", "argv": ["cli-keys", "list", "--json"] },
         { "id": "create", "argv": ["cli-keys", "create", "parity-cli-key", "Basic User"] }
       ]
     },
@@ -63,17 +72,28 @@
     {
       "name": "devices",
       "cases": [
-        { "id": "list", "argv": ["devices", "list"] }
+        { "id": "list", "argv": ["devices", "list"] },
+        { "id": "list-json", "argv": ["devices", "list", "--json"] }
       ]
     },
     {
       "name": "envs",
       "cases": [
         { "id": "ls", "argv": ["envs", "list", "{{seed.appName}}"] },
+        { "id": "ls-json", "argv": ["envs", "list", "{{seed.appName}}", "--json"] },
         { "id": "show", "argv": ["envs", "show", "{{seed.appName}}", "development"] },
+        { "id": "show-json", "argv": ["envs", "show", "{{seed.appName}}", "development", "--json"] },
         { "id": "set", "argv": ["envs", "set", "{{seed.appName}}", "development", "PARITY_NEW_KEY=parity-new-value"] },
-        { "id": "commit", "argv": ["envs", "commit", "{{seed.appName}}", "development"] },
-        { "id": "export", "argv": ["envs", "export", "{{seed.appName}}", "development", "/sandbox/export.json"] }
+        {
+          "id": "commit",
+          "argv": ["envs", "commit", "{{seed.appName}}", "development", "--json"],
+          "note": "auto-mode skips the interactive confirm; JSON result proves committed state"
+        },
+        {
+          "id": "export",
+          "argv": ["envs", "export", "{{seed.appName}}", "development", "/sandbox/export.json"],
+          "artifacts": ["/sandbox/export.json"]
+        }
       ]
     },
     {
@@ -85,19 +105,35 @@
     {
       "name": "init",
       "cases": [
-        { "id": "attach-app", "argv": ["init", "{{seed.appName}}"], "cwd": "{{workdir}}" }
+        {
+          "id": "attach-app",
+          "argv": ["init", "{{seed.appName}}"],
+          "cwd": "{{workdir}}",
+          "artifacts": ["{{workdir}}/.envkey"]
+        },
+        {
+          "id": "attach-app-json",
+          "argv": ["init", "{{seed.appName}}", "--json"],
+          "cwd": "{{workdir}}"
+        }
       ]
     },
     {
       "name": "local-keys",
       "cases": [
         { "id": "list", "argv": ["local-keys", "list", "{{seed.appName}}"] },
+        { "id": "list-json", "argv": ["local-keys", "list", "{{seed.appName}}", "--json"] },
         { "id": "create", "argv": ["local-keys", "create", "{{seed.appName}}", "development", "parity-local-key"] }
       ]
     },
     {
       "name": "logs",
       "cases": [
+        {
+          "id": "auth-json",
+          "argv": ["logs", "--auth", "--json"],
+          "note": "org-scope read with loggableTypes filter (community API schema requires it); --json sets pageSize 100"
+        },
         { "id": "host-logs", "argv": ["logs", "--host"] }
       ]
     },
@@ -111,6 +147,7 @@
       "name": "rbac",
       "cases": [
         { "id": "org-roles", "argv": ["rbac", "org-roles"] },
+        { "id": "org-roles-json", "argv": ["rbac", "org-roles", "--json"] },
         { "id": "app-roles", "argv": ["rbac", "app-roles"] },
         { "id": "environment-roles", "argv": ["rbac", "environment-roles"] }
       ]
@@ -118,26 +155,30 @@
     {
       "name": "servers",
       "cases": [
-        { "id": "list", "argv": ["servers", "list"] },
+        { "id": "list", "argv": ["servers", "list", "{{seed.appName}}"] },
+        { "id": "list-json", "argv": ["servers", "list", "{{seed.appName}}", "--json"] },
         { "id": "create", "argv": ["servers", "create", "{{seed.appName}}", "development", "parity-server"] }
       ]
     },
     {
       "name": "teams",
       "cases": [
-        { "id": "list", "argv": ["teams", "list"] }
+        { "id": "list", "argv": ["teams", "list"] },
+        { "id": "list-json", "argv": ["teams", "list", "--json"] }
       ]
     },
     {
       "name": "users",
       "cases": [
-        { "id": "list", "argv": ["users", "list"] }
+        { "id": "list", "argv": ["users", "list"] },
+        { "id": "list-json", "argv": ["users", "list", "--json"] }
       ]
     },
     {
       "name": "versions",
       "cases": [
-        { "id": "list", "argv": ["versions", "list", "{{seed.appName}}", "development"] }
+        { "id": "list", "argv": ["versions", "list", "{{seed.appName}}", "development"] },
+        { "id": "list-json", "argv": ["versions", "list", "{{seed.appName}}", "development", "--json"] }
       ]
     }
   ]

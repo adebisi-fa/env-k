@@ -16,13 +16,14 @@ scripts/parity/
   up.sh          bring up the community API stack (public/scripts harness, idempotent)
   setup.sh       fresh DB -> API restart (boot migrations) -> seed.ts -> .state/seed.sql snapshot
   seed.ts        seeds deterministic org state via the in-process core client engine
-  cases.json     case matrix: argv (+ optional stdin/env/cwd) per command group
+  cases.json     case matrix (order = capture order = replay order)
   capture.sh     one capture run: reset DB to snapshot -> sandboxed TS CLI -> fixtures
-  run_cases.js   runs inside the capture container (core proc + accept-invite + cases)
+  replay.sh      replay fixtures/manifest.json + spec.json in order -> diff (TS self-check)
+  run_cases.js   runs inside the container (core + accept-invite + cases or replay specs)
   normalize.js   scrub rules + manifest generation
-  verify.sh      determinism (two runs byte-identical) + state-isolation proof
-  fixtures/      the corpus: manifest.json + <group>/<case-id>/{spec.json,stdout.txt,stderr.txt,exit-code}
-  .state/        gitignored: seed.json (invite tokens) + seed.sql (DB snapshot) + api.pid
+  verify.sh      2 captures diff + replay + state-isolation proof
+  fixtures/      the corpus: manifest.json + <group>/<case-id>/{spec.json,stdout.txt,stderr.txt,exit-code,files/}
+  .state/        gitignored: seed.json (invite tokens) + seed.sql (DB snapshot) + proxy-config
 ```
 
 ## Command groups (derived from source, not force-fit to 39)
@@ -33,6 +34,19 @@ Authoritative list = top-level command registrations in
 instead: **21 groups** (20 command groups + the `aliases` group of top-level
 alias commands). Leaf subcommands: 88 under `*_cmd/` dirs plus standalone
 `init`, `logs`, `completion`.
+
+Derivation of the "39" (so the mapping is auditable):
+
+- `commands/` contains **22 top-level `.ts` modules** (incl. `index.ts`) +
+  **17 `*_cmd/` subcommand dirs** = **39 entries** — the plan counted entries,
+  not groups;
+- `index.ts` imports **21** registration modules (all 22 files minus
+  `index.ts`); each module registers exactly one top-level command group (or,
+  for `aliases.ts`, the top-level alias commands);
+- 3 `*_cmd/` dirs are subcommand sets of a differently-named registration
+  module, not extra groups: `clikeys_cmd`→`cli_keys.ts`,
+  `localkeys_cmd`→`local_keys.ts`, `serverkeys_cmd`→`servers.ts`;
+- therefore **21 groups** (22 − index = 21), matching the 21 imports.
 
 | # | group | CLI name |
 |---|-------|----------|
@@ -70,15 +84,19 @@ scripts/parity/setup.sh   # seed + snapshot (run once, and whenever cases.json n
 
 `up.sh` wraps the repo harness scripts (`public/scripts/create_db`,
 `start_dbs`, `start_local_proxy`, express `npm run start` — the same pieces
-`start_api_community_dev` runs) with two Linux adaptations, applied without
+`start_api_community_dev` runs) with three Linux adaptations, applied without
 editing the Mac-oriented harness scripts:
 
 1. the nginx proxy conf inside the ephemeral `nginx-https-local` container
    gets `proxy_pass http://host.docker.internal` rewritten to the docker
    bridge gateway IP (Linux docker does not resolve `host.docker.internal`
-   via nginx's resolver);
+   via nginx's resolver); the rewrite is applied to a copy in
+   `.state/proxy-config`, never the tracked repo file;
 2. `127.0.0.1 localdev-community.envkey.com` is appended to `/etc/hosts`
-   (needed by the host-side seed script; sudo, idempotent).
+   (needed by the host-side seed script; sudo, idempotent);
+3. the API runs with no-op `xsel`/`notify-send` stubs (`.bin/`) first on PATH:
+   its dev-mode email-verification handler copies tokens to the clipboard and
+   posts a desktop notification, which fails headless and 500s the request.
 
 Health evidence: `curl http://localhost:3014/` -> `API OK` and
 `curl -k https://localdev-community.envkey.com:2999/` -> `API OK`.
@@ -92,10 +110,17 @@ behind the :2999 HTTPS proxy — and :3000 is occupied on this host.)
 (`public/app/test_core`), with fixed identities:
 
 - org `Parity Org`, owner `parity-owner@parity.local` (device `seed-device`)
-- app `parity-app` (envs committed on development/staging/production)
-- block `parity-block`, team `parity-team`
-- invited **Org Admin** `parity-admin@parity.local` — the CLI sandbox identity;
-  invite + encryption tokens land in `.state/seed.json`
+- app `parity-app` (envs committed on development/staging/production), block
+  `parity-block` connected to the app (teams are not creatable on the
+  community API — the `teams` group captures `list` only)
+- invited **Org Owner** `parity-admin@parity.local` — the CLI sandbox identity
+  (Org Owner needed for `org settings` / archive export); invite + encryption
+  tokens land in `.state/seed.json`
+
+`seed.ts` awaits every dispatch (no timer races) and, after `COMMIT_ENVS`,
+verifies the committed env state contains `PARITY_KEY1/2/3` with the expected
+values; `setup.sh` only writes `.state/seed.sql` after that check passes
+(`SEED VERIFY ok: ...`).
 
 The DB is snapshotted (`mysqldump`) after seeding; **every capture run restores
 the snapshot first**, so runs see fresh equivalent API state.
@@ -120,31 +145,68 @@ unchanged before/after (contents never printed).
 container (the "different port space" option from the brief) — no case is
 CI-only.
 
-## Capture + determinism
+## Capture + determinism + replay
 
 ```
 scripts/parity/capture.sh [OUT_DIR]   # default fixtures/
-scripts/parity/verify.sh              # two runs -> diff -> must be empty
+scripts/parity/verify.sh              # 2 captures + diff + replay + isolation
+scripts/parity/replay.sh [FIXTURES]   # replay committed corpus with the TS CLI
 ```
 
-Per case the harness records `spec.json` (argv/stdin/env/cwd), `stdout.txt`,
-`stderr.txt`, `exit-code`. Container env: `NO_TTY=1 TERM=dumb NO_COLOR=1
-COLUMNS=100` (deterministic width, no spinner frames, no ANSI), stdin closed
+**Order contract (critical).** Case execution order is the order in
+`cases.json`. `normalize.js` preserves it in `manifest.json` (never sorts) and
+replay MUST follow it: several cases are stateful and depend on earlier ones —
+`apps/list` before `apps/create`, `branch/list` before `branch/create`,
+`local-keys/list` before `local-keys/create`, `envs/set` before `envs/commit`,
+`versions/list` after the seeded commit. Replaying alphabetically changes API
+state and invalidates fixtures.
+
+Per case the harness records `spec.json` (argv/stdin/env/cwd/artifacts),
+`stdout.txt`, `stderr.txt`, `exit-code`, and `files/` for plaintext side-effect
+artifacts. `spec.json` is **fully resolved at capture time** (no
+`{{seed.*}}`/`{{workdir}}` placeholders; cwd/artifact paths are the sandbox
+paths actually used), so a Go harness can execute it mechanically. Container
+env: `NO_TTY=1 TERM=dumb NO_COLOR=1 COLUMNS=100 SHELL=/bin/bash`, stdin closed
 (prompts fail fast rather than hang), per-case timeout 90 s.
 
 Determinism bar: two `capture.sh` runs against fresh equivalent API state
 (snapshot restore) produce **byte-identical** fixtures after normalization.
+Replay bar: `replay.sh` re-executes `spec.json` in `manifest.json` order against
+fresh equivalent state, normalizes with the same rules, and `diff -r` against
+the committed fixtures must be empty (the property 1.3's CI enforces for the Go
+binary).
+
+### `--json` (auto-mode) coverage
+
+The corpus includes machine-readable `--json` cases (auto-mode: JSON on stdout,
+prompts disabled — the CLI contract the Go port must match byte-for-byte after
+scrubbing) alongside the human-readable text cases. Covered groups: accounts,
+aliases, apps, blocks, branch, cli-keys, devices, envs (list/show/commit),
+local-keys, logs, rbac, servers, teams, users, versions (see
+`cases.json`; each `-json` case id). Notable uses: `envs commit --json` skips
+the interactive confirm and actually commits (the text path would abort on the
+closed-stdin prompt), `logs --auth --json` exercises the org-scope read with
+`pageSize: 100` (the community API schema requires a `loggableTypes` filter).
+
+### Side-effect artifacts
+
+`files/` captures deterministic plaintext artifacts written by a case:
+`envs/export` -> `export.json`, `init/attach-app` -> `.envkey`. The archives
+export writes an **encrypted** archive whose key is random per run; the binary
+file is excluded (stdout carries the scrubbed path/key), see "Encrypted blobs".
 
 ### Scrub rules (applied by normalize.js, in order)
 
 | rule | matches | replaced with |
 |------|---------|---------------|
 | home-path | `/sandbox` | `<home>` |
+| cli-path | `/cli/envkey-cli.js` (`completion` output) | `<cli-path>` |
 | uuid | any UUID (org/user/device/app/env/branch ids) | `<uuid>` |
 | iso-timestamp | `2026-01-01T00:00:00.000Z` | `<timestamp>` |
 | datetime | `2026-01-01 00:00[:00]` | `<timestamp>` |
 | date | `2026-01-01` (archive filenames) | `<date>` |
-| epoch-ms | 13-digit epoch | `<epoch-ms>` |
+| epoch-ms | 13-digit epoch | fixed `1700000000000` (type-preserving; scrubbed JSON stays parseable) |
+| ip | dotted IPv4 (logs client IP) | `<ip>` |
 | relative-time | `N minutes ago` | `<relative-time>` |
 | envkey-triple | `64hex-22alnum[-host]` | `<envkey>` |
 | encryption-token | `identityHash_encryptionKey` | `<encryption-token>` |
@@ -157,6 +219,9 @@ Determinism bar: two `capture.sh` runs against fresh equivalent API state
 | uptime | `up ...` (core status) | `up <uptime>` |
 | pid | `pid: N` | `pid <pid>` |
 
+`spec.json`, `exit-code`, and the manifest are not scrubbed: they contain no
+volatile values and must stay byte-exact for replay.
+
 ### Encrypted blobs / key bundles
 
 EnvKey encrypts each object with per-branch random key material, so raw
@@ -168,35 +233,36 @@ ENVKEYs) is scrubbed to `<envkey>`/`<encryption-token>`/`<secret>` per the
 rules above. The Go port must reproduce the same scrubbed plaintext-equivalent
 output; byte-level encryption parity is explicitly out of scope (random keys).
 
-## Coverage (21 groups / 35 cases)
+## Coverage (21 groups / 55 cases, 21 with `--json`)
 
 One meaningful case per group at minimum; write commands exercised on the
-seeded state; several groups carry an extra read or write case. See
-`fixtures/manifest.json` (authoritative) and `cases.json` (matrix).
+seeded state; `--json` (auto-mode) variants for every group whose command
+implements `autoModeOut`. See `fixtures/manifest.json` (authoritative order +
+list) and `cases.json` (matrix).
 
 | group | cases | notes |
 |-------|-------|-------|
-| accounts | list, device-settings | signed-in sandbox device |
-| aliases | show | top-level `show` alias |
-| apps | list, create, collaborators | create is a write on the throwaway API |
-| archives | export | writes org archive inside sandbox |
-| blocks | list, create | `list` captures a 2.5.0 bundle crash (see below); create is the meaningful case |
-| branch | list, create | create then list ordering is matrix order |
-| cli-keys | list, create | create hits 2.5.0 `-1` device-limit check (see below) |
+| accounts | list, list-json, device-settings | signed-in sandbox device |
+| aliases | show, show-json | top-level `show` alias |
+| apps | list, list-json, create, create-json, collaborators, collaborators-json | create is a write on the throwaway API |
+| archives | export, export-json | writes org archive inside sandbox (encrypted file excluded) |
+| blocks | list, create, create-json | `list` captures a 2.5.0 bundle crash (see below); create is the meaningful case |
+| branch | list, list-json, create | list runs before create (order contract) |
+| cli-keys | list, list-json, create | create hits 2.5.0 `-1` device-limit check (see below) |
 | completion | check | needs `.bashrc` in sandbox HOME (harness provides) |
 | core | status | sandbox core process (isolated container) |
-| devices | list | owner + sandbox device |
-| envs | list, show, set, commit, export | write path: set + commit |
+| devices | list, list-json | owner + sandbox device |
+| envs | ls, ls-json, show, show-json, set, commit, export | commit is `--json` (skips prompt, actually commits); export captures `files/export.json` |
 | hosts | resync-failover | community API: no handler (error path) |
-| init | attach-app | attaches seeded app in a fresh workdir |
-| local-keys | list, create | key material scrubbed |
-| logs | host-logs | community API rejects payload (error path) |
-| org | settings | Org Owner invite required |
-| rbac | org-roles, app-roles, environment-roles | |
-| servers | list, create | server ENVKEY scrubbed |
-| teams | list | community API: list works, create has no handler |
-| users | list | owner + invited admin/basic |
-| versions | list | seed commit history |
+| init | attach-app, attach-app-json | attaches seeded app in workdir; captures `files/.envkey` |
+| local-keys | list, list-json, create | key material scrubbed |
+| logs | auth-json, host-logs | `--auth --json` is the successful org-scope read; `--host` error path |
+| org | settings | Org Owner invite required (no autoModeOut in this command) |
+| rbac | org-roles, org-roles-json, app-roles, environment-roles | |
+| servers | list (with app arg), list-json, create | server ENVKEY scrubbed |
+| teams | list, list-json | community API: list works, create has no handler |
+| users | list, list-json | owner + invited admin/basic |
+| versions | list, list-json | seed commit history |
 
 ### Known TS-2.5.0 / community-API quirks captured as error fixtures
 
@@ -213,8 +279,7 @@ port must decide bug-for-bug parity per case (1.3 contract below):
 - `hosts resync-failover`: community API has no failover handler ("No handler
   matched the API action type").
 - `logs --host`: community API rejects the CLI payload ("Invalid payload").
-  `logs` is still covered because the TS output (empty totals JSON + error) is
-  the oracle behavior.
+  The successful logs path is covered by `logs --auth --json`.
 
 ## Stack bring-up evidence
 
@@ -223,6 +288,7 @@ $ curl -s http://localhost:3014/                       -> API OK
 $ curl -sk https://localdev-community.envkey.com:2999/ -> API OK
 $ scripts/parity/verify.sh
 DETERMINISM OK: two capture runs byte-identical
+REPLAY OK: corpus replayed byte-identically with the TS CLI in documented order
 STATE ISOLATION OK: real ~/.envkey + ~/.config/envkey checksum unchanged before/after
 ```
 
@@ -231,15 +297,34 @@ STATE ISOLATION OK: real ~/.envkey + ~/.config/envkey checksum unchanged before/
 
 A Go binary replays the corpus by:
 
-1. same stack: `up.sh` + restore `.state/seed.sql` (same seeded state);
-2. same sandbox: fresh container (or fresh netns with free 19047/19049) with
-   fresh `HOME`, pointed at `localdev-community.envkey.com:2999`
-   (equivalent of `ENVKEY_CLOUD_PROD_HOST`), mkcert CA trusted;
-3. same setup: sign in a fresh device `parity-device` with `.state/seed.json`
-   invite tokens (Go equivalent of `accounts accept-invite`);
-4. for each `fixtures/<group>/<case>/spec.json`: run the Go binary with the
-   same argv/stdin/env/cwd, apply the **same normalize.js scrub rules** to its
-   output, and diff against `stdout.txt`/`stderr.txt`/`exit-code`.
+1. **same stack**: `up.sh` then restore `.state/seed.sql` (fresh equivalent
+   API state; `setup.sh` regenerates it via API boot migrations + `seed.ts`);
+2. **same sandbox** (mechanics that affect fixture bytes):
+   - throwaway container (or netns) with **free ports 19047/19048/19049**,
+     `--hostname envkey-parity` (this is the default device name printed by
+     `accounts list`/`device-settings`), fresh `HOME=/sandbox`;
+   - `--add-host localdev-community.envkey.com:host-gateway`,
+     `NO_TTY=1 TERM=dumb NO_COLOR=1 COLUMNS=100 SHELL=/bin/bash`,
+     `ENVKEY_CLOUD_PROD_HOST=localdev-community.envkey.com:2999`,
+     `NODE_EXTRA_CA_CERTS=<mkcert rootCA>` (the Go client needs the
+     `localdev-community.envkey.com` API host override + trusted CA or an
+     equivalent `insecure` flag for this local dev cert);
+   - a shell init file exists in `$HOME/.bashrc` (completion case);
+3. **same setup**: fresh device sign-in exactly as `fixtures/manifest.json#setup`:
+   `accounts accept-invite --invite-token <seed.json:inviteToken>
+   --encryption-token <seed.json:encryptionToken> --name parity-device`.
+   The replay sandbox does **not** reuse the TS device file store/keys — both
+   sides create a fresh device via the seeded invite (device id/timestamps are
+   scrubbed). This is exactly what `replay.sh` does;
+4. **same order**: iterate `fixtures/manifest.json` groups/cases in listed
+   order (capture order, stateful — never alphabetical) and for each
+   `fixtures/<group>/<case>/spec.json` run the Go binary with its resolved
+   `argv`, `stdin`, `env`, `cwd`; copy/compare `spec.artifacts` as `files/`;
+5. **same normalization**: apply `normalize.js` scrub rules to stdout/stderr
+   and artifacts, then diff against `stdout.txt`/`stderr.txt`/`exit-code`/
+   `files/`. `spec.json` + `exit-code` are byte-exact (not scrubbed). For the
+   known error fixtures compare exit code + scrubbed stdout only (JS stack
+   frames excluded).
 
 CI note: the container approach is CI-portable (docker + repo mount +
 `--add-host host-gateway`); the `/etc/hosts` + host seed steps only apply to
@@ -248,7 +333,8 @@ container network.
 
 ## Adding cases
 
-Append to `cases.json` (`{group, id, argv, stdin?, env?, cwd?}`; `{{seed.*}}`
-placeholders substitute from `.state/seed.json`, `cwd: "{{workdir}}"` = fixed
-per-case sandbox workdir), run `capture.sh` + `verify.sh`, commit regenerated
-`fixtures/`.
+Append to `cases.json` (`{group, id, argv, stdin?, env?, cwd?, artifacts?,
+note?}`; `{{seed.*}}` placeholders substitute from `.state/seed.json`,
+`cwd: "{{workdir}}"` = fixed per-case sandbox workdir; insert cases in
+execution order and keep read-before-write), run `setup.sh` if seed state
+changed, then `capture.sh` + `verify.sh`, commit regenerated `fixtures/`.

@@ -3,7 +3,7 @@
   "id": "show",
   "argv": [
     "show",
-    "{{seed.appName}}",
+    "parity-app",
     "development"
   ]
 }

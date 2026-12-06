@@ -20,6 +20,7 @@ import {
   getTestId,
 } from "../../public/app/test_core/src/test_core";
 import { getDefaultOrgSettings } from "@core/lib/client/defaults";
+import { getEnvWithMeta } from "@core/lib/client/envs";
 import { getActiveVerificationsWithEmail } from "@api_shared/models/email_verifications";
 import { query } from "@api_shared/db";
 import { graphTypes, getEnvironmentsByEnvParentId } from "@core/lib/graph";
@@ -144,7 +145,7 @@ const main = async () => {
   );
 
   // --- envs: import + commit fixed values (gives versions history) ---
-  dispatch(
+  res = await dispatch(
     {
       type: Client.ActionType.IMPORT_ENVIRONMENT,
       payload: {
@@ -159,7 +160,8 @@ const main = async () => {
     ownerId,
     store
   );
-  dispatch(
+  ok("IMPORT_ENVIRONMENT", res);
+  res = await dispatch(
     {
       type: Client.ActionType.CREATE_ENTRY_ROW,
       payload: {
@@ -175,7 +177,7 @@ const main = async () => {
     ownerId,
     store
   );
-  await new Promise((r) => setTimeout(r, 500));
+  ok("CREATE_ENTRY_ROW", res);
   res = await dispatch(
     {
       type: Client.ActionType.COMMIT_ENVS,
@@ -188,6 +190,29 @@ const main = async () => {
     store
   );
   ok("COMMIT_ENVS", res);
+
+  // verify the committed state actually contains the seeded values (no race:
+  // setup.sh only snapshots after this check passes)
+  const committed = getEnvWithMeta(getState(ownerId, store), {
+    envParentId: app.id,
+    environmentId: development.id,
+  }).variables as Record<string, { val: string } | undefined>;
+  const expected: Record<string, string> = {
+    PARITY_KEY1: "parity-value-1",
+    PARITY_KEY2: "parity-value-2",
+    PARITY_KEY3: "parity-value-3",
+  };
+  for (const [k, v] of Object.entries(expected)) {
+    if (committed[k]?.val !== v) {
+      console.error(
+        `SEED VERIFY FAILED: ${k} expected ${JSON.stringify(
+          v
+        )} got ${JSON.stringify(committed[k])}`
+      );
+      process.exit(1);
+    }
+  }
+  console.log("SEED VERIFY ok: committed envs contain PARITY_KEY1/2/3");
 
   // --- block ---
   res = await dispatch(

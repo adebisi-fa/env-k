@@ -4,6 +4,6 @@
   "argv": [
     "apps",
     "collaborators",
-    "{{seed.appName}}"
+    "parity-app"
   ]
 }

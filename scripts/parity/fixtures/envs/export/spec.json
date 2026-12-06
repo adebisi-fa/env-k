@@ -4,8 +4,11 @@
   "argv": [
     "envs",
     "export",
-    "{{seed.appName}}",
+    "parity-app",
     "development",
-    "<home>/export.json"
+    "/sandbox/export.json"
+  ],
+  "artifacts": [
+    "/sandbox/export.json"
   ]
 }

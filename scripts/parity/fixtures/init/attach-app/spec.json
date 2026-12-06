@@ -3,7 +3,10 @@
   "id": "attach-app",
   "argv": [
     "init",
-    "{{seed.appName}}"
+    "parity-app"
   ],
-  "cwd": "{{workdir}}"
+  "cwd": "/sandbox/work-init-attach-app",
+  "artifacts": [
+    "/sandbox/work-init-attach-app/.envkey"
+  ]
 }
