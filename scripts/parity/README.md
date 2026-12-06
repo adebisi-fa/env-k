@@ -18,7 +18,8 @@ scripts/parity/
   seed.ts        seeds deterministic org state via the in-process core client engine
   cases.json     case matrix (order = capture order = replay order)
   capture.sh     one capture run: reset DB to snapshot -> sandboxed TS CLI -> fixtures
-  replay.sh      replay fixtures/manifest.json + spec.json in order -> diff (TS self-check)
+  replay.sh      replay fixtures/manifest.json + spec.json in order -> diff (TS or candidate CLI)
+  selfcheck.sh   gate proof: TS corpus passes, one-byte altered fixture fails
   run_cases.js   runs inside the container (core + accept-invite + cases or replay specs)
   normalize.js   scrub rules + manifest generation
   verify.sh      2 captures diff + replay + state-isolation proof
@@ -150,7 +151,8 @@ CI-only.
 ```
 scripts/parity/capture.sh [OUT_DIR]   # default fixtures/
 scripts/parity/verify.sh              # 2 captures + diff + replay + isolation
-scripts/parity/replay.sh [FIXTURES]   # replay committed corpus with the TS CLI
+scripts/parity/replay.sh [FIXTURES]   # replay committed corpus (TS CLI default)
+scripts/parity/selfcheck.sh           # altered-fixture FAIL + TS PASS proof
 ```
 
 **Order contract (critical).** Case execution order is the order in
@@ -331,6 +333,87 @@ CI note: the container approach is CI-portable (docker + repo mount +
 `--add-host host-gateway`); the `/etc/hosts` + host seed steps only apply to
 the host-side seeding, which CI can replace by running `seed.ts` in the same
 container network.
+
+## Candidate CLI entrypoint (Go port)
+
+The sandbox runner treats the CLI as an entrypoint array, not a hardcoded
+script:
+
+- `run_cases.js` reads **`PARITY_CLI`** = JSON array
+  `[executable, ...leadingArgs]`, default
+  `["node", "/cli/envkey-cli.js"]` (the TS 2.5.0 self-check). Each case's
+  `argv` is appended after the leading args; the setup `accept-invite` and the
+  final `core stop` use the same entrypoint. The entrypoint is echoed in the
+  replay log.
+- `replay.sh` keeps the TS default and adds the candidate form:
+
+  ```
+  replay.sh [FIXTURES_DIR] [--cli-exec HOST_PATH] [--cli-arg ARG]...
+  ```
+
+  `--cli-exec` mounts the binary's directory read-only at `/candidate` and runs
+  `/candidate/<basename>`; every `--cli-arg` becomes a leading arg. The binary
+  must be self-contained (a static Go build is ideal): it sees `/cli` (TS
+  bundle), `/fixtures`, `/parity`, `/out`, and its own directory. No flags means
+  the committed-corpus TS self-check (`REPLAY OK`). Exit codes: `0` zero diff,
+  `1` diff or infrastructure failure, `2` bad invocation.
+
+  Example (Go candidate built by a later cluster task):
+
+  ```
+  scripts/parity/replay.sh --cli-exec public/app/client/cli-go/envk
+  ```
+
+`capture.sh` keeps the TS CLI (it produces the oracle); only replay accepts a
+candidate. The core process remains the TS bundle: the parity stack contract is
+a fresh device signing into the same core/API, and the Go CLI talks to the same
+local core HTTP surface.
+
+## CI parity job (`.github/workflows/cli-parity.yml`)
+
+Triggers: `pull_request` and `push` scoped to `scripts/parity/**`,
+`public/app/client/cli-go/**` (future) and the workflow file; `workflow_dispatch`
+with inputs `candidate` (`ts` default | path to a prebuilt executable | https
+URL) and `candidate_args` (space-separated leading args); `workflow_call` with
+the same inputs, so a later cli-go build job can call this workflow instead of
+duplicating it.
+
+Job (ubuntu-latest, Node 24): install mkcert (pinned release download; the CA is
+generated but never installed into the system trust store) -> generate the local
+proxy certificate into `public/resources/local_proxy/certs` -> `npm ci
+--legacy-peer-deps` at the repo root and in `public/app` -> `up.sh` -> `setup.sh`
+(fresh DB, boot migrations, seed, snapshot) -> resolve the candidate (download a
+URL / absolutize a path) -> `replay.sh [--cli-exec ...]`. Any normalized diff
+fails the job. `CAROOT` is set once at job level and shared by `setup.sh` (host
+seed) and `replay.sh` (sandbox CA mount).
+
+Local equivalent of every step except the GitHub-only ones
+(`actions/checkout`, `actions/setup-node`, and the runner's mkcert binary
+download): `npm ci --legacy-peer-deps` (root and `public/app`), the mkcert cert
+command, `up.sh`, `setup.sh`, `replay.sh`. The candidate-resolution shell (path
+absolutization and URL download from a local HTTP server) and the replay-arg
+assembly were also simulated locally with the TS wrapper as candidate.
+
+**Not proven on GitHub Actions yet** (task 1.3 landed without a push): a green
+workflow run, runner docker / `--add-host host-gateway` behavior, npm
+install duration/cache, and the action steps themselves. Locally proven: the TS
+default replay, a mounted wrapper candidate (entrypoint + leading args via both
+path and URL resolution), and the self-check below.
+
+## Self-check proof (altered fixture must fail)
+
+```
+scripts/parity/selfcheck.sh [FIXTURES_DIR]
+```
+
+1. replays the committed corpus with the TS default -> expects exit 0;
+2. copies the corpus to a temp dir, appends **one byte** to
+   `accounts/list-json/stdout.txt`, replays the copy -> expects exit 1, a
+   `REPLAY FAIL`, and a diff naming that file.
+
+The committed fixtures are checksummed before/after and never modified. This is
+the failure proof for the CI gate, run through the same `replay.sh` the workflow
+calls.
 
 ## Adding cases
 

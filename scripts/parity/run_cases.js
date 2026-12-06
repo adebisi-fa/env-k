@@ -13,11 +13,42 @@
 // spec.json is fully resolved (no placeholders): a Go harness can execute it
 // mechanically. {{seed.*}} substitution happens against /seed.json at capture
 // time; {{workdir}} resolves per case.
+//
+// Candidate CLI entrypoint (Go port): PARITY_CLI is a JSON array
+// [executable, ...leadingArgs]. Default = the TS CLI self-check:
+// ["node", "/cli/envkey-cli.js"]. replay.sh mounts a host binary and sets this;
+// every case argv is appended after the leading args. Exit-code semantics are
+// unchanged. The core process stays the TS bundle (the parity stack contract).
 const { spawn, spawnSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 
-const CLI = "/cli/envkey-cli.js";
+const DEFAULT_CLI = ["node", "/cli/envkey-cli.js"];
+
+const parseCliEntrypoint = () => {
+  const raw = process.env.PARITY_CLI;
+  if (!raw) return DEFAULT_CLI;
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    throw new Error(`PARITY_CLI is not JSON: ${raw}`);
+  }
+  if (
+    !Array.isArray(parsed) ||
+    parsed.length === 0 ||
+    parsed.some((part) => typeof part !== "string" || part === "")
+  ) {
+    throw new Error(
+      `PARITY_CLI must be a non-empty JSON array of strings: ${raw}`
+    );
+  }
+  return parsed;
+};
+
+const CLI_ENTRYPOINT = parseCliEntrypoint();
+const CLI = CLI_ENTRYPOINT[0];
+const CLI_LEAD_ARGS = CLI_ENTRYPOINT.slice(1);
 const CORE = "/cli/envkey-core.js";
 const OUT = "/out";
 const RAW = path.join(OUT, "_raw");
@@ -65,7 +96,7 @@ const alive = () =>
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const runCli = (argv, { cwd, stdin, env } = {}) => {
-  const res = spawnSync("node", [CLI, ...argv], {
+  const res = spawnSync(CLI, [...CLI_LEAD_ARGS, ...argv], {
     cwd,
     input: stdin ?? "",
     env: { ...process.env, ...(env ?? {}) },
@@ -85,6 +116,7 @@ const write = (file, data) => fs.writeFileSync(file, data);
 const main = async () => {
   fs.rmSync(RAW, { recursive: true, force: true });
   fs.mkdirSync(RAW, { recursive: true });
+  console.log(`cli entrypoint: ${JSON.stringify(CLI_ENTRYPOINT)}`);
   // completion check needs a shell init file in the sandbox home
   fs.mkdirSync(process.env.HOME, { recursive: true });
   if (!fs.existsSync(path.join(process.env.HOME, ".bashrc"))) {
@@ -177,7 +209,10 @@ const main = async () => {
   }
 
   // stop sandbox core
-  spawnSync("node", [CLI, "core", "stop"], { encoding: "buffer", timeout: 30000 });
+  spawnSync(CLI, [...CLI_LEAD_ARGS, "core", "stop"], {
+    encoding: "buffer",
+    timeout: 30000,
+  });
   spawnSync("kill", ["-TERM", String(core.pid)]);
   // container runs as root; hand the output tree to the host user
   spawnSync("chown", ["-R", "1000:1000", "/out"]);

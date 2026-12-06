@@ -13,6 +13,11 @@ mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 
 [ -f "$HERE/.state/seed.sql" ] || { echo "no seed snapshot; run setup.sh first" >&2; exit 1; }
+CA_ROOT=${CAROOT:-$HOME/.local/share/mkcert}
+[ -f "$CA_ROOT/rootCA.pem" ] || {
+  echo "no mkcert CA at $CA_ROOT/rootCA.pem; run up.sh prerequisites or set CAROOT" >&2
+  exit 1
+}
 "$HERE/up.sh"
 
 docker exec -i envkey_community_mysql8 mysql envkey_development_community \
@@ -42,7 +47,7 @@ docker run -d --name envkey-parity-capture --hostname envkey-parity \
   -v "$PUBLIC/app/core/build/worker.js":/worker/worker.js:ro \
   -v "$HERE":/parity:ro \
   -v "$HERE/.state/seed.json":/seed.json:ro \
-  -v "$HOME/.local/share/mkcert/rootCA.pem":/parity-ca.pem:ro \
+  -v "$CA_ROOT/rootCA.pem":/parity-ca.pem:ro \
   -v "$OUT":/out \
   -e HOME=/sandbox \
   -e WORKER_PATH=/worker/worker.js \

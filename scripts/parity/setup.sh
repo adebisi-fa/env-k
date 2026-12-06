@@ -25,7 +25,7 @@ if [ ! -f "$PUBLIC/app/core/build/worker.js" ]; then
 fi
 
 (cd "$PUBLIC/app/tests" &&
-  NODE_EXTRA_CA_CERTS="${HOME}/.local/share/mkcert/rootCA.pem" \
+  NODE_EXTRA_CA_CERTS="${CAROOT:-$HOME/.local/share/mkcert}/rootCA.pem" \
   TS_NODE_PROJECT=tsconfig.json \
   npx ts-node --transpile-only -r tsconfig-paths/register "$HERE/seed.ts")
 
