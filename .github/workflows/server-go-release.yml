@@ -81,10 +81,11 @@ jobs:
         include:
           - os: ubuntu-latest
             artifact: envkey-server-linux-amd64
+          # arm64 macOS runners are not available to this repo's plan; the
+          # darwin-arm64 binary is still built + signed, and macOS execution is
+          # covered by the x86_64 runner.
           - os: macos-13 # x86_64
             artifact: envkey-server-darwin-amd64
-          - os: macos-14 # arm64
-            artifact: envkey-server-darwin-arm64
           - os: windows-latest
             artifact: envkey-server-windows-amd64.exe
     runs-on: ${{ matrix.os }}
