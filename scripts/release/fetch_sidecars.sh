@@ -8,7 +8,9 @@
 # Since task 5.2 (port-cli-to-go) the desktop no longer fetches the CLI from
 # upstream: scripts/release/build_sidecar.sh builds it from cli-go. This script
 # keeps fetching `envkey-source` (still upstream, pinned) and can still fetch
-# the frozen TS CLI 2.5.0 as a fallback until the 6.1 cut-over.
+# the frozen TS CLI 2.5.0 as a local fallback. No CI path uses that fallback:
+# desktop-release.yml always passes --source-only, and the TS CLI is retained
+# only as the parity oracle (task 6.1, docs/ci-cli-producers.md).
 #
 # Usage: scripts/release/fetch_sidecars.sh [--source-only] [target-triple]
 #   --source-only     fetch only the envkey-source sidecar; skip the CLI

@@ -12,9 +12,9 @@
 # desktop's bundled-version check.
 #
 # The upstream `envkey-source` sidecar is NOT touched here: it stays the
-# pinned upstream artifact fetched by `fetch_sidecars.sh --source-only` until
-# the 6.1 cut-over. The Go CLI needs no sha256 pin — it is built from the
-# checked-out source; `go version -m` on the output is the provenance check.
+# pinned upstream artifact fetched by `fetch_sidecars.sh --source-only` (that
+# tool was not ported to Go). The Go CLI needs no sha256 pin — it is built from
+# the checked-out source; `go version -m` on the output is the provenance check.
 #
 # Native targets are executed (`--version`) as a runtime proof; cross-targets
 # get the static build-metadata proof (GOOS/GOARCH/CGO_ENABLED).

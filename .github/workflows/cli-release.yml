@@ -16,6 +16,10 @@
 # the linux artifact; it is wired only because the Go binary passes that corpus
 # locally (task 3.4/4.1 reports).
 #
+# Task 6.1: the Go CLI is the only CLI producer in CI. The first build step
+# runs scripts/release/check_cli_producers.sh, which fails if any workflow
+# reintroduces a TypeScript CLI release build. See docs/ci-cli-producers.md.
+#
 # The `publish` job runs only after every signed build leg AND parity pass,
 # re-verifies all eight assets against minisign-fork.pub, and creates the
 # `cli-v<ver>` GitHub Release with `contents: write`. A red or partial build
@@ -72,6 +76,11 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      # Task 6.1: fail closed if any workflow reintroduces a TS CLI release
+      # path (the TS CLI source stays only as the parity oracle).
+      - name: Guard (Go CLI is the only CLI producer)
+        run: scripts/release/check_cli_producers.sh
 
       # go.mod's `go 1.22` is the language floor, not the release toolchain
       # (1.22 is EOL). Pin the toolchain the artifacts were proven with; bump
