@@ -106,6 +106,41 @@ source-IP firewall test can't work behind the local nginx proxy (the server sees
 the proxy IP, not a controllable client IP). Treat that as a known env skip; the
 Go server must match the TS baseline on everything else.
 
+### Against the Go server
+
+Leave the TS stack on `:3014`/`:2999` alone and put a second nginx in front of the
+Go server, so both are reachable at once and the Go one can be diffed against the
+TS baseline:
+```bash
+mkdir -p /tmp/opencode/nginx-go && cat > /tmp/opencode/nginx-go/default.conf <<'EOF'
+server {
+    listen 443 ssl;
+    ssl_certificate /etc/nginx/certs/localhost.pem;
+    ssl_certificate_key /etc/nginx/certs/localhost-key.pem;
+    server_name localdev-community.envkey.com;
+    client_max_body_size 0;
+    location / { proxy_http_version 1.1;
+        proxy_set_header Host localdev-community.envkey.com:2998;
+        proxy_pass http://172.17.0.1:3111; }
+}
+EOF
+docker run -d --name nginx-go-local -p 2998:443 \
+  -v <main>/public/resources/local_proxy/certs:/etc/nginx/certs:ro \
+  -v /tmp/opencode/nginx-go:/etc/nginx/conf.d:ro nginx:alpine
+```
+Then run the Go server on `:3111` with the community env and use
+`DOMAIN=localdev-community.envkey.com:2998`. Unimplemented actions answer 404 and
+are logged as `unrouted action: envkey/api/...` — `grep 'unrouted action' | sort |
+uniq -c` after a full run is the inventory of what the next cluster must port.
+
+## Graph-action patch golden (C5)
+
+`gen_patch_golden.mjs` writes `fixtures-patch/{before,after,patch}.json`: a real
+user graph, a mutated copy, and the patch `rfc6902`'s `createPatch` produces
+between them. `internal/jsonpatch` is compared against it, so the diff every graph
+action answers with is verified against the library rather than against a
+transcription of it.
+
 ## Permitted-graph fixtures (C3)
 
 `capture_graph.ts` records `getUserGraph(orgGraph, userId, deviceId)` for every

@@ -42,6 +42,18 @@
 
 ## 5. Apps and blocks (C4)
 
+> Progress: the graph-action engine is ported — `graphaction.run` checks each
+> sub-action's `graphUpdatedAt`, loads and snapshots the org graph, authorizes and
+> applies each sub-action, diffs the graphs into transaction items, refreshes the
+> org's derived counters and answers with the RFC 6902 diff of the caller's user
+> graph (`internal/jsonpatch`, verified against `rfc6902` itself). `CREATE_APP` is
+> the first action on it. A full jest run against the Go server reaches every
+> suite and is blocked on exactly one action type, `BULK_GRAPH_ACTION`; the next
+> sub-actions to port, in the order the suite needs them, are
+> `CREATE_DEVICE_GRANT`/`ACCEPT_DEVICE_GRANT` (every test's device approval), then
+> the env actions. `graphScopes` are not ported, so each graph action loads the
+> whole org graph.
+
 - [ ] 5.1 Port the app and block actions (connect/disconnect/reorder, permission intersection) and verify the apps + blocks e2e subset passes
 
 ## 6. Envs and encrypted-key machinery (C5)
