@@ -39,12 +39,21 @@ const VOLATILE_HEADERS = new Set([
   "keep-alive",
   "content-length",
   "transfer-encoding",
+  // Express derives etag from a hash of the body; the value is an opaque
+  // caching validator, not protocol, and a Go server won't reproduce it.
+  "etag",
 ]);
 function stableHeaders(h: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
   // Sort keys: Go's net/http emits headers alphabetically, Node preserves wire
   // order, so sorting keeps the two captures byte-identical.
-  for (const k of Object.keys(h).sort()) if (!VOLATILE_HEADERS.has(k)) out[k] = h[k];
+  for (const k of Object.keys(h).sort()) {
+    const v = h[k];
+    // An empty-valued header (Go sends `Content-Type: ` when suppressing a sniff)
+    // is semantically the same as the header being absent (Express omits it).
+    if (VOLATILE_HEADERS.has(k) || v === "" || v == null) continue;
+    out[k] = v;
+  }
   return out;
 }
 
@@ -75,7 +84,12 @@ function normalize(obj: any): any {
   if (Array.isArray(obj)) return obj.map(normalize);
   if (obj && typeof obj === "object") {
     const out: any = {};
-    for (const [k, v] of Object.entries(obj)) out[k] = normalize(v);
+    for (const [k, v] of Object.entries(obj)) {
+      // Node stack traces are a debug field, not protocol — a Go server can't
+      // reproduce them, so drop them from the captured body.
+      if (k === "stack" && typeof v === "string" && /\n\s+at\s/.test(v)) continue;
+      out[k] = normalize(v);
+    }
     return out;
   }
   return obj;
@@ -115,7 +129,7 @@ async function captureRequest(name: string, method: string, path: string, body?:
             response: {
               status: res.statusCode || 0,
               headers: stableHeaders(res.headers as Record<string, string>),
-              body: resBody,
+              body: resBody && typeof resBody === "object" ? normalize(resBody) : resBody,
               rawBody: data,
             },
           });

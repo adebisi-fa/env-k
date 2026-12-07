@@ -29,6 +29,9 @@ const arg = (flag: string, dflt?: string) =>
 const baselineDir = arg("--baseline", "scripts/parity-server/fixtures/");
 const candidateDir = arg("--candidate", "scripts/parity-server/fixtures-replay/");
 const file = arg("--file", "http.json");
+// Optional comma-separated subset — a cluster gate compares only the routes that
+// cluster implements (later clusters add their fixtures to the baseline).
+const only = arg("--only") ? new Set(arg("--only").split(",")) : null;
 
 interface Fixture {
   name: string;
@@ -56,7 +59,8 @@ const baseline = load(baselineDir);
 const candidate = load(candidateDir);
 
 let diffs = 0;
-const names = [...new Set([...baseline.keys(), ...candidate.keys()])].sort();
+let names = [...new Set([...baseline.keys(), ...candidate.keys()])].sort();
+if (only) names = names.filter((n) => only.has(n));
 for (const name of names) {
   const b = baseline.get(name);
   const c = candidate.get(name);

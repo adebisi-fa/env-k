@@ -55,6 +55,31 @@ For each cluster in `tasks.md`:
 4. Capture the same set from the Go server and run `compare.ts` → must be `PARITY OK`.
 5. Run the cluster's slice of the jest e2e suite (`public/app/tests`) against the Go server.
 
+A cluster gate compares only the routes that cluster implements — pass the fixture
+names with `--only a,b,c` so not-yet-ported routes don't fail the diff.
+
+## Go server
+
+`public/app/server-go` (module `github.com/envkey/envkey/public/app/server-go`).
+Run it and capture:
+
+```bash
+(cd public/app/server-go && go build -o /tmp/envkey-server-go .)
+/tmp/envkey-server-go --port 3002
+npx ts-node scripts/parity-server/capture.ts --port 3002 --out scripts/parity-server/fixtures-go/
+```
+
+C0 gate (static + error-fallback surface):
+
+```bash
+npx ts-node scripts/parity-server/compare.ts \
+  --baseline scripts/parity-server/fixtures/ --candidate scripts/parity-server/fixtures-go/ \
+  --only health,db-health,root,action-invalid,action-missing-type,fetch-get,fetch-head,route-404
+```
+
+`public/app/server-go/internal/server/server_test.go` mirrors these fixtures as
+fast `httptest` unit checks (no live server needed).
+
 ## Notes
 
 - In a git **worktree**, symlink the main checkout's deps first:
