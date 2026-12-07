@@ -118,8 +118,12 @@
 > keys/blobs, the non-block fetchResult), `CHECK_ENVKEY`, and
 > `CREATE/DELETE_LOCAL_KEY`. Verified end-to-end: keyable_parents 6/6, and the
 > envs sub-environment test runs the real `envkey-source` binary against
-> `/fetch`. Still open: the block keyable-parent path (`blockKeyableParents`,
-> block fetchResult), revoke, and the trusted-root update action.
+> `/fetch`. The block path is also ported (block skey prefix + orderIndex,
+> block authorization, block entries in fetchResult, keyable handling in
+> UPDATE_ENVS). The blocks "manage connections" e2e still shows empty envkey
+> fetches because the client sends no keyableParents in these commits — an
+> upstream client-state question. Still open: revoke and the trusted-root
+> update action.
 
 ## 8. Invites, device grants, and recovery keys (C7)
 
