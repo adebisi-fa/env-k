@@ -60,7 +60,7 @@ var keyableParentEnvTypes = []string{"env", "inheritanceOverrides", "localOverri
 // app|userId). blockId/orderIndex are the deferred block path.
 func KeyableParentItems(orgID, envkeyIDPart, keyableParentID, generatedEnvkeyID string,
 	update *GeneratedEnvkeyUpdate, g map[string]*db.Object, encryptedByID string,
-	encryptedByPubkey, trustChain json.RawMessage, now int64) db.ObjectTransactionItems {
+	encryptedByPubkey, trustChain json.RawMessage, now int64, blockID string) db.ObjectTransactionItems {
 	var items db.ObjectTransactionItems
 	kp := g[keyableParentID]
 	if kp == nil {
@@ -71,16 +71,32 @@ func KeyableParentItems(orgID, envkeyIDPart, keyableParentID, generatedEnvkeyID 
 		return items
 	}
 
+	var orderIndex *int64
+	if blockID != "" {
+		v := blockSortVal(g, bodyStrOf(kp, "appId"), blockID)
+		orderIndex = &v
+	}
 	add := func(envType string, data json.RawMessage, envParentID, environmentID string, inheritsEnvironmentID string) {
 		skey := envType
-		var secondaryIndex *string
+		if blockID != "" {
+			skey = blockID + "|" + skey
+		}
+		var secondaryIndex, tertiaryIndex *string
 		if inheritsEnvironmentID != "" {
 			skey += "|" + inheritsEnvironmentID
 			si := "inheritanceOverrides|" + envParentID + "|" + inheritsEnvironmentID
 			secondaryIndex = &si
+			if blockID != "" {
+				ti := "inheritanceOverrides|" + blockID + "|" + inheritsEnvironmentID
+				tertiaryIndex = &ti
+			}
 		} else if envType == "localOverrides" && bodyStrOf(kp, "type") == "localKey" {
 			si := "localOverrides|" + bodyStrOf(kp, "userId") + "|" + bodyStrOf(kp, "appId")
 			secondaryIndex = &si
+			if blockID != "" {
+				ti := "localOverrides|" + bodyStrOf(kp, "userId") + "|" + blockID
+				tertiaryIndex = &ti
+			}
 		}
 		body := map[string]any{
 			"type":                  "generatedEnvkeyEncryptedKey",
@@ -102,8 +118,15 @@ func KeyableParentItems(orgID, envkeyIDPart, keyableParentID, generatedEnvkeyID 
 		if bodyStrOf(kp, "type") == "localKey" {
 			body["userId"] = bodyStrOf(kp, "userId")
 		}
+		if blockID != "" {
+			body["blockId"] = blockID
+			if orderIndex != nil {
+				body["orderIndex"] = *orderIndex
+			}
+		}
 		items.Puts = append(items.Puts, db.Put{
 			Pkey: "envkey|" + envkeyIDPart, Skey: skey, SecondaryIndex: secondaryIndex,
+			TertiaryIndex: tertiaryIndex, OrderIndex: orderIndex,
 			Body: body, Data: data, CreatedAt: now, UpdatedAt: now,
 		})
 	}
@@ -139,7 +162,21 @@ func KeyableParentItems(orgID, envkeyIDPart, keyableParentID, generatedEnvkeyID 
 		}
 		var environmentID string
 		if envType == "localOverrides" && bodyStrOf(kp, "type") == "localKey" {
-			environmentID = bodyStrOf(kp, "appId") + "|" + bodyStrOf(kp, "userId")
+			if blockID != "" {
+				environmentID = blockID + "|" + bodyStrOf(kp, "userId")
+			} else {
+				environmentID = bodyStrOf(kp, "appId") + "|" + bodyStrOf(kp, "userId")
+			}
+		} else if blockID != "" {
+			blockEnv := blockEnvironmentFor(g, bodyStrOf(kp, "appId"), blockID, bodyStrOf(kp, "environmentId"))
+			if blockEnv == nil {
+				continue
+			}
+			if bodyBoolOf(blockEnv, "isSub") && envType == "env" {
+				environmentID = bodyStrOf(blockEnv, "parentEnvironmentId")
+			} else {
+				environmentID = bodyStrOf(blockEnv, "id")
+			}
 		} else if bodyBoolOf(appEnv, "isSub") && envType == "env" {
 			environmentID = bodyStrOf(appEnv, "parentEnvironmentId")
 		} else {
@@ -148,4 +185,79 @@ func KeyableParentItems(orgID, envkeyIDPart, keyableParentID, generatedEnvkeyID 
 		add(envType, data, bodyStrOf(appEnv, "envParentId"), environmentID, "")
 	}
 	return items
+}
+
+// blockEnvironmentFor returns the connected block environment matching the keyable
+// parent's environment (by role/sub-name composite).
+func blockEnvironmentFor(g map[string]*db.Object, appID, blockID, environmentID string) *db.Object {
+	envs := graph.NewCtx(g).ConnectedBlockEnvironmentsForApp(appID, blockID, environmentID, "")
+	if len(envs) == 0 {
+		return nil
+	}
+	return envs[0]
+}
+
+// blockSortVal mirrors getBlockSortVal's app-to-block case (the appBlock order).
+func blockSortVal(g map[string]*db.Object, appID, blockID string) int64 {
+	for _, ab := range graph.GraphTypes(g)["appBlocks"] {
+		if bodyStrOf(ab, "appId") == appID && bodyStrOf(ab, "blockId") == blockID {
+			switch v := ab.Body["orderIndex"].(type) {
+			case float64:
+				return int64(v)
+			case int64:
+				return v
+			}
+		}
+	}
+	return 0
+}
+
+// authorizeKeyableParentBlockUpdate mirrors authorizeKeyableParentUpdate's block
+// branch: crypto on the app env (and parent) plus the overlapping block env, write
+// for env updates, read/write for overrides, and block locals rules.
+func authorizeKeyableParentBlockUpdate(gc *graph.Ctx, a *EnvAuthInfo, kp *db.Object,
+	update *GeneratedEnvkeyUpdate, blockID string) error {
+	appEnv := gc.G[bodyStrOf(kp, "environmentId")]
+	var parentEnv *db.Object
+	if appEnv != nil && bodyBoolOf(appEnv, "isSub") {
+		parentEnv = gc.G[bodyStrOf(appEnv, "parentEnvironmentId")]
+	}
+	envs := gc.ConnectedBlockEnvironmentsForApp(bodyStrOf(kp, "appId"), blockID,
+		bodyStrOf(kp, "environmentId"), "")
+	var blockEnv, blockParentEnv *db.Object
+	if len(envs) > 0 {
+		blockEnv = envs[0]
+		if bodyBoolOf(blockEnv, "isSub") {
+			blockParentEnv = gc.G[bodyStrOf(blockEnv, "parentEnvironmentId")]
+		}
+	}
+	for _, e := range []*db.Object{appEnv, parentEnv, blockEnv, blockParentEnv} {
+		if e != nil && !bodyBoolOf(e, "upgradedCrypto-2.1.0") {
+			return api.Err("2.1.0 crypto upgrade required", 426)
+		}
+	}
+	cur := gc.EnvironmentPermissions(bodyStrOf(kp, "environmentId"), a.UserID)
+	if update.Env != nil && !cur["write"] {
+		return api.Err("Unauthorized", 403)
+	}
+	for envID := range update.InheritanceOverrides {
+		p := gc.EnvironmentPermissions(envID, a.UserID)
+		if (a.Action == "GENERATE_KEY" || a.Action == "CONNECT_BLOCK") && !p["read"] {
+			return api.Err("Unauthorized", 403)
+		} else if !p["write"] {
+			return api.Err("Unauthorized", 403)
+		}
+	}
+	if update.LocalOverrides != nil {
+		if bodyStrOf(kp, "type") != "localKey" {
+			return api.Err("Unauthorized", 403)
+		}
+		if bodyStrOf(kp, "userId") != a.UserID {
+			perms := gc.ConnectedAppPermissionsIntersectionForBlock(blockID, a.UserID)
+			if !perms["app_write_user_locals"] {
+				return api.Err("Unauthorized", 403)
+			}
+		}
+	}
+	return nil
 }

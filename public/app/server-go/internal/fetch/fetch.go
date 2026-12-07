@@ -4,6 +4,7 @@ package fetch
 
 import (
 	"encoding/json"
+	"sort"
 	"strings"
 
 	"github.com/envkey/envkey/public/app/server-go/internal/api"
@@ -89,10 +90,55 @@ func Response(generatedEnvkey *db.Object, keys []db.Object, blobsByComposite map
 		break
 	}
 
+	// block entries: one response block per blockId, sorted by orderIndex
+	type blockResp struct {
+		id   string
+		ord  int64
+		body map[string]any
+	}
+	var blocks []*blockResp
+	blockByID := map[string]*blockResp{}
+	blockOf := func(id string, order int64) *blockResp {
+		if b, ok := blockByID[id]; ok {
+			return b
+		}
+		b := &blockResp{id: id, ord: order, body: map[string]any{}}
+		blockByID[id] = b
+		blocks = append(blocks, b)
+		return b
+	}
+
 	for i := range keys {
 		key := &keys[i]
-		if str(key, "blockId") != "" {
-			continue // ponytail: block path with the block keyable parents
+		if blockID := str(key, "blockId"); blockID != "" {
+			blob := blobsByComposite[Composite(key)]
+			if blob == nil {
+				continue
+			}
+			var order int64
+			switch v := key.Body["orderIndex"].(type) {
+			case float64:
+				order = int64(v)
+			case int64:
+				order = v
+			}
+			b := blockOf(blockID, order)
+			switch str(key, "envType") {
+			case "env":
+				b.body["env"] = keyableBlobFields(key, blob)
+			case "localOverrides":
+				b.body["locals"] = keyableBlobFields(key, blob)
+			case "subEnv":
+				b.body["subEnv"] = keyableBlobFields(key, blob)
+			case "inheritanceOverrides":
+				overrides, _ := b.body["inheritanceOverrides"].(map[string]any)
+				if overrides == nil {
+					overrides = map[string]any{}
+					b.body["inheritanceOverrides"] = overrides
+				}
+				overrides[str(key, "inheritsEnvironmentId")] = keyableBlobFields(key, blob)
+			}
+			continue
 		}
 		blob := blobsByComposite[Composite(key)]
 		if blob == nil {
@@ -111,6 +157,14 @@ func Response(generatedEnvkey *db.Object, keys []db.Object, blobsByComposite map
 			}
 			overrides[str(key, "inheritsEnvironmentId")] = keyableBlobFields(key, blob)
 		}
+	}
+	if len(blocks) > 0 {
+		sort.SliceStable(blocks, func(i, j int) bool { return blocks[i].ord < blocks[j].ord })
+		out := make([]map[string]any, 0, len(blocks))
+		for _, b := range blocks {
+			out = append(out, b.body)
+		}
+		response["blocks"] = out
 	}
 	return response
 }

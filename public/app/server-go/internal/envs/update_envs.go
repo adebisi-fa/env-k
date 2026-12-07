@@ -57,11 +57,42 @@ var UpdateEnvs = graphaction.Handler{
 			return res, err
 		}
 		res.Items = items
+
+		// env material for existing generated envkeys (keys.keyableParents /
+		// blockKeyableParents) rides with UPDATE_ENVS; the generated envkey ids
+		// are real here, not placeholders
+		if p.Keys != nil {
+			var raw struct {
+				TrustChain json.RawMessage `json:"encryptedByTrustChain"`
+			}
+			json.Unmarshal(payload, &raw)
+			var pubkey json.RawMessage
+			if c.Auth.OrgUserDevice != nil {
+				pubkey, _ = c.Auth.OrgUserDevice.Body["pubkey"].(json.RawMessage)
+			}
+			for kpID, updates := range p.Keys.KeyableParents {
+				for geID, update := range updates {
+					kpItems := blob.KeyableParentItems(c.OrgID(), geID, kpID, geID, update, g,
+						encryptedByID, pubkey, raw.TrustChain, now, "")
+					res.Items = db.Merge(res.Items, kpItems)
+				}
+			}
+			for blockID, kps := range p.Keys.BlockKeyableParents {
+				for kpID, updates := range kps {
+					for geID, update := range updates {
+						kpItems := blob.KeyableParentItems(c.OrgID(), geID, kpID, geID, update, g,
+							encryptedByID, pubkey, raw.TrustChain, now, blockID)
+						res.Items = db.Merge(res.Items, kpItems)
+					}
+				}
+			}
+		}
 		return res, nil
 	},
 }
 
 // usersOf returns keys.users (nil-safe).
+
 func usersOf(p *blob.EnvParams) map[string]map[string]map[string]*blob.DeviceEnvParams {
 	if p.Keys == nil {
 		return nil

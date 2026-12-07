@@ -84,10 +84,26 @@ func AuthorizeEnvsUpdate(gc *graph.Ctx, a *EnvAuthInfo, p *EnvParams) error {
 			}
 		}
 
-		// ponytail: block keyable parents need getConnectedBlockEnvironmentsForApp;
-		// add with the block-server e2e path.
 		if len(p.Keys.BlockKeyableParents) > 0 {
-			return api.Err("Unauthorized", 403)
+			if !p.EncryptedByTrustChain {
+				return api.Err("Unauthorized", 403)
+			}
+			for blockID, kps := range p.Keys.BlockKeyableParents {
+				if gc.G[blockID] == nil {
+					return api.Err("Unauthorized", 403)
+				}
+				for kpID, updates := range kps {
+					kp := gc.G[kpID]
+					if kp == nil {
+						return api.Err("Unauthorized", 403)
+					}
+					for _, update := range updates {
+						if err := authorizeKeyableParentBlockUpdate(gc, a, kp, update, blockID); err != nil {
+							return err
+						}
+					}
+				}
+			}
 		}
 
 		if p.Keys.NewDevice != nil {

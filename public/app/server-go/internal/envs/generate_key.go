@@ -32,15 +32,16 @@ var GenerateKey = graphaction.Handler{
 	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (graphaction.Result, error) {
 		var res graphaction.Result
 		var p struct {
-			AppId                 string          `json:"appId"`
-			EnvkeyIdPart          string          `json:"envkeyIdPart"`
-			EncryptedPrivkey      json.RawMessage `json:"encryptedPrivkey"`
-			KeyableParentId       string          `json:"keyableParentId"`
-			KeyableParentType     string          `json:"keyableParentType"`
-			Pubkey                json.RawMessage `json:"pubkey"`
-			SignedTrustedRoot     json.RawMessage `json:"signedTrustedRoot"`
-			Keys                  *blob.EnvKeys   `json:"keys"`
-			EncryptedByTrustChain json.RawMessage `json:"encryptedByTrustChain"`
+			AppId                 string                          `json:"appId"`
+			EnvkeyIdPart          string                          `json:"envkeyIdPart"`
+			EncryptedPrivkey      json.RawMessage                 `json:"encryptedPrivkey"`
+			KeyableParentId       string                          `json:"keyableParentId"`
+			KeyableParentType     string                          `json:"keyableParentType"`
+			Pubkey                json.RawMessage                 `json:"pubkey"`
+			SignedTrustedRoot     json.RawMessage                 `json:"signedTrustedRoot"`
+			Keys                  *blob.EnvKeys                   `json:"keys"`
+			Blobs                 map[string]*blob.EnvParentBlobs `json:"blobs"`
+			EncryptedByTrustChain json.RawMessage                 `json:"encryptedByTrustChain"`
 		}
 		if err := json.Unmarshal(payload, &p); err != nil {
 			return res, api.Err("invalid payload", 400)
@@ -128,7 +129,7 @@ var GenerateKey = graphaction.Handler{
 
 		// env material encrypted for the envkey, then the same authorizeEnvsUpdate
 		// the TS runs against the updated graph
-		if p.Keys != nil && len(p.Keys.KeyableParents) > 0 {
+		if p.Keys != nil && (len(p.Keys.KeyableParents) > 0 || len(p.Keys.BlockKeyableParents) > 0) {
 			ep := &blob.EnvParams{Keys: p.Keys, EncryptedByTrustChain: p.EncryptedByTrustChain != nil}
 			encByID := c.Auth.EncryptedByID()
 			a := &blob.EnvAuthInfo{OrgID: orgID, UserID: c.UserID(),
@@ -136,6 +137,15 @@ var GenerateKey = graphaction.Handler{
 			if err := blob.AuthorizeEnvsUpdate(graph.NewCtx(g), a, ep); err != nil {
 				return res, err
 			}
+			// the action also carries the encrypted env blobs for the keyable
+			// parent; process them once (the keys half is per-envkey below)
+			epBlobs := &blob.EnvParams{Blobs: p.Blobs, Keys: &blob.EnvKeys{}}
+			blobItems, err := blob.EnvParamsItems("GENERATE_KEY", orgID, encByID, nil, epBlobs, g, now)
+			if err != nil {
+				return res, err
+			}
+			res.Items = db.Merge(res.Items, blobItems)
+
 			var pubkey json.RawMessage
 			if c.Auth.OrgUserDevice != nil {
 				pubkey, _ = c.Auth.OrgUserDevice.Body["pubkey"].(json.RawMessage)
@@ -143,8 +153,17 @@ var GenerateKey = graphaction.Handler{
 			for kpID, updates := range p.Keys.KeyableParents {
 				for _, update := range updates {
 					items := blob.KeyableParentItems(orgID, envkeyIDPart, kpID, id, update, g,
-						encByID, pubkey, p.EncryptedByTrustChain, now)
+						encByID, pubkey, p.EncryptedByTrustChain, now, "")
 					res.Items = db.Merge(res.Items, items)
+				}
+			}
+			for blockID, kps := range p.Keys.BlockKeyableParents {
+				for kpID, updates := range kps {
+					for _, update := range updates {
+						items := blob.KeyableParentItems(orgID, envkeyIDPart, kpID, id, update, g,
+							encByID, pubkey, p.EncryptedByTrustChain, now, blockID)
+						res.Items = db.Merge(res.Items, items)
+					}
 				}
 			}
 		}
