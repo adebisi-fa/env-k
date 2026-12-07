@@ -22,6 +22,9 @@ type EnvAuthInfo struct {
 	// carries no deviceId there, so the deviceLike checks are skipped.
 	NewDeviceUser string
 	EncryptedByID string
+	// SkipTargetChecks is set for GRANT_APP_ACCESS, whose target permissions are
+	// computed from accessParams upstream (the caller's checks already ran).
+	SkipTargetChecks bool
 }
 
 // actions where the acting device may write envs it merely has read access to
@@ -199,18 +202,31 @@ func authorizeEnvUpdate(gc *graph.Ctx, a *EnvAuthInfo, update *EnvUpdate,
 	if (update.Env != nil || update.Meta != nil || update.Inherits != nil) && !canWrite {
 		return api.Err("Unauthorized", 403)
 	}
-	if update.Env != nil && (!has(cur, "read") || !has(tgt, "read")) {
-		return api.Err("Unauthorized", 403)
+	check := func(perm string) error {
+		if !has(cur, perm) || (!a.SkipTargetChecks && !has(tgt, perm)) {
+			return api.Err("Unauthorized", 403)
+		}
+		return nil
 	}
-	if update.Meta != nil && (!has(cur, "read_meta") || !has(tgt, "read_meta")) {
-		return api.Err("Unauthorized", 403)
+	if update.Env != nil {
+		if err := check("read"); err != nil {
+			return err
+		}
 	}
-	if update.Inherits != nil && (!has(cur, "read_inherits") || !has(tgt, "read_inherits")) {
-		return api.Err("Unauthorized", 403)
+	if update.Meta != nil {
+		if err := check("read_meta"); err != nil {
+			return err
+		}
 	}
-	if (update.Changesets != nil || update.ChangesetsById != nil) &&
-		(!has(cur, "read_history") || !has(tgt, "read_history")) {
-		return api.Err("Unauthorized", 403)
+	if update.Inherits != nil {
+		if err := check("read_inherits"); err != nil {
+			return err
+		}
+	}
+	if update.Changesets != nil || update.ChangesetsById != nil {
+		if err := check("read_history"); err != nil {
+			return err
+		}
 	}
 
 	for inheritsID := range update.InheritanceOverrides {
