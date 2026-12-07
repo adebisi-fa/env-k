@@ -219,7 +219,15 @@
 
 - [ ] 12.1 Add a cross-compile release job (`CGO_ENABLED=0`, win/mac-x64/mac-arm64/linux) producing the signed server binary + `.minisig`, and verify CI artifacts run on each target OS
 - [ ] 12.2 Point deploy/release at the Go binary with a signature check and retire the webpack bundle from the shipped artifact (TS server retained as oracle), and verify a fresh deploy serves the full e2e suite green and the deploy docs are updated
-- [ ] 12.3 Confirm the 66 unregistered cloud-only action types return 404 matching TS, and verify the unregistered-type fixture set diffs clean
+- [x] 12.3 Confirm the 66 unregistered cloud-only action types return 404 matching TS, and verify the unregistered-type fixture set diffs clean
+
+> Done: the vendored enum has 149 action types and 72 are unregistered in this
+> fork (the design doc's 66 predates a few additions). New
+> `scripts/parity-server/unregistered_actions.py` enumerates every type, asks
+> the TS oracle which ones 404 with "No handler matched the API action type",
+> and diffs TS vs Go on status + error name/message/code (TS's development-only
+> `stack` is normalized out). Both the live comparison and the committed
+> `unregistered_actions.fixture.json` check are clean for all 72.
 - [ ] 12.4 Add the Go SQL migration runner (`envkey-server-go migrate`, three-state: greenfield apply `schema.sql` / legacy **adoption** at freeze point V `202303110000000_dev_index` (upstream `main`) / managed increments; `schema_migrations` table + `GET_LOCK` serialization), generate `schema.sql` from a fully-migrated reference DB, and verify all three paths against throwaway MySQL (empty → migrated; knex-migrated → adopted with no DDL; managed → increments apply)
 - [ ] 12.5 Add the CI schema-diff guard (two same-version MySQL containers, knex `migrate.latest()` vs Go baseline+migrations, normalized `information_schema` fingerprint diff), and verify it fails on a one-sided migration and passes when both sides match
 

@@ -1,0 +1,794 @@
+{
+  "envkey/api/CHECK_SCIM_PROVIDER": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CLOUD_BILLING_CANCEL_SUBSCRIPTION": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CLOUD_BILLING_CHECK_PROMOTION_CODE": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CLOUD_BILLING_CHECK_V1_PENDING_UPGRADE": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CLOUD_BILLING_FETCH_INVOICES": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CLOUD_BILLING_INVOICE_CREATED": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CLOUD_BILLING_LOAD_PRODUCTS": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CLOUD_BILLING_PAYMENT_FAILED": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CLOUD_BILLING_PAYMENT_SUCCEEDED": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CLOUD_BILLING_SUBSCRIBE_PRODUCT": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CLOUD_BILLING_UPDATE_PAYMENT_METHOD": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CLOUD_BILLING_UPDATE_SETTINGS": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CLOUD_BILLING_UPDATE_SUBSCRIPTION": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CLOUD_BILLING_UPDATE_SUBSCRIPTION_QUANTITY": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CREATE_APP_BLOCK_GROUP": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CREATE_APP_GROUP_BLOCK": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CREATE_APP_GROUP_BLOCK_GROUP": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CREATE_APP_GROUP_USER": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CREATE_APP_GROUP_USER_GROUP": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CREATE_APP_USER_GROUP": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CREATE_EXTERNAL_AUTH_INVITE_SESSION": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CREATE_EXTERNAL_AUTH_SESSION": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CREATE_GROUP": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CREATE_GROUP_MEMBERSHIP": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CREATE_ORG_SAML_PROVIDER": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CREATE_SCIM_PROVISIONING_PROVIDER": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/CREATE_SCIM_USER": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/DELETE_APP_BLOCK_GROUP": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/DELETE_APP_GROUP_BLOCK": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/DELETE_APP_GROUP_BLOCK_GROUP": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/DELETE_APP_GROUP_USER": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/DELETE_APP_GROUP_USER_GROUP": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/DELETE_APP_USER_GROUP": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/DELETE_EXTERNAL_AUTH_PROVIDER": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/DELETE_GROUP": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/DELETE_GROUP_MEMBERSHIP": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/DELETE_INCLUDED_APP_ROLE": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/DELETE_SCIM_PROVISIONING_PROVIDER": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/DELETE_SCIM_USER": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/FETCH_ORG_STATS": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/GET_EXTERNAL_AUTH_ORGS": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/GET_EXTERNAL_AUTH_PROVIDERS": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/GET_EXTERNAL_AUTH_SESSION": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/GET_EXTERNAL_AUTH_USERS": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/GET_SCIM_USER": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/INIT_SELF_HOSTED": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/INTEGRATIONS_VANTA_CREATE_EXTERNAL_AUTH_SESSION": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/INTEGRATIONS_VANTA_GET_EXTERNAL_AUTH_SESSION": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/INTEGRATIONS_VANTA_OAUTH_CALLBACK": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/INTEGRATIONS_VANTA_REMOVE_CONNECTION": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/LIST_INVITABLE_SCIM_USERS": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/LIST_SCIM_USERS": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/OAUTH_CALLBACK": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/RBAC_CREATE_APP_ROLE": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/RBAC_CREATE_INCLUDED_APP_ROLE": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/RBAC_CREATE_ORG_ROLE": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/RBAC_DELETE_APP_ROLE": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/RBAC_DELETE_ORG_ROLE": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/RBAC_UPDATE_APP_ROLE": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/RBAC_UPDATE_ORG_ROLE": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/RENAME_GROUP": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/REORDER_APP_BLOCK_GROUPS": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/REORDER_APP_GROUP_BLOCKS": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/REORDER_APP_GROUP_BLOCK_GROUPS": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/REORDER_GROUP_MEMBERSHIPS": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/SAML_ACS_CALLBACK": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/SELF_HOSTED_RESYNC_FAILOVER": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/UNSUBSCRIBE_CLOUD_LIFECYCLE_EMAILS": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/UPDATE_LICENSE": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/UPDATE_ORG_SAML_SETTINGS": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/UPDATE_SCIM_PROVISIONING_PROVIDER": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  },
+  "envkey/api/UPDATE_SCIM_USER": {
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "No handler matched the API action type",
+        "name": "Error"
+      },
+      "type": "error"
+    },
+    "status": 404
+  }
+}
