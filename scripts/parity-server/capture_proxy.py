@@ -1,4 +1,4 @@
-import http.server, ssl, urllib.request, urllib.error, json, os, sys
+import http.server, ssl, urllib.request, urllib.error, json, os, sys, subprocess
 
 # TLS capture proxy for diffing the real client against the TS oracle and the Go
 # server: run one test through it twice (TARGET=http://127.0.0.1:3014 vs
@@ -54,6 +54,19 @@ class H(http.server.BaseHTTPRequestHandler):
                 kinds = []
                 payload = resp.get("payload") or resp
                 if isinstance(payload, dict):
+                    # mid-run DB snapshot: which rows back this response?
+                    if os.environ.get("DUMP") == "1" and isinstance(payload.get("envs"), dict):
+                        org = payload.get("orgId") or ""
+                        if org:
+                            q = ("SELECT pkey, skey FROM objects WHERE pkey LIKE 'encryptedKeys|%s%%'"
+                                 % org)
+                            try:
+                                out = subprocess.run(["docker","exec","envkey_community_mysql8",
+                                    "mysql","-u","root","envkey_development_community","-N","-e",q],
+                                    capture_output=True, text=True, timeout=10).stdout
+                                LOG.write(f"DB envkeyRows for {org}:\n{out}")
+                            except Exception as e:
+                                LOG.write(f"DB dump-err {e}\n")
                     if "envs" in payload:
                         ek = (payload.get("envs") or {}).get("keys") or {}
                         kinds.append("envs.keys=%d" % len(ek))
