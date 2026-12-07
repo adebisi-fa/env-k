@@ -1,0 +1,86 @@
+{
+  "publicKey": "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+  "secretKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8DoQe/884Qvh1w3RjnS8CZZ+TWMJulDV8d3IZkElUxuA==",
+  "sigs": [
+    {
+      "text": "",
+      "detached": "nKU1eVMGVNXD33cInvRe2mE+L+32cOlr7axGOVBOWEXvS5XVeTB3Iz3RaBeyUy6cVSWHKnOkrXS3WTaangXBAg==",
+      "sealed": "nKU1eVMGVNXD33cInvRe2mE+L+32cOlr7axGOVBOWEXvS5XVeTB3Iz3RaBeyUy6cVSWHKnOkrXS3WTaangXBAg=="
+    },
+    {
+      "text": "hello",
+      "detached": "4af8qUqDUSeIW5ni66cz1u5b9dxGPtg4Xrbx3KoRF8DxUXUKEPRvWzeWqRIDV49wLIXGfDNLVomlFihNSZ9xDw==",
+      "sealed": "4af8qUqDUSeIW5ni66cz1u5b9dxGPtg4Xrbx3KoRF8DxUXUKEPRvWzeWqRIDV49wLIXGfDNLVomlFihNSZ9xD2hlbGxv"
+    },
+    {
+      "text": "identityHash-value|emailToken-value",
+      "detached": "eFNisr+qQjzk4IL/uI4zdO1Ca1YFsFma64n2rih1+etRQq0fSoQg3yCCGiAmQhgjcaGwntVYS5ysTDsDytM8DQ==",
+      "sealed": "eFNisr+qQjzk4IL/uI4zdO1Ca1YFsFma64n2rih1+etRQq0fSoQg3yCCGiAmQhgjcaGwntVYS5ysTDsDytM8DWlkZW50aXR5SGFzaC12YWx1ZXxlbWFpbFRva2VuLXZhbHVl"
+    },
+    {
+      "text": "[\"identityHash-value\",\"emailToken-value\"]",
+      "detached": "d2RwE03yCbSiNu+5G9IBjs0Q4T52puDo0ZX19HCy+ddf9jWE/28OkvMi38wGQtn/fAvHKQEHK76rgjE6imyABQ==",
+      "sealed": "d2RwE03yCbSiNu+5G9IBjs0Q4T52puDo0ZX19HCy+ddf9jWE/28OkvMi38wGQtn/fAvHKQEHK76rgjE6imyABVsiaWRlbnRpdHlIYXNoLXZhbHVlIiwiZW1haWxUb2tlbi12YWx1ZSJd"
+    },
+    {
+      "text": "unicode ✓ ünïcodé 漢字",
+      "detached": "QieFCVjaBrmQ0tniWQ3DLN5raIPllIWtraw/UB4vU9zXj8EVjF5UHT/JxogMeSwNZZoRlLh3SGS+ytL6ogB4DA==",
+      "sealed": "QieFCVjaBrmQ0tniWQ3DLN5raIPllIWtraw/UB4vU9zXj8EVjF5UHT/JxogMeSwNZZoRlLh3SGS+ytL6ogB4DHVuaWNvZGUg4pyTIMO8bsOvY29kw6kg5ryi5a2X"
+    }
+  ],
+  "pubkeys": [
+    {
+      "pubkey": {
+        "keys": {
+          "signingKey": "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+          "encryptionKey": "jIIOuwzPPTDxGNKowi2DpmWLJXzXMux9mRnm12oN8Xc="
+        }
+      },
+      "hash": "b0cf80bff2e6bcdf4f171753b3a793c864547bb9356fc85624b01e989df9b562"
+    },
+    {
+      "pubkey": {
+        "keys": {
+          "signingKey": "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+          "encryptionKey": "pBqyYzFVxhrPKJltBq9fu0h0vGGBDbUg7eplAN42eCg="
+        },
+        "signature": "DKCkye2G8M2PqLA+EgH2gTAzXgI2/yOy0HqVPTCvNvZVFfgBYsMHgwnBgqOkmlEdeEydDnj80FOB4iCj+lCRAA=="
+      },
+      "hash": "4d65f2b2f7ea61cc49c90ece03883d384922fcf7d50c7b9876a666f32ab42c79"
+    }
+  ],
+  "base58": [
+    {
+      "hex": "",
+      "encoded": ""
+    },
+    {
+      "hex": "00",
+      "encoded": "1"
+    },
+    {
+      "hex": "0000",
+      "encoded": "11"
+    },
+    {
+      "hex": "01",
+      "encoded": "2"
+    },
+    {
+      "hex": "ff",
+      "encoded": "5Q"
+    },
+    {
+      "hex": "00fe",
+      "encoded": "15P"
+    },
+    {
+      "hex": "0102030405",
+      "encoded": "7bWpTW"
+    },
+    {
+      "hex": "0000000000",
+      "encoded": "11111"
+    }
+  ]
+}
