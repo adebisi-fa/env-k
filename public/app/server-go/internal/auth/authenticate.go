@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	xcrypto "github.com/envkey/envkey/public/app/server-go/internal/crypto"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
@@ -250,6 +251,8 @@ func Authenticate(ctx context.Context, tx db.DBTX, p Params, ip string, now int6
 			return nil, apiErr(404, "Provider org not found")
 		}
 		if bodyStr(provider, "authSecretHash") != xcrypto.Sha256(p.Secret) {
+			// TS delays 500ms to throttle online brute force
+			time.Sleep(500 * time.Millisecond)
 			return nil, apiErr(401, "invalid bearer token credentials")
 		}
 		return &Context{

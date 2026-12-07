@@ -8,6 +8,10 @@ if (!migrationsDir) {
   console.error("MIGRATIONS_DIR required");
   process.exit(1);
 }
+if (!process.env.DATABASE_CREDENTIALS_JSON) {
+  console.error("DATABASE_CREDENTIALS_JSON required");
+  process.exit(1);
+}
 const creds = JSON.parse(process.env.DATABASE_CREDENTIALS_JSON);
 const knex = Knex({
   client: "mysql2",

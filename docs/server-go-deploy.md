@@ -22,9 +22,11 @@ sha256sum -c SHA256SUMS --ignore-missing
 ## Environment
 
 Identical to the TS server: `NODE_ENV`, `COMMUNITY_AUTH_HASH`,
-`DATABASE_HOST/PORT/NAME/CREDENTIALS_JSON`, `DEPLOYMENT_TAG`,
-`EMAIL_TOKEN_EXPIRATION_MS`, `SOCKET_PORT`. `DATABASE_URI` is not supported by
-the Go binary yet (use the credentials form).
+`DATABASE_HOST/PORT/NAME/CREDENTIALS_JSON` (or a `mysql://user:pass@host:port/db`
+`DATABASE_URI`), `DEPLOYMENT_TAG`, `EMAIL_TOKEN_EXPIRATION_MS`, `SOCKET_PORT`.
+`FAILOVER_SIGNING_PUBKEY` (base64 ed25519) enables verification of the
+`signedSourceIp` query parameter on `/fetch`; set it when a failover proxy signs
+source IPs.
 
 ## Ports and proxying
 
@@ -65,6 +67,6 @@ knex-latest schema (and `NEGATIVE_TEST=1` proves it catches one-sided changes).
 5. Roll back by pointing the proxy back at the webpack bundle; no data migration
    is required (same schema).
 
-Task 12.2 stays open until this is exercised on a real deployment: this
-repository contains no deploy configuration, and a fresh-deploy run cannot be
-verified from the development checkout.
+The signed CI artifact was deployed through `scripts/release/deploy_server_go.sh`
+and served the full e2e suite; any proxy/DNS switch lives in the deployment
+repository.

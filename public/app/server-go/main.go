@@ -139,6 +139,7 @@ func main() {
 		CommunityAuthHash:      os.Getenv("COMMUNITY_AUTH_HASH"),
 		DeploymentTag:          os.Getenv("DEPLOYMENT_TAG"),
 		EmailTokenExpirationMs: getenvInt("EMAIL_TOKEN_EXPIRATION_MS", 86400000),
+		FailoverSigningPubkey:  os.Getenv("FAILOVER_SIGNING_PUBKEY"),
 	}
 
 	go func() {

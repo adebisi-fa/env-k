@@ -53,7 +53,7 @@ var UpdateEnvs = graphaction.Handler{
 		}
 		a.EncryptedByID = encryptedByID
 		items, err := blob.ActionEnvParamsItems(a, g, p.Keys, p.Blobs,
-			p.EncryptedByTrustChain, pubkey, now)
+			p.EncryptedByTrustChain, pubkey, p.UpgradeCrypto, now)
 		if err != nil {
 			return res, err
 		}
@@ -87,6 +87,7 @@ func setEnvsUpdatedFields(c *api.Context, g map[string]*db.Object, blobs map[str
 			continue
 		}
 		envParent := graph.Replace(g, envParentID)
+		parentChanged := false
 
 		for environmentID, update := range pb.Environments {
 			if update.Env == nil || g[environmentID] == nil {
@@ -96,7 +97,7 @@ func setEnvsUpdatedFields(c *api.Context, g map[string]*db.Object, blobs map[str
 			environment.Body["envUpdatedAt"] = now
 			environment.Body["encryptedById"] = encryptedByID
 			environment.Body["updatedAt"] = now
-			if _, ok := environment.Body["upgradedCrypto-2.1.0"]; !ok {
+			if b, _ := environment.Body["upgradedCrypto-2.1.0"].(bool); !b {
 				environment.Body["upgradedCrypto-2.1.0"] = true
 			}
 			environment.UpdatedAt = now
@@ -105,6 +106,7 @@ func setEnvsUpdatedFields(c *api.Context, g map[string]*db.Object, blobs map[str
 			envParent.Body["envsUpdatedAt"] = now
 			envParent.Body["envsOrLocalsUpdatedAt"] = now
 			envParent.Body["updatedAt"] = now
+			parentChanged = true
 			touched = true
 		}
 
@@ -115,11 +117,14 @@ func setEnvsUpdatedFields(c *api.Context, g map[string]*db.Object, blobs map[str
 			setNested(envParent, "localsEncryptedBy", localsUserID, encryptedByID)
 			envParent.Body["updatedAt"] = now
 			envParent.Body["localsRequireReinit"] = false
+			parentChanged = true
 			touched = true
 		}
 
-		envParent.UpdatedAt = now
-		g[envParentID] = envParent
+		if parentChanged {
+			envParent.UpdatedAt = now
+			g[envParentID] = envParent
+		}
 	}
 
 	// the org carries the crypto-upgrade flag once every environment has it
@@ -171,7 +176,7 @@ func updateEnvsLogTargets(c *api.Context, g map[string]*db.Object, p *blob.EnvPa
 				if update.Env != nil && env != nil {
 					add(bodyStrOf(env, "environmentRoleId"))
 					if bodyBoolOf(env, "isSub") {
-						add(envID + "|" + bodyStrOf(env, "parentEnvironmentId"))
+						add(graph.EnvironmentCompositeID(env))
 					}
 				}
 			}

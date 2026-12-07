@@ -52,12 +52,35 @@ func DeleteUsersItems(orgID string, userIDs []string) db.ObjectTransactionItems 
 	return items
 }
 
+// ExpandDeleteUserIDs mirrors getDeleteUsersWithTransactionItems' invitee
+// expansion: deleting a user also deletes the pending/expired invitees they
+// invited.
+func ExpandDeleteUserIDs(g map[string]*db.Object, ids []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	var add func(string)
+	add = func(id string) {
+		if id == "" || seen[id] {
+			return
+		}
+		seen[id] = true
+		out = append(out, id)
+		for _, inv := range GraphTypes(g)["invites"] {
+			if bodyStr(inv, "invitedByUserId") == id &&
+				!nonzero(inv.Body["acceptedAt"]) && inv.DeletedAt == nil {
+				add(bodyStr(inv, "inviteeId"))
+			}
+		}
+	}
+	for _, id := range ids {
+		add(id)
+	}
+	return out
+}
+
 // DeleteUserGraph mirrors graph.deleteUser for the single-user case: drop
 // associations, clear locals bookkeeping, then either delete outright or
 // deactivate, adjusting the org counters.
-//
-// ponytail: the root-pubkey-replacement bookkeeping is only cleared for the
-// user's own device ids; revocation requests are not ported yet.
 func (c *Ctx) DeleteUserGraph(userID string, now int64) []string {
 	target := c.G[userID]
 	if target == nil {
@@ -184,6 +207,47 @@ func (c *Ctx) DeleteUserGraph(userID string, now int64) []string {
 				c.G[bodyStr(d, "id")] = dn
 				deviceLike++
 			}
+		}
+	}
+
+	// clear this user's device/generated-envkey ids from pending
+	// rootPubkeyReplacements (graph.deleteUser); drop fully processed ones
+	processedIDs := map[string]bool{}
+	for _, d := range devices {
+		processedIDs[bodyStr(d, "id")] = true
+	}
+	// generated envkeys built on the user's local keys
+	for _, ge := range byType["generatedEnvkeys"] {
+		if localKeys[bodyStr(ge, "keyableParentId")] {
+			processedIDs[bodyStr(ge, "id")] = true
+		}
+	}
+	for _, r := range byType["rootPubkeyReplacements"] {
+		processed, _ := r.Body["processedAtById"].(map[string]any)
+		changed := false
+		for id := range processedIDs {
+			if nonzero(processed[id]) {
+				delete(processed, id)
+				changed = true
+			}
+		}
+		if !changed {
+			continue
+		}
+		next := Replace(c.G, bodyStr(r, "id"))
+		next.Body["processedAtById"] = processed
+		next.Body["updatedAt"] = now
+		next.UpdatedAt = now
+		c.G[bodyStr(r, "id")] = next
+		allDone := true
+		for _, v := range processed {
+			if !nonzero(v) {
+				allDone = false
+				break
+			}
+		}
+		if allDone {
+			deleteIDs = append(deleteIDs, bodyStr(r, "id"))
 		}
 	}
 

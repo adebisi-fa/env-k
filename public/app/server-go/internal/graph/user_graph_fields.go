@@ -504,7 +504,6 @@ var orgUserDeviceFields = []string{
 	"approvedByType",
 	"deactivatedAt",
 	"isRoot",
-	"inviteId",
 }
 
 var environmentFields = []string{
@@ -522,8 +521,6 @@ var environmentFields = []string{
 	"upgradedCrypto-2.1.0",
 	"importId",
 	"requiresReinit",
-	"subName",
-	"parentEnvironmentId",
 }
 
 var environmentRoleFields = []string{
@@ -542,8 +539,6 @@ var environmentRoleFields = []string{
 	"settings",
 	"orderIndex",
 	"importId",
-	"defaultName",
-	"defaultDescription",
 }
 
 var externalAuthProviderFields = []string{
@@ -556,5 +551,4 @@ var externalAuthProviderFields = []string{
 	"authMethod",
 	"provider",
 	"orgId",
-	"samlSettingsId",
 }

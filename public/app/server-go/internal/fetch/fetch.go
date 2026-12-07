@@ -5,12 +5,14 @@ package fetch
 import (
 	"encoding/json"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/envkey/envkey/public/app/server-go/internal/api"
 
 	"github.com/envkey/envkey/public/app/server-go/internal/crypto"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
+	"github.com/envkey/envkey/public/app/server-go/internal/logs"
 )
 
 // KeyableBlobFields is Fetch.KeyableBlobFields.
@@ -61,10 +63,29 @@ func Composite(o *db.Object) string {
 
 // Response mirrors getFetchResponse for the non-block paths (the block path is
 // deferred with the block keyable parents).
-func Response(generatedEnvkey *db.Object, keys []db.Object, blobsByComposite map[string]*db.Object) map[string]any {
+func Response(generatedEnvkey *db.Object, keys []db.Object,
+	blobsByComposite map[string]*db.Object, rootPubkeyReplacements []db.Object) map[string]any {
 	response := map[string]any{
 		"type":  "fetchResult",
 		"orgId": generatedEnvkey.Pkey,
+	}
+	var replacements []map[string]any
+	for i := range rootPubkeyReplacements {
+		r := &rootPubkeyReplacements[i]
+		processed, _ := r.Body["processedAtById"].(map[string]any)
+		if r.DeletedAt != nil || processed[str(generatedEnvkey, "id")] != false {
+			continue
+		}
+		entry := map[string]any{"id": str(r, "id")}
+		for _, k := range []string{"replacingPubkeyId", "replacingPubkey", "signedReplacingTrustChain"} {
+			if v, ok := r.Body[k]; ok {
+				entry[k] = v
+			}
+		}
+		replacements = append(replacements, entry)
+	}
+	if len(replacements) > 0 {
+		response["rootPubkeyReplacements"] = replacements
 	}
 	for _, k := range []string{"encryptedPrivkey", "pubkey", "signedTrustedRoot", "v1Payload"} {
 		if v, ok := generatedEnvkey.Body[k]; ok {
@@ -183,7 +204,7 @@ func CheckEnvkey(c *api.Context) (any, db.ObjectTransactionItems, error) {
 		return nil, db.ObjectTransactionItems{}, api.Err("invalid payload", 400)
 	}
 	if p.EnvkeyIdPart == "" || strings.Contains(p.EnvkeyIdPart, "-") {
-		return nil, db.ObjectTransactionItems{}, api.Err("Not found", 404)
+		return nil, db.ObjectTransactionItems{}, api.Err("not found", 404)
 	}
 	envkey, err := db.GetDBBySecondaryIndex(c.Ctx, c.Tx, p.EnvkeyIdPart, nil, "")
 	if err != nil {
@@ -191,15 +212,34 @@ func CheckEnvkey(c *api.Context) (any, db.ObjectTransactionItems, error) {
 	}
 	if envkey == nil || envkey.DeletedAt != nil ||
 		str(envkey, "envkeyIdPartHash") != crypto.Sha256(p.EnvkeyIdPart) {
-		return nil, db.ObjectTransactionItems{}, api.Err("Not found", 404)
+		return nil, db.ObjectTransactionItems{}, api.Err("not found", 404)
 	}
 	keyableParent, err := db.GetDBBySecondaryIndex(c.Ctx, c.Tx, str(envkey, "keyableParentId"), nil, "")
 	if err != nil {
 		return nil, db.ObjectTransactionItems{}, err
 	}
 	if keyableParent == nil || keyableParent.DeletedAt != nil {
-		return nil, db.ObjectTransactionItems{}, api.Err("Not found", 404)
+		return nil, db.ObjectTransactionItems{}, api.Err("not found", 404)
 	}
+	actorID, deviceID := str(keyableParent, "id"), ""
+	if str(keyableParent, "type") == "localKey" {
+		actorID, deviceID = str(keyableParent, "userId"), str(keyableParent, "deviceId")
+	}
+	extra := map[string]any{"generatedEnvkeyId": str(envkey, "id")}
+	if v := c.Action.Meta.FetchServiceVersion; v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			extra["fetchServiceVersion"] = n
+		}
+	}
+	c.LogStatements = append(c.LogStatements, logs.Statements(logs.Params{
+		C:            c,
+		ActionType:   c.Action.Type,
+		LoggableType: "checkEnvkeyAction", LoggableType2: "authAction",
+		ResponseType: "checkResult", OrgID: envkey.Pkey,
+		ActorID: actorID, DeviceID: deviceID,
+		TargetIDs: []string{str(envkey, "appId")},
+		Extra:     extra,
+	})...)
 	return map[string]any{
 		"type":  "checkResult",
 		"appId": str(envkey, "appId"),

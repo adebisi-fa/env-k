@@ -104,7 +104,8 @@ var ConnectBlock = graphaction.Handler{
 			return api.Err("invalid payload", 400)
 		}
 		ctx := graph.NewCtx(g)
-		if g[p.AppId] == nil || g[p.BlockId] == nil {
+		if g[p.AppId] == nil || bodyStr(g[p.AppId], "type") != "app" ||
+			g[p.BlockId] == nil || bodyStr(g[p.BlockId], "type") != "block" {
 			return api.Err("Unauthorized", 403)
 		}
 		if ctx.AppBlocks[p.AppId+"|"+p.BlockId] != nil {
@@ -158,7 +159,7 @@ var ConnectBlock = graphaction.Handler{
 			res.Items = db.Merge(res.Items, items)
 		}
 		res.Items = db.Merge(res.Items, reorderItems(c, g, p.AppId))
-		res.Items = db.Merge(res.Items, keyScopeDiff(c, g))
+		res.Items = db.Merge(res.Items, keyScopeDiff(c, g, now))
 		return res, nil
 	},
 }
@@ -168,13 +169,16 @@ func envParamsItems(c *api.Context, g map[string]*db.Object, action string,
 	keys *blob.EnvKeys, blobs map[string]*blob.EnvParentBlobs,
 	trustChain json.RawMessage, now int64) (db.ObjectTransactionItems, error) {
 	var pubkey json.RawMessage
-	if c.Auth.OrgUserDevice != nil {
+	switch {
+	case c.Auth.OrgUserDevice != nil:
 		pubkey, _ = c.Auth.OrgUserDevice.Body["pubkey"].(json.RawMessage)
+	case c.Auth.User != nil:
+		pubkey, _ = c.Auth.User.Body["pubkey"].(json.RawMessage)
 	}
 	a := &blob.EnvAuthInfo{OrgID: c.OrgID(), UserID: c.UserID(),
 		OrgPermissions: c.Auth.OrgPermissions, Action: action,
 		EncryptedByID: c.Auth.EncryptedByID()}
-	return blob.ActionEnvParamsItems(a, g, keys, blobs, trustChain, pubkey, now)
+	return blob.ActionEnvParamsItems(a, g, keys, blobs, trustChain, pubkey, false, now)
 }
 
 // DeleteBlock handles DELETE_BLOCK: soft-deletes the block and its associations
@@ -224,6 +228,15 @@ var DeleteBlock = graphaction.Handler{
 			}
 		}
 		graph.DeleteGraphObjects(g, ids, now)
+		if c.Prev != nil {
+			for _, geID := range updatedGeneratedEnvkeysForBlock(c.Prev, g, p.Id) {
+				next := graph.Replace(g, geID)
+				next.Body["blobsUpdatedAt"] = now
+				next.Body["updatedAt"] = now
+				next.UpdatedAt = now
+				g[geID] = next
+			}
+		}
 
 		orgID := c.OrgID()
 		res.Items.HardDeleteScopes = []db.Scope{
@@ -238,6 +251,7 @@ var DeleteBlock = graphaction.Handler{
 
 // DisconnectBlock handles DISCONNECT_BLOCK: removes one appBlock association.
 var DisconnectBlock = graphaction.Handler{
+	ClearOrphanedLocals: true,
 	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
 		var p struct {
 			Id string `json:"id"`
@@ -279,7 +293,7 @@ var DisconnectBlock = graphaction.Handler{
 			res.Items.HardDeleteScopes = append(res.Items.HardDeleteScopes,
 				db.Scope{Pkey: "envkey|" + bodyStr(ge, "envkeyIdPart"), Scope: blockID})
 		}
-		res.Items = db.Merge(res.Items, keyScopeDiff(c, g))
+		res.Items = db.Merge(res.Items, keyScopeDiff(c, g, now))
 		return res, nil
 	},
 }
@@ -337,6 +351,9 @@ var ReorderBlocks = graphaction.Handler{
 			}
 			next := graph.Replace(g, bodyStr(ab, "id"))
 			next.Body["orderIndex"] = order
+			if n, ok := toInt64(order); ok {
+				next.OrderIndex = &n
+			}
 			next.Body["updatedAt"] = now
 			next.UpdatedAt = now
 			g[bodyStr(ab, "id")] = next
@@ -369,7 +386,7 @@ func reorderItems(c *api.Context, g map[string]*db.Object, appID string) db.Obje
 	oldOrder := map[string]float64{}
 	for _, ab := range graph.GraphTypes(c.Prev)["appBlocks"] {
 		if bodyStr(ab, "appId") == appID {
-			oldOrder[bodyStr(ab, "blockId")] = toFloat(ab.Body["orderIndex"])
+			oldOrder[bodyStr(ab, "blockId")] = orderIndexOf(ab)
 		}
 	}
 	changed := map[string]float64{}
@@ -378,7 +395,7 @@ func reorderItems(c *api.Context, g map[string]*db.Object, appID string) db.Obje
 			continue
 		}
 		blockID := bodyStr(ab, "blockId")
-		updated := toFloat(ab.Body["orderIndex"])
+		updated := orderIndexOf(ab)
 		if was, ok := oldOrder[blockID]; ok && was == updated {
 			continue
 		}
@@ -401,6 +418,75 @@ func reorderItems(c *api.Context, g map[string]*db.Object, appID string) db.Obje
 	return items
 }
 
+func orderIndexOf(o *db.Object) float64 {
+	if v, ok := o.Body["orderIndex"]; ok {
+		return toFloat(v)
+	}
+	if o.OrderIndex != nil {
+		return float64(*o.OrderIndex)
+	}
+	return 0
+}
+
+func toInt64(v any) (int64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return int64(n), true
+	case int64:
+		return n, true
+	}
+	return 0, false
+}
+
+// updatedGeneratedEnvkeysForBlock mirrors getUpdatedGeneratedEnvkeyIds: active
+// generated envkeys that pull keys from the block's environments (or the
+// connected app environments they mirror) are marked blobsUpdatedAt.
+func updatedGeneratedEnvkeysForBlock(prev, g map[string]*db.Object, blockID string) []string {
+	ctx := graph.NewCtx(prev)
+	block := prev[blockID]
+	if block == nil {
+		return nil
+	}
+	blockLocals, _ := block.Body["localsUpdatedAtByUserId"].(map[string]any)
+	connectedEnvs := map[string]bool{}
+	for _, env := range graph.GraphTypes(prev)["environments"] {
+		if bodyStr(env, "envParentId") != blockID {
+			continue
+		}
+		role := prev[bodyStr(env, "environmentRoleId")]
+		hasLocals := bodyBool(role, "hasLocalKeys") && len(blockLocals) > 0
+		if toFloat(env.Body["envUpdatedAt"]) == 0 && !hasLocals {
+			continue
+		}
+		connectedEnvs[bodyStr(env, "id")] = true
+		for _, ab := range graph.GraphTypes(prev)["appBlocks"] {
+			if bodyStr(ab, "blockId") != blockID {
+				continue
+			}
+			for _, ae := range ctx.ConnectedBlockEnvironmentsForApp(
+				bodyStr(ab, "appId"), blockID, "", bodyStr(env, "environmentRoleId")) {
+				connectedEnvs[bodyStr(ae, "id")] = true
+			}
+		}
+	}
+	parents := map[string]bool{}
+	for _, t := range []string{"servers", "localKeys"} {
+		for _, kp := range graph.GraphTypes(prev)[t] {
+			if connectedEnvs[bodyStr(kp, "environmentId")] {
+				parents[bodyStr(kp, "id")] = true
+			}
+		}
+	}
+	var out []string
+	for _, ge := range graph.GraphTypes(g)["generatedEnvkeys"] {
+		if ge.DeletedAt != nil || !parents[bodyStr(ge, "keyableParentId")] {
+			continue
+		}
+		out = append(out, bodyStr(ge, "id"))
+	}
+	return out
+}
+
 func toFloat(v any) float64 {
 	switch n := v.(type) {
 	case float64:
@@ -415,7 +501,7 @@ func toFloat(v any) float64 {
 // connect/disconnect scope: delete user-device key rows the block no longer
 // makes visible. ponytail: computes every user's key set for the org; scope it
 // to the app's users if connect/disconnect ever shows up in a profile.
-func keyScopeDiff(c *api.Context, g map[string]*db.Object) db.ObjectTransactionItems {
+func keyScopeDiff(c *api.Context, g map[string]*db.Object, now int64) db.ObjectTransactionItems {
 	if c.Prev == nil {
 		return db.ObjectTransactionItems{}
 	}
@@ -431,7 +517,7 @@ func keyScopeDiff(c *api.Context, g map[string]*db.Object) db.ObjectTransactionI
 	for id := range ids {
 		userIDs = append(userIDs, id)
 	}
-	before := blob.CurrentKeys(c.Prev, c.OrgID(), userIDs)
-	after := blob.CurrentKeys(g, c.OrgID(), userIDs)
+	before := blob.CurrentKeys(c.Prev, c.OrgID(), userIDs, now)
+	after := blob.CurrentKeys(g, c.OrgID(), userIDs, now)
 	return blob.DiffKeys(c.OrgID(), before, after)
 }

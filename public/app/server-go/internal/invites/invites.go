@@ -135,6 +135,7 @@ type invitePayload struct {
 // with its key material, the invite pointer row, org counters and the env
 // material encrypted for the invitee's future device.
 var CreateInvite = graphaction.Handler{
+	ClearOrphanedLocals: true,
 	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
 		var p invitePayload
 		if err := json.Unmarshal(payload, &p); err != nil {
@@ -149,7 +150,17 @@ var CreateInvite = graphaction.Handler{
 				return api.Err("User with email "+email+" already exists", 403)
 			}
 		}
-		if !canInvite(graph.NewCtx(g), g, c.UserID(), p.User.OrgRoleId, p.AppUserGrants) {
+		ctx := graph.NewCtx(g)
+		for _, u := range graph.GraphTypes(g)["orgUsers"] {
+			if strings.ToLower(strings.TrimSpace(bodyStr(u, "email"))) != email ||
+				bodyInt(u, "inviteAcceptedAt") != 0 || bodyBool(u, "isCreator") {
+				continue
+			}
+			if !ctx.CanManageOrgUser(c.UserID(), bodyStr(u, "id")) {
+				return api.Err("Unauthorized", 403)
+			}
+		}
+		if !canInvite(ctx, g, c.UserID(), p.User.OrgRoleId, p.AppUserGrants) {
 			return api.Err("Unauthorized", 403)
 		}
 		if p.User.ExternalAuthProviderId != "" && g[p.User.ExternalAuthProviderId] == nil {
@@ -165,6 +176,23 @@ var CreateInvite = graphaction.Handler{
 		}
 		orgID := c.OrgID()
 		email := strings.ToLower(strings.TrimSpace(p.User.Email))
+		// re-inviting an outstanding invite replaces it (and its user) rather
+		// than creating a duplicate pending user
+		var existing []string
+		for _, u := range graph.GraphTypes(g)["orgUsers"] {
+			if strings.ToLower(strings.TrimSpace(bodyStr(u, "email"))) == email &&
+				bodyInt(u, "inviteAcceptedAt") == 0 && !bodyBool(u, "isCreator") {
+				existing = append(existing, bodyStr(u, "id"))
+			}
+		}
+		if len(existing) > 0 {
+			ids := graph.ExpandDeleteUserIDs(g, existing)
+			ctx := graph.NewCtx(g)
+			for _, id := range ids {
+				ctx.DeleteUserGraph(id, now)
+			}
+			res.Items = db.Merge(res.Items, graph.DeleteUsersItems(orgID, ids))
+		}
 		userID := uid.New()
 		inviteID := uid.New()
 		deviceID := uid.New()
@@ -292,6 +320,7 @@ var CreateInvite = graphaction.Handler{
 // LoadInvite handles LOAD_INVITE: the invitee's first look, authenticated by the
 // email token + encryption token.
 var LoadInvite = graphaction.Handler{
+	ResponseType:            "loadedInvite",
 	SkipGraphUpdatedAtCheck: true,
 	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
 		if c.Auth == nil || c.Auth.Invite == nil {
@@ -334,6 +363,8 @@ var LoadInvite = graphaction.Handler{
 // AcceptInvite handles ACCEPT_INVITE: the invitee adds its first device, gets an
 // auth token, accepts the invite, and stores env material for the new device.
 var AcceptInvite = graphaction.Handler{
+	ClearOrphanedLocals: true,
+	ResponseType:        "tokenSession",
 	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
 		if c.Auth == nil || c.Auth.Invite == nil {
 			return api.Err("Unauthorized", 403)
@@ -428,6 +459,10 @@ var AcceptInvite = graphaction.Handler{
 			res.Items = db.Merge(res.Items, keyItems)
 		}
 
+		// the invite-scoped pre-encrypted keys (deviceId = inviteId) are orphaned
+		// once the device has its own rows
+		res.Items.HardDeleteScopes = append(res.Items.HardDeleteScopes,
+			db.Scope{Pkey: blob.UserEncryptedKeyPkey(orgID, inviteeID, inviteID), PkeyPrefix: true})
 		res.LogTargets = []string{inviteeID, deviceID}
 		res.HandlerContext = map[string]any{"authToken": authTokenBody, "deviceId": deviceID}
 		return res, nil

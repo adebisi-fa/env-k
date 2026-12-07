@@ -43,7 +43,7 @@ func Handler(db DB, env *api.Env, routes map[string]api.Route) http.Handler {
 	mux.HandleFunc("GET /db-health", handleDBHealth(db))
 	mux.HandleFunc("GET /{$}", handleRoot)
 	mux.HandleFunc("POST /action", handleAction(db, env, routes))
-	mux.HandleFunc("/fetch", handleFetch(db))
+	mux.HandleFunc("GET /fetch", handleFetch(db, env))
 	// "/" is the least-specific pattern: it catches everything the routes above
 	// don't, including method mismatches — matching Express's finalhandler 404
 	// rather than net/http's default 405.
@@ -161,7 +161,11 @@ func handleAction(pool DB, env *api.Env, routes map[string]api.Route) http.Handl
 			return
 		}
 		var action api.Action
-		_ = json.Unmarshal(body, &action)
+		if err := json.Unmarshal(body, &action); err != nil {
+			// express.json rejects malformed bodies with 400 before routing
+			writeError(w, http.StatusBadRequest, "Error", err.Error())
+			return
+		}
 
 		route, ok := routes[strings.TrimPrefix(action.Type, actionPrefix)]
 		if !ok {
@@ -208,7 +212,10 @@ func handleAction(pool DB, env *api.Env, routes map[string]api.Route) http.Handl
 		}
 
 		if len(c.LogStatements) == 0 {
-			c.LogStatements = fallbackLogStatements(c, resp, items)
+			// GET_SESSION's 304 is polled; the TS writes no log for it
+			if m, _ := resp.(map[string]any); m["type"] != "notModified" {
+				c.LogStatements = fallbackLogStatements(c, resp, items)
+			}
 		}
 		stmts, err := db.ObjectTransactionStatements(items, c.Now)
 		if err == nil {
@@ -250,8 +257,19 @@ func handleAction(pool DB, env *api.Env, routes map[string]api.Route) http.Handl
 		}
 		if c.Auth != nil {
 			skipDevice := c.Auth.DeviceID()
-			socket.BroadcastOrg(c.OrgID(), c.SocketActionTypes, c.UserID(), skipDevice, nil, nil)
+			socket.BroadcastOrg(c.OrgID(), c.SocketActionTypes, c.UserID(), skipDevice,
+				c.SocketUserIDs, nil)
 			socket.BroadcastEnvkeys(c.OrgID(), updatedEnvkeys)
+		}
+		if c.SocketClear != nil {
+			switch {
+			case c.SocketClear.DeviceID != "":
+				socket.ClearDevice(c.SocketClear.OrgID, c.SocketClear.UserID, c.SocketClear.DeviceID)
+			case c.SocketClear.UserID != "":
+				socket.ClearUser(c.SocketClear.OrgID, c.SocketClear.UserID)
+			default:
+				socket.ClearOrg(c.SocketClear.OrgID)
+			}
 		}
 
 		status := http.StatusOK
@@ -264,19 +282,42 @@ func handleAction(pool DB, env *api.Env, routes map[string]api.Route) http.Handl
 
 // handleFetch serves GET/HEAD /fetch: the envkey bearer read path. Mirrors the
 // TS fetch route + FETCH_ENVKEY handler for the non-block paths.
-func handleFetch(database DB) http.HandlerFunc {
+func handleFetch(database DB, env *api.Env) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		isHead := r.Method == http.MethodHead
-		notFound := func() {
+		notFound := func(handlerLevel bool) {
 			if isHead {
 				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			if handlerLevel {
+				// fetcher's ApiError("not found", 404): name "Error"
+				writeError(w, http.StatusNotFound, "Error", "not found")
 				return
 			}
 			writeError(w, http.StatusNotFound, "Not found", "Not found")
 		}
 		envkeyIDPart := r.URL.Query().Get("envkeyIdPart")
 		if envkeyIDPart == "" || strings.Contains(envkeyIDPart, "-") {
-			notFound()
+			notFound(false)
+			return
+		}
+		ip := clientIP(r)
+		// failover proxies sign the real source IP; HEAD always requires it
+		if signed := r.URL.Query().Get("signedSourceIp"); signed != "" {
+			if env.FailoverSigningPubkey == "" {
+				writeJSON(w, http.StatusInternalServerError,
+					map[string]any{"message": "Server misconfigured or unsupported for failover"})
+				return
+			}
+			msg, ok := crypto.Open(signed, env.FailoverSigningPubkey)
+			if !ok {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"message": "Bad request"})
+				return
+			}
+			ip = string(msg)
+		} else if isHead {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"message": "Bad request"})
 			return
 		}
 		ctx := r.Context()
@@ -287,12 +328,12 @@ func handleFetch(database DB) http.HandlerFunc {
 		}
 		if generatedEnvkey == nil || generatedEnvkey.DeletedAt != nil ||
 			bodyStrOf(generatedEnvkey, "envkeyIdPartHash") != crypto.Sha256(envkeyIDPart) {
-			notFound()
+			notFound(true)
 			return
 		}
 		if ips := anyStrings(generatedEnvkey.Body["allowedIps"]); ips != nil &&
-			!auth.IPMatchesAny(clientIP(r), ips) {
-			notFound()
+			!auth.IPMatchesAny(ip, ips) {
+			notFound(true)
 			return
 		}
 		keys, err := db.Query(ctx, database, db.QueryParams{Pkey: []string{"envkey|" + envkeyIDPart}})
@@ -327,13 +368,25 @@ func handleFetch(database DB) http.HandlerFunc {
 		for i := range blobs {
 			byComposite[fetch.Composite(&blobs[i])] = &blobs[i]
 		}
-		response := fetch.Response(generatedEnvkey, keys, byComposite)
-		logEnvkeyFetch(r, database, generatedEnvkey, keys)
-		if isHead {
-			w.WriteHeader(http.StatusOK)
+		replacements, err := db.Query(ctx, database, db.QueryParams{
+			Pkey: []string{orgID}, Scope: []string{"g|rootPubkeyReplacement|"},
+			SortBy: "createdAt"})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Error", err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, response)
+		response := fetch.Response(generatedEnvkey, keys, byComposite, replacements)
+		clientName := r.URL.Query().Get("clientName")
+		clientVersion := r.URL.Query().Get("clientVersion")
+		fetchServiceVersion := r.URL.Query().Get("fetchServiceVersion")
+		if isHead {
+			w.WriteHeader(http.StatusOK)
+		} else {
+			writeJSON(w, http.StatusOK, response)
+		}
+		// TS answers first and commits fetch logs fire-and-forget
+		go logEnvkeyFetch(database, generatedEnvkey, keys, clientName,
+			clientVersion, fetchServiceVersion, ip)
 	}
 }
 
@@ -366,7 +419,8 @@ func anyStrings(v any) []string {
 // logEnvkeyFetch writes the fetchEnvkeyAction log row (fetch_handlers/fetch.ts
 // getTargetIds + getHandlerContext): targets are app/keyable/envkey, block ids
 // and the per-key environment ids (background targets land in the same table).
-func logEnvkeyFetch(r *http.Request, database DB, generatedEnvkey *db.Object, keys []db.Object) {
+func logEnvkeyFetch(database DB, generatedEnvkey *db.Object, keys []db.Object,
+	clientName, clientVersion, fetchServiceVersion, ip string) {
 	orgID := generatedEnvkey.Pkey
 	bodyStr := func(o *db.Object, k string) string {
 		if o == nil {
@@ -407,7 +461,7 @@ func logEnvkeyFetch(r *http.Request, database DB, generatedEnvkey *db.Object, ke
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	tx, err := database.BeginTx(ctx, nil)
 	if err != nil {
@@ -415,13 +469,13 @@ func logEnvkeyFetch(r *http.Request, database DB, generatedEnvkey *db.Object, ke
 	}
 	defer tx.Rollback()
 	action := &api.Action{Type: "envkey/api/FETCH_ENVKEY"}
-	action.Meta.Client.ClientName = r.URL.Query().Get("clientName")
-	action.Meta.Client.ClientVersion = r.URL.Query().Get("clientVersion")
+	action.Meta.Client.ClientName = clientName
+	action.Meta.Client.ClientVersion = clientVersion
 	c := &api.Context{Ctx: ctx, Tx: tx, Action: action, Now: time.Now().UnixMilli(),
-		RequestIP: clientIP(r), TransactionID: uid.New()}
+		RequestIP: ip, TransactionID: uid.New()}
 	version := 0
-	if v := r.URL.Query().Get("fetchServiceVersion"); v != "" {
-		version, _ = strconv.Atoi(v)
+	if fetchServiceVersion != "" {
+		version, _ = strconv.Atoi(fetchServiceVersion)
 	}
 	stmts := logs.Statements(logs.Params{
 		C: c, ActionType: "envkey/api/FETCH_ENVKEY",

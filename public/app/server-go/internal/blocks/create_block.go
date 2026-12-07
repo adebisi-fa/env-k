@@ -66,6 +66,9 @@ var CreateBlock = graphaction.Handler{
 }
 
 func bodyBool(o *db.Object, k string) bool {
+	if o == nil {
+		return false
+	}
 	b, _ := o.Body[k].(bool)
 	return b
 }

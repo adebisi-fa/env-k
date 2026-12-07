@@ -20,6 +20,8 @@ type Params struct {
 	ActionType    string
 	LoggableType  string
 	LoggableType2 string
+	LoggableType3 string
+	LoggableType4 string
 	ResponseType  string
 	OrgID         string
 	ActorID       string
@@ -55,6 +57,8 @@ func Statements(p Params) []db.SqlStatement {
 		"deviceId":      nilIfEmpty(p.DeviceID),
 		"loggableType":  p.LoggableType,
 		"loggableType2": nilIfEmpty(p.LoggableType2),
+		"loggableType3": nilIfEmpty(p.LoggableType3),
+		"loggableType4": nilIfEmpty(p.LoggableType4),
 		"actionType":    p.ActionType,
 		"clientName":    nilIfEmpty(action.Meta.Client.ClientName),
 		"clientVersion": nilIfEmpty(action.Meta.Client.ClientVersion),
@@ -64,8 +68,9 @@ func Statements(p Params) []db.SqlStatement {
 		"updatedAt":     now,
 	}
 	if p.Error != nil {
-		entry["error"] = p.Error.Message
+		entry["error"] = true
 		entry["errorStatus"] = p.Error.Status
+		entry["errorReason"] = p.Error.Message
 	}
 	for k, v := range p.Extra {
 		entry[k] = v
@@ -91,7 +96,8 @@ func Statements(p Params) []db.SqlStatement {
 	}
 	mainArgs := []any{
 		entry["transactionId"], col("orgId"), col("actorId"), col("deviceId"),
-		col("loggableType"), col("loggableType2"), nil, nil, entry["actionType"],
+		col("loggableType"), col("loggableType2"), col("loggableType3"),
+		col("loggableType4"), entry["actionType"],
 		col("clientName"), entry["ip"], now, entry["id"], string(bodyJSON),
 	}
 	main := db.SqlStatement{

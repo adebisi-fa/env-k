@@ -13,6 +13,9 @@ import (
 // GetSession handles GET_SESSION: re-authenticate an existing token and get the
 // current user graph, or a bare 304 when the client's graph is already current.
 func GetSession(c *api.Context) (any, db.ObjectTransactionItems, error) {
+	if !tokenSessionAuth(c) {
+		return nil, db.ObjectTransactionItems{}, api.Err("Unauthorized", 403)
+	}
 	var p struct {
 		GraphUpdatedAt int64 `json:"graphUpdatedAt"`
 	}
@@ -63,9 +66,20 @@ func GetSession(c *api.Context) (any, db.ObjectTransactionItems, error) {
 
 // ClearToken handles CLEAR_TOKEN: soft-delete the caller's auth token.
 func ClearToken(c *api.Context) (any, db.ObjectTransactionItems, error) {
+	if !tokenSessionAuth(c) {
+		return nil, db.ObjectTransactionItems{}, api.Err("Unauthorized", 403)
+	}
+	c.SocketClear = &api.SocketClear{
+		OrgID: c.OrgID(), UserID: c.UserID(), DeviceID: c.Auth.DeviceID(),
+	}
 	return map[string]any{"type": "success"}, db.ObjectTransactionItems{
 		SoftDeleteKeys: []db.DbKey{{Pkey: c.Auth.AuthToken.Pkey, Skey: c.Auth.AuthToken.Skey}},
 	}, nil
+}
+
+// tokenSessionAuth is the auth context the session actions require.
+func tokenSessionAuth(c *api.Context) bool {
+	return c.Auth != nil && c.Auth.AuthToken != nil && c.Auth.OrgUserDevice != nil
 }
 
 func orgGraphUpdatedAt(c *api.Context) int64 {
@@ -102,10 +116,23 @@ func ClearUserTokens(c *api.Context) (any, db.ObjectTransactionItems, error) {
 	if err := json.Unmarshal(c.Action.Payload, &p); err != nil {
 		return nil, db.ObjectTransactionItems{}, api.Err("invalid payload", 400)
 	}
-	return clearTokensSoftDeletes(c, p.UserId)
+	resp, items, err := clearTokensSoftDeletes(c, p.UserId)
+	if err != nil {
+		return nil, db.ObjectTransactionItems{}, err
+	}
+	c.SocketActionTypes = append(c.SocketActionTypes, "envkey/api/CLEAR_USER_TOKENS")
+	c.SocketUserIDs = []string{p.UserId}
+	c.SocketClear = &api.SocketClear{OrgID: c.OrgID(), UserID: p.UserId}
+	return resp, items, nil
 }
 
 // ClearOrgTokens handles CLEAR_ORG_TOKENS: soft-delete every token of the org.
 func ClearOrgTokens(c *api.Context) (any, db.ObjectTransactionItems, error) {
-	return clearTokensSoftDeletes(c, "")
+	resp, items, err := clearTokensSoftDeletes(c, "")
+	if err != nil {
+		return nil, db.ObjectTransactionItems{}, err
+	}
+	c.SocketActionTypes = append(c.SocketActionTypes, "envkey/api/CLEAR_ORG_TOKENS")
+	c.SocketClear = &api.SocketClear{OrgID: c.OrgID()}
+	return resp, items, nil
 }

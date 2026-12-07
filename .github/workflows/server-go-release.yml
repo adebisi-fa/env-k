@@ -26,6 +26,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: server-go-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     name: cross-compile + sign

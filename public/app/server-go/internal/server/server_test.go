@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"crypto/ed25519"
 	"database/sql"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -114,5 +116,65 @@ func TestDBHealth(t *testing.T) {
 	want := `{"type":"error","error":true,"errorStatus":500,"errorReason":"dbError"}`
 	if rec.Code != 500 || rec.Body.String() != want {
 		t.Errorf("err db: %d %q, want 500 %q", rec.Code, rec.Body.String(), want)
+	}
+}
+
+func TestActionMethodAndMalformedBody(t *testing.T) {
+	h := testHandler(okDB{})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/action", strings.NewReader("{}")))
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("GET /action = %d, want 404", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/action", strings.NewReader("{")))
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("POST /action malformed = %d, want 400", rec.Code)
+	}
+}
+
+func TestFetchHeadRequiresSignedSourceIP(t *testing.T) {
+	h := handleFetch(okDB{}, &api.Env{})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodHead, "/fetch?envkeyIdPart=abc", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("HEAD without signature = %d, want 400", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
+		"/fetch?envkeyIdPart=bad-part", nil))
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"name":"Not found"`) {
+		t.Errorf("route-level 404 = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestFetchSignedSourceIPVerification(t *testing.T) {
+	_, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub := base64.StdEncoding.EncodeToString(priv.Public().(ed25519.PublicKey))
+	h := handleFetch(okDB{}, &api.Env{FailoverSigningPubkey: pub})
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
+		"/fetch?envkeyIdPart=abc&signedSourceIp=not-base64!", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid signature = %d, want 400", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
+		"/fetch?envkeyIdPart=abc&signedSourceIp=not-base64!", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("unsigned failover config = %d, want 400", rec.Code)
+	}
+
+	h = handleFetch(okDB{}, &api.Env{})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
+		"/fetch?envkeyIdPart=abc&signedSourceIp=not-base64!", nil))
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("missing failover key = %d, want 500", rec.Code)
 	}
 }

@@ -25,9 +25,10 @@ const defaultTokenExpirationMs int64 = 86400000
 // sign-in verification is part of the CREATE_SESSION cluster.
 func Create(c *api.Context) (any, db.ObjectTransactionItems, error) {
 	var p struct {
-		AuthType      string `json:"authType"`
-		Email         string `json:"email"`
-		CommunityAuth string `json:"communityAuth"`
+		AuthType             string `json:"authType"`
+		Email                string `json:"email"`
+		CommunityAuth        string `json:"communityAuth"`
+		ConfirmEmailProvider bool   `json:"confirmEmailProvider"`
 	}
 	if err := json.Unmarshal(c.Action.Payload, &p); err != nil {
 		return nil, db.ObjectTransactionItems{}, api.Err("invalid payload", 400)
@@ -42,7 +43,7 @@ func Create(c *api.Context) (any, db.ObjectTransactionItems, error) {
 	}
 
 	email := normalize(p.Email)
-	userID, wrongProvider, err := signInUser(c, email, p.AuthType)
+	userID, wrongProvider, err := signInUser(c, email, p.AuthType, p.ConfirmEmailProvider)
 	if err != nil {
 		return nil, db.ObjectTransactionItems{}, err
 	}
@@ -143,7 +144,7 @@ func isDeleted(o *db.Object) bool { return o.DeletedAt != nil && *o.DeletedAt > 
 // signInUser resolves an existing email-provider user for a sign_in
 // verification; non-email-provider accounts yield the signInWrongProviderError
 // response unless the client passed confirmEmailProvider.
-func signInUser(c *api.Context, email, authType string) (string, any, error) {
+func signInUser(c *api.Context, email, authType string, confirmEmailProvider bool) (string, any, error) {
 	if authType != "sign_in" {
 		return "", nil, nil
 	}
@@ -171,7 +172,7 @@ func signInUser(c *api.Context, email, authType string) (string, any, error) {
 			})
 		}
 	}
-	if len(otherProviders) > 0 {
+	if len(otherProviders) > 0 && !confirmEmailProvider {
 		return "", map[string]any{
 			"type": "signInWrongProviderError", "error": true,
 			"errorReason": "Sign-in with email is not supported. Please choose another provider.",

@@ -111,6 +111,7 @@ var CreateRecoveryKey = graphaction.Handler{
 // LoadRecoveryKey handles LOAD_RECOVERY_KEY: the first call emails a confirmation
 // token (requiresEmailAuthError); with the token it returns the org's envs.
 var LoadRecoveryKey = graphaction.Handler{
+	ResponseType:            "loadedRecoveryKey",
 	SkipGraphUpdatedAtCheck: true,
 	Authorize: func(c *api.Context, _ json.RawMessage, g map[string]*db.Object) error {
 		if !c.Auth.OrgPermissions["org_generate_recovery_key"] ||
@@ -142,7 +143,7 @@ var LoadRecoveryKey = graphaction.Handler{
 		}
 		if bodyStr(key, "emailToken") == "" ||
 			crypto.Sha256(p.EmailToken) != crypto.Sha256(bodyStr(key, "emailToken")) {
-			return graphaction.Result{}, api.Err("Not found", 404)
+			return graphaction.Result{}, api.Err("not found", 404)
 		}
 		keysOnly := api.VersionGTE(c.Action.Meta.Client.ClientVersion, "2.2.0")
 		resp, err := blob.ResolveAll(c, g, keysOnly)
@@ -180,6 +181,7 @@ var LoadRecoveryKey = graphaction.Handler{
 // RedeemRecoveryKey handles REDEEM_RECOVERY_KEY: confirms the emailed token,
 // creates the replacement device (deactivating the old ones) and its session.
 var RedeemRecoveryKey = graphaction.Handler{
+	ResponseType: "tokenSession",
 	Authorize: func(c *api.Context, _ json.RawMessage, g map[string]*db.Object) error {
 		if !c.Auth.OrgPermissions["org_generate_recovery_key"] ||
 			activeRecoveryKeyForUser(g, c.UserID()) == nil {
@@ -205,7 +207,7 @@ var RedeemRecoveryKey = graphaction.Handler{
 		active := activeRecoveryKeyForUser(g, userID)
 		if p.EmailToken == "" || bodyStr(active, "emailToken") == "" ||
 			crypto.Sha256(p.EmailToken) != crypto.Sha256(bodyStr(active, "emailToken")) {
-			return res, api.Err("Not found", 404)
+			return res, api.Err("not found", 404)
 		}
 		deviceID := bodyStr(active, "deviceId")
 		deviceBody := map[string]any{

@@ -77,6 +77,7 @@ const arg = (name: string, dflt?: string) => {
   const out = {
     orgId,
     capturedAt: "static-fixture",
+    now: NOW,
     // the exact input the Go port must be fed so the fixture stays reproducible
     // without the dev DB
     orgGraph,

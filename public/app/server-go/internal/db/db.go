@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"time"
 
 	_ "github.com/go-sql-driver/mysql" // MySQL driver
 )
@@ -19,5 +20,8 @@ func Open() (*sql.DB, error) {
 		return nil, err
 	}
 	pool.SetMaxOpenConns(100) // matches the TS connectionLimit
+	pool.SetMaxIdleConns(100) // mysql2 keeps the pool warm
+	pool.SetConnMaxLifetime(5 * time.Minute)
+	pool.SetConnMaxIdleTime(time.Minute)
 	return pool, nil
 }

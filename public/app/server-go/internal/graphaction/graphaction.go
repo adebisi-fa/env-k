@@ -38,11 +38,19 @@ type Handler struct {
 	// RbacUpdate mirrors apiActionConfig.rbacUpdate: the action rewrites
 	// permissions, so the org's rbacUpdatedAt moves with the change.
 	RbacUpdate bool
-	Authorize  func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error
+	// SkipLock mirrors nonLockingGraphUpdatedAtCheck: read-only hot actions
+	// compare against the already-loaded org instead of taking FOR UPDATE.
+	SkipLock bool
+	// ClearOrphanedLocals mirrors shouldClearOrphanedLocals: drop local-override
+	// entries from users who lost read access during the action.
+	ClearOrphanedLocals bool
+	Authorize           func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error
 	// Update applies the action to the org graph and returns any rows it needs to
 	// write that are not graph objects (the graph diff covers the objects) plus
 	// the handler context the Response builder may need.
 	Update func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (Result, error)
+	// ResponseType is the logged response type (default graphDiffs).
+	ResponseType string
 	// Response, when set, replaces the default graphDiffs response for a single
 	// (non-bulk) action: the session response of ACCEPT_DEVICE_GRANT, the
 	// loadedDeviceGrant response of LOAD_DEVICE_GRANT.
@@ -87,12 +95,28 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 	var response func(c *api.Context, g map[string]*db.Object, hc map[string]any, userGraph map[string]map[string]any, graphUpdatedAt, now int64) any
 	rbacUpdate := false
 
-	// lock the org row (handler.ts's locking read) and compare each sub-action's
-	// graphUpdatedAt against it: a concurrent writer either commits first (this
-	// caller then gets 400 and nothing is written) or waits here.
-	lockedUpdatedAt, err := graph.GetLockedOrgGraphUpdatedAt(c.Ctx, c.Tx, c.OrgID())
-	if err != nil {
-		return nil, items, err
+	// handler.ts only takes the locking re-read for a bulk action or an
+	// orgAction; single reads compare against the org loaded during auth, and
+	// FETCH_ENVS opts out entirely (nonLockingGraphUpdatedAtCheck).
+	isBulk := c.Action.Type == actionPrefix+"BULK_GRAPH_ACTION"
+	needsLock := false
+	for _, sub := range subs {
+		h := routes[strings.TrimPrefix(sub.Type, actionPrefix)]
+		if h.SkipLock {
+			continue
+		}
+		if isBulk || sub.Meta.LoggableType == "orgAction" {
+			needsLock = true
+			break
+		}
+	}
+	lockedUpdatedAt := graphUpdatedAt(c)
+	if needsLock {
+		var err error
+		lockedUpdatedAt, err = graph.GetLockedOrgGraphUpdatedAt(c.Ctx, c.Tx, c.OrgID())
+		if err != nil {
+			return nil, items, err
+		}
 	}
 	for _, sub := range subs {
 		h, ok := routes[strings.TrimPrefix(sub.Type, actionPrefix)]
@@ -135,6 +159,9 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 		if err != nil {
 			return nil, items, err
 		}
+		if h.ClearOrphanedLocals {
+			res.Items = db.Merge(res.Items, graph.NewCtx(g).ClearOrphanedLocals(c.Now))
+		}
 		envItems, err := applyEnvParams(c, strings.TrimPrefix(sub.Type, actionPrefix), sub.Payload, g, c.Now)
 		if err != nil {
 			return nil, items, err
@@ -153,12 +180,21 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 			if created, ok := res.HandlerContext["createdId"].(string); ok && created != "" {
 				targets = append(targets, created)
 			}
+			loggable3 := ""
+			if actionName := strings.TrimPrefix(sub.Type, actionPrefix); actionName == "FETCH_ENVS" {
+				loggable3 = "fetchEnvsAction"
+			}
+			respType := h.ResponseType
+			if respType == "" {
+				respType = "graphDiffs"
+			}
 			c.LogStatements = append(c.LogStatements, logs.Statements(logs.Params{
 				C:             c,
 				ActionType:    sub.Type,
 				LoggableType:  subLoggableType(c, sub),
 				LoggableType2: subLoggableType2(c, sub),
-				ResponseType:  "graphDiffs",
+				LoggableType3: loggable3,
+				ResponseType:  respType,
 				OrgID:         c.OrgID(),
 				ActorID:       c.UserID(),
 				DeviceID:      subLogDeviceID(c, res),

@@ -227,6 +227,7 @@ var RenameCliUser = graphaction.Handler{
 
 // DeleteCliUser handles DELETE_CLI_USER.
 var DeleteCliUser = graphaction.Handler{
+	ClearOrphanedLocals: true,
 	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
 		var p struct {
 			Id string `json:"id"`
@@ -247,8 +248,12 @@ var DeleteCliUser = graphaction.Handler{
 		if err := json.Unmarshal(payload, &p); err != nil {
 			return res, api.Err("invalid payload", 400)
 		}
-		graph.NewCtx(g).DeleteUserGraph(p.Id, now)
-		res.Items = db.Merge(res.Items, graph.DeleteUsersItems(c.OrgID(), []string{p.Id}))
+		ids := graph.ExpandDeleteUserIDs(g, []string{p.Id})
+		ctx := graph.NewCtx(g)
+		for _, id := range ids {
+			ctx.DeleteUserGraph(id, now)
+		}
+		res.Items = db.Merge(res.Items, graph.DeleteUsersItems(c.OrgID(), ids))
 		return res, nil
 	},
 }

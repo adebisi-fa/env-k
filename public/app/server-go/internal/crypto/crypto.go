@@ -115,7 +115,14 @@ type PubkeyKeys struct {
 // GetPubkeyHashRaw hashes the pubkey exactly as the client sent it: compacting the
 // request's JSON is what JSON.stringify(JSON.parse(body)) produces. Re-marshalling a
 // decoded struct would reorder keys and so change the hash.
+//
+// A missing/empty pubkey returns "" rather than a shared sha256("") hash, so a
+// malformed payload cannot pass a pubkey-id comparison by accident. Invalid
+// (non-empty) JSON falls back to hashing its bytes.
 func GetPubkeyHashRaw(raw json.RawMessage) string {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return ""
+	}
 	var buf bytes.Buffer
 	if err := json.Compact(&buf, raw); err != nil {
 		return Sha256(string(raw))

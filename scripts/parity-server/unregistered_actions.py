@@ -66,7 +66,10 @@ def normalize(status, body):
     """Status + the api error fields; TS's development stack is env-specific."""
     if not status:
         return {"status": status, "body": body}
-    payload = json.loads(body)
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        return {"status": status, "body": body}
     err = payload.get("error") or {}
     return {
         "status": status,
@@ -99,6 +102,9 @@ def main():
             status, body = post(TS_URL, t)
             if is_unregistered(status, body):
                 fixture[t] = normalize(status, body)
+        if not fixture:
+            print(f"no unregistered types found via TS oracle at {TS_URL}; refusing to overwrite {FIXTURE}")
+            return 1
         with open(FIXTURE, "w", encoding="utf8") as f:
             json.dump(fixture, f, indent=2, sort_keys=True)
             f.write("\n")

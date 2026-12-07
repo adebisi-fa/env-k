@@ -81,8 +81,25 @@ var CreateEnvironment = graphaction.Handler{
 		}
 		envParentID, _ := p["envParentId"].(string)
 		graph.Put(g, graphkey.Environment(c.OrgID(), envParentID, id), body, now)
+		res.LogTargets = envLogTargets(g, id)
 		return res, nil
 	},
+}
+
+// envLogTargets is the logTargetIds envs.ts/keyable_parents.ts attach to
+// environment and key actions: env parent, environment role, sub-env composite,
+// plus any extra ids (created object, keyable parent, "locals").
+func envLogTargets(g map[string]*db.Object, environmentID string, extra ...string) []string {
+	out := append([]string{}, extra...)
+	env := g[environmentID]
+	if env == nil {
+		return out
+	}
+	out = append(out, bodyStrOf(env, "envParentId"), bodyStrOf(env, "environmentRoleId"))
+	if bodyBoolOf(env, "isSub") {
+		out = append(out, graph.EnvironmentCompositeID(env))
+	}
+	return out
 }
 
 func bodyStrOf(o *db.Object, k string) string {

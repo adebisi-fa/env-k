@@ -37,10 +37,11 @@ type Action struct {
 			ClientName    string `json:"clientName"`
 			ClientVersion string `json:"clientVersion"`
 		} `json:"client"`
-		Auth           auth.Params `json:"auth"`
-		GraphUpdatedAt int64       `json:"graphUpdatedAt"`
-		LoggableType   string      `json:"loggableType"`
-		LoggableType2  string      `json:"loggableType2"`
+		Auth                auth.Params `json:"auth"`
+		GraphUpdatedAt      int64       `json:"graphUpdatedAt"`
+		LoggableType        string      `json:"loggableType"`
+		LoggableType2       string      `json:"loggableType2"`
+		FetchServiceVersion string      `json:"fetchServiceVersion"`
 	} `json:"meta"`
 }
 
@@ -50,6 +51,9 @@ type Env struct {
 	CommunityAuthHash      string
 	DeploymentTag          string
 	EmailTokenExpirationMs int64
+	// FailoverSigningPubkey is FAILOVER_SIGNING_PUBKEY (base64 ed25519): signed
+	// source IPs from the failover proxy are verified against it.
+	FailoverSigningPubkey string
 }
 
 // Context is one action invocation. Tx is the request's transaction: a handler
@@ -80,6 +84,19 @@ type Context struct {
 	// device sockets after a successful org action (handler.ts
 	// resolveUserSocketUpdates).
 	SocketActionTypes []string
+	// SocketUserIDs narrows the org broadcast to these users (CLEAR_USER_TOKENS).
+	SocketUserIDs []string
+	// SocketClear closes matching live device sockets after commit; empty
+	// UserID = every user in the org, empty DeviceID = every device of the user.
+	SocketClear *SocketClear
+}
+
+// SocketClear is one clearUserSockets entry (handler.ts): a device, a user's
+// devices, or an org's devices.
+type SocketClear struct {
+	OrgID    string
+	UserID   string
+	DeviceID string
 }
 
 // Handler runs an action and returns the response body plus the object-transaction

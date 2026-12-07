@@ -60,7 +60,15 @@ const candidate = load(candidateDir);
 
 let diffs = 0;
 let names = [...new Set([...baseline.keys(), ...candidate.keys()])].sort();
-if (only) names = names.filter((n) => only.has(n));
+if (only) {
+  for (const n of only) {
+    if (!baseline.has(n) && !candidate.has(n)) {
+      console.log(`--only names a fixture missing from both captures: ${n}`);
+      diffs++;
+    }
+  }
+  names = names.filter((n) => only.has(n));
+}
 for (const name of names) {
   const b = baseline.get(name);
   const c = candidate.get(name);

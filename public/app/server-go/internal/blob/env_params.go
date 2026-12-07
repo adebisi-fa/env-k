@@ -499,9 +499,10 @@ func EnvParamsItems(action, orgID, encryptedByID string, userEncryptedKeys map[s
 // and mark the touched generated envkeys' blobsUpdatedAt.
 func ActionEnvParamsItems(a *EnvAuthInfo, g map[string]*db.Object, keys *EnvKeys,
 	blobs map[string]*EnvParentBlobs, trustChain, pubkey json.RawMessage,
-	now int64) (db.ObjectTransactionItems, error) {
+	upgradeCrypto bool, now int64) (db.ObjectTransactionItems, error) {
 	var items db.ObjectTransactionItems
-	ep := &EnvParams{Keys: keys, Blobs: blobs, EncryptedByTrustChain: trustChain}
+	ep := &EnvParams{Keys: keys, Blobs: blobs, EncryptedByTrustChain: trustChain,
+		UpgradeCrypto: upgradeCrypto}
 	if err := AuthorizeEnvsUpdate(graph.NewCtx(g), a, ep); err != nil {
 		return items, err
 	}
@@ -511,7 +512,7 @@ func ActionEnvParamsItems(a *EnvAuthInfo, g map[string]*db.Object, keys *EnvKeys
 		users = keys.Users
 	}
 	userItems, err := EnvParamsItems(a.Action, a.OrgID, a.EncryptedByID, users,
-		&EnvParams{Keys: keys, Blobs: blobs}, g, now)
+		&EnvParams{Keys: keys, Blobs: blobs, UpgradeCrypto: upgradeCrypto}, g, now)
 	if err != nil {
 		return items, err
 	}
@@ -588,6 +589,7 @@ func ApplyEnvParamsAction(c *api.Context, actionType string, payload json.RawMes
 		Keys                  *EnvKeys                   `json:"keys"`
 		Blobs                 map[string]*EnvParentBlobs `json:"blobs"`
 		EncryptedByTrustChain json.RawMessage            `json:"encryptedByTrustChain"`
+		UpgradeCrypto         bool                       `json:"upgradeCrypto"`
 	}
 	if err := json.Unmarshal(payload, &p); err != nil {
 		return items, api.Err("invalid payload", 400)
@@ -607,7 +609,7 @@ func ApplyEnvParamsAction(c *api.Context, actionType string, payload json.RawMes
 		EncryptedByID:  c.Auth.EncryptedByID(),
 	}
 	return ActionEnvParamsItems(a, g, p.Keys, p.Blobs,
-		p.EncryptedByTrustChain, pubkey, now)
+		p.EncryptedByTrustChain, pubkey, p.UpgradeCrypto, now)
 }
 
 func init() { graphaction.EnvParamsApplier = ApplyEnvParamsAction }

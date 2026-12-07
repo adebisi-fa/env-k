@@ -96,11 +96,13 @@ var CreateDeviceGrant = graphaction.Handler{
 		if deviceIDForGrant != "" {
 			body["grantedByDeviceId"] = deviceIDForGrant
 		}
-		for _, k := range []string{"pubkey", "encryptedPrivkey", "granteeId", "identityHash", "signedTrustedRoot"} {
+		for _, k := range []string{"pubkey", "encryptedPrivkey", "signedTrustedRoot"} {
 			if v, ok := raw[k]; ok {
 				body[k] = v
 			}
 		}
+		body["granteeId"] = p.GranteeId
+		body["identityHash"] = p.IdentityHash
 		for _, k := range []string{"provider", "uid", "externalAuthProviderId"} {
 			if v, ok := target.Body[k]; ok {
 				body[k] = v

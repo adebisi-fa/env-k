@@ -17,6 +17,7 @@ import (
 // local key, replacing any existing one for the same keyable parent, plus the
 // env material encrypted for the envkey (keys.keyableParents).
 var GenerateKey = graphaction.Handler{
+	ClearOrphanedLocals: true,
 	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
 		var p struct {
 			KeyableParentId string `json:"keyableParentId"`
@@ -39,6 +40,7 @@ var GenerateKey = graphaction.Handler{
 			KeyableParentType     string                          `json:"keyableParentType"`
 			Pubkey                json.RawMessage                 `json:"pubkey"`
 			SignedTrustedRoot     json.RawMessage                 `json:"signedTrustedRoot"`
+			V1Payload             json.RawMessage                 `json:"v1Payload"`
 			Keys                  *blob.EnvKeys                   `json:"keys"`
 			Blobs                 map[string]*blob.EnvParentBlobs `json:"blobs"`
 			EncryptedByTrustChain json.RawMessage                 `json:"encryptedByTrustChain"`
@@ -89,13 +91,19 @@ var GenerateKey = graphaction.Handler{
 			"createdAt":            now,
 			"updatedAt":            now,
 		}
-		for k, v := range map[string]any{
-			"encryptedPrivkey": p.EncryptedPrivkey, "pubkey": p.Pubkey,
-			"signedTrustedRoot": p.SignedTrustedRoot,
-		} {
-			if v != nil {
-				body[k] = v
-			}
+		if len(p.EncryptedPrivkey) > 0 {
+			body["encryptedPrivkey"] = p.EncryptedPrivkey
+		}
+		if len(p.Pubkey) > 0 {
+			body["pubkey"] = p.Pubkey
+		}
+		if len(p.SignedTrustedRoot) > 0 {
+			body["signedTrustedRoot"] = p.SignedTrustedRoot
+		}
+		if org := g[orgID]; org != nil && bodyBoolOf(org, "importedFromV1") &&
+			bodyNum(org, "startedOrgImportAt") > 0 && bodyNum(org, "finishedOrgImportAt") == 0 &&
+			len(p.V1Payload) > 0 {
+			body["v1Payload"] = p.V1Payload
 		}
 		if devID := c.Auth.DeviceID(); devID != "" {
 			body["creatorDeviceId"] = devID
@@ -122,6 +130,10 @@ var GenerateKey = graphaction.Handler{
 		}
 		g[orgID] = org
 
+		res.LogTargets = envLogTargets(g, bodyStrOf(kp, "environmentId"), id, p.KeyableParentId)
+		if bodyStrOf(kp, "type") == "localKey" {
+			res.LogTargets = append(res.LogTargets, "locals")
+		}
 		res.HandlerContext = map[string]any{"type": "GENERATE_KEY", "createdId": id}
 		if existing != nil {
 			res.Items.HardDeleteScopes = []db.Scope{{Pkey: "envkey|" + bodyStrOf(existing, "envkeyIdPart")}}

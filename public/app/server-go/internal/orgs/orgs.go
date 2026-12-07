@@ -220,6 +220,7 @@ var DeleteOrg = graphaction.Handler{
 // RemoveUser handles REMOVE_USER: removes or deactivates a user (self-removal or
 // org_manage_users over the target's role).
 var RemoveUser = graphaction.Handler{
+	ClearOrphanedLocals: true,
 	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
 		var p struct {
 			Id string `json:"id"`
@@ -240,8 +241,12 @@ var RemoveUser = graphaction.Handler{
 		if err := json.Unmarshal(payload, &p); err != nil {
 			return res, api.Err("invalid payload", 400)
 		}
-		graph.NewCtx(g).DeleteUserGraph(p.Id, now)
-		res.Items = db.Merge(res.Items, graph.DeleteUsersItems(c.OrgID(), []string{p.Id}))
+		ids := graph.ExpandDeleteUserIDs(g, []string{p.Id})
+		ctx := graph.NewCtx(g)
+		for _, id := range ids {
+			ctx.DeleteUserGraph(id, now)
+		}
+		res.Items = db.Merge(res.Items, graph.DeleteUsersItems(c.OrgID(), ids))
 		return res, nil
 	},
 }
@@ -280,6 +285,7 @@ func canRemoveFromOrg(ctx *graph.Ctx, currentUserID, targetUserID string) bool {
 // grants/groups when switching to an auto-app-role, removes orphaned local keys,
 // and drops the recovery key when the role loses org_generate_recovery_key.
 var UpdateUserRole = graphaction.Handler{
+	ClearOrphanedLocals: true,
 	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
 		var p struct {
 			Id        string `json:"id"`
@@ -316,7 +322,7 @@ var UpdateUserRole = graphaction.Handler{
 		// role change are hard-deleted (handler.ts getCurrentEncryptedKeys)
 		var beforeKeys blob.KeySet
 		if c.Prev != nil {
-			beforeKeys = blob.CurrentKeys(c.Prev, c.OrgID(), []string{p.Id})
+			beforeKeys = blob.CurrentKeys(c.Prev, c.OrgID(), []string{p.Id}, now)
 		}
 
 		var deleteIDs []string
@@ -364,7 +370,7 @@ var UpdateUserRole = graphaction.Handler{
 		}
 		graph.DeleteGraphObjects(g, deleteIDs, now)
 		if beforeKeys != nil {
-			after := blob.CurrentKeys(g, c.OrgID(), []string{p.Id})
+			after := blob.CurrentKeys(g, c.OrgID(), []string{p.Id}, now)
 			res.Items = db.Merge(res.Items, blob.DiffKeys(c.OrgID(), beforeKeys, after))
 		}
 		// keys/blobs ride with the generic env-params step (graphaction),
@@ -406,6 +412,9 @@ func canUpdateUserRole(ctx *graph.Ctx, g map[string]*db.Object, currentUserID, t
 	if bodyStr(target, "type") == "orgUser" &&
 		(graph.BodyBool(target, "isCreator") || graph.Nonzero(target.Body["inviteAcceptedAt"])) {
 		role := g[oldRole]
+		if role == nil {
+			return false
+		}
 		if isDefault, _ := role.Body["isDefault"].(bool); isDefault &&
 			bodyStr(role, "defaultName") == "Org Owner" {
 			owners := 0

@@ -66,6 +66,7 @@ func canGrantAppRoleToOrgRole(ctx *graph.Ctx, g map[string]*db.Object, userID, a
 // ponytail: the encryptedKeysScope set-diff is deferred (see DeleteApp); the
 // graph change and grant row are exact.
 var GrantAppAccess = graphaction.Handler{
+	ClearOrphanedLocals: true,
 	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
 		var p struct {
 			AppId     string `json:"appId"`
@@ -169,6 +170,7 @@ var GrantAppAccess = graphaction.Handler{
 
 // RemoveAppAccess handles REMOVE_APP_ACCESS: soft-deletes one appUserGrant.
 var RemoveAppAccess = graphaction.Handler{
+	ClearOrphanedLocals: true,
 	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
 		var p struct {
 			Id string `json:"id"`
@@ -234,12 +236,30 @@ var RemoveAppAccess = graphaction.Handler{
 			return res, api.Err("invalid payload", 400)
 		}
 		grant := g[p.Id]
-		graph.DeleteGraphObjects(g, []string{p.Id}, now)
+		targetUserID := bodyStr(grant, "userId")
+		appID := bodyStr(grant, "appId")
+		// TS also removes the user's local keys for this app and the generated
+		// envkeys built on them
+		deleteIDs := []string{p.Id}
+		localKeyIDs := map[string]bool{}
+		for _, lk := range graph.GraphTypes(g)["localKeys"] {
+			if bodyStr(lk, "appId") == appID && bodyStr(lk, "userId") == targetUserID &&
+				lk.DeletedAt == nil {
+				deleteIDs = append(deleteIDs, bodyStr(lk, "id"))
+				localKeyIDs[bodyStr(lk, "id")] = true
+			}
+		}
+		for _, ge := range graph.GraphTypes(g)["generatedEnvkeys"] {
+			if localKeyIDs[bodyStr(ge, "keyableParentId")] && ge.DeletedAt == nil {
+				deleteIDs = append(deleteIDs, bodyStr(ge, "id"))
+				res.Items.HardDeleteScopes = append(res.Items.HardDeleteScopes,
+					db.Scope{Pkey: "envkey|" + bodyStr(ge, "envkeyIdPart")})
+			}
+		}
+		graph.DeleteGraphObjects(g, deleteIDs, now)
 
 		// drop the removed user's keys for the app and its connected blocks
 		// (the TS encryptedKeysScope set-diff, scoped to this grant)
-		targetUserID := bodyStr(grant, "userId")
-		appID := bodyStr(grant, "appId")
 		envParents := []string{appID}
 		for _, b := range graph.NewCtx(g).ConnectedBlocksForApp(appID) {
 			envParents = append(envParents, bodyStr(b, "id"))

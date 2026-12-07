@@ -23,6 +23,7 @@ type fetchEnvsPayload struct {
 // FetchEnvs is FETCH_ENVS: a no-op graph action whose response is the caller's
 // encrypted env keys/blobs (and changesets) for the requested env parents.
 var FetchEnvs = graphaction.Handler{
+	SkipLock: true,
 	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
 		var p fetchEnvsPayload
 		if err := json.Unmarshal(payload, &p); err != nil {

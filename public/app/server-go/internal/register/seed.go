@@ -287,15 +287,21 @@ func graphOf(puts []db.Put) map[string]*db.Object {
 }
 
 func tokenExpirationMs(p *Payload) int64 {
+	// getDefaultOrgSettings(): 4 weeks. Registration payloads are not schema
+	// validated here, so never mint an already-expired token.
+	const defaultTokenExpirationMs int64 = 1000 * 60 * 60 * 24 * 7 * 4
 	auth, _ := p.Org.Settings["auth"].(map[string]any)
 	switch v := auth["tokenExpirationMs"].(type) {
 	case float64:
-		return int64(v)
+		if int64(v) > 0 {
+			return int64(v)
+		}
 	case json.Number:
-		n, _ := v.Int64()
-		return n
+		if n, _ := v.Int64(); n > 0 {
+			return n
+		}
 	}
-	return 0
+	return defaultTokenExpirationMs
 }
 
 func ptr[T any](v T) *T { return &v }

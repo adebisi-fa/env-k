@@ -280,8 +280,9 @@ var DeleteEnvironmentRole = graphaction.Handler{
 
 // UpdateEnvironmentRole handles RBAC_UPDATE_ENVIRONMENT_ROLE.
 var UpdateEnvironmentRole = graphaction.Handler{
-	RbacUpdate: true,
-	Authorize:  authorizeManageRole,
+	ClearOrphanedLocals: true,
+	RbacUpdate:          true,
+	Authorize:           authorizeManageRole,
 	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (graphaction.Result, error) {
 		var res graphaction.Result
 		var p map[string]any
@@ -290,6 +291,7 @@ var UpdateEnvironmentRole = graphaction.Handler{
 		}
 		id, _ := p["id"].(string)
 		role := graph.Replace(g, id)
+		isDefault := bodyBool(role, "isDefault")
 		for _, k := range []string{"name", "description", "hasLocalKeys",
 			"hasServers", "defaultAllApps", "defaultAllBlocks", "settings"} {
 			if v, ok := p[k]; ok {
@@ -311,17 +313,19 @@ var UpdateEnvironmentRole = graphaction.Handler{
 			graph.Put(g, graphkey.Environment(c.OrgID(), envParentID, envID), map[string]any{
 				"type": "environment", "id": envID, "envParentId": envParentID,
 				"environmentRoleId": id, "isSub": false, "settings": map[string]any{},
-				"createdAt": now, "updatedAt": now,
+				"envUpdatedAt": now, "createdAt": now, "updatedAt": now,
 			}, now)
 		}
-		if b, _ := p["defaultAllApps"].(bool); b {
-			for _, app := range graph.GraphTypes(g)["apps"] {
-				addEnv(bodyStr(app, "id"))
+		if !isDefault {
+			if b, _ := p["defaultAllApps"].(bool); b {
+				for _, app := range graph.GraphTypes(g)["apps"] {
+					addEnv(bodyStr(app, "id"))
+				}
 			}
-		}
-		if b, _ := p["defaultAllBlocks"].(bool); b {
-			for _, block := range graph.GraphTypes(g)["blocks"] {
-				addEnv(bodyStr(block, "id"))
+			if b, _ := p["defaultAllBlocks"].(bool); b {
+				for _, block := range graph.GraphTypes(g)["blocks"] {
+					addEnv(bodyStr(block, "id"))
+				}
 			}
 		}
 		res.LogTargets = roleTargets(g, id)

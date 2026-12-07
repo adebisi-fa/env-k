@@ -30,21 +30,25 @@ if (!reg) throw new Error("fixture has no REGISTER exchange");
 const before = clone(reg.response.graph);
 const after = clone(reg.response.graph);
 
+const mustFind = (type) => {
+  const id = Object.keys(after).find((k) => after[k].type === type);
+  if (!id) throw new Error(`REGISTER fixture has no ${type}`);
+  return id;
+};
+
 // one of each kind of edit the graph actions make
-const orgKey = Object.keys(after).find((id) => after[id].type === "org");
+const orgKey = mustFind("org");
 const org = after[orgKey];
 org.name = "Renamed Org";
 org.settings.auth.tokenExpirationMs = 1;
 
-const appRoleId = Object.keys(after).find((id) => after[id].type === "appRole");
+const appRoleId = mustFind("appRole");
 delete after[appRoleId];
 
-const userId = Object.keys(after).find((id) => after[id].type === "orgUser");
+const userId = mustFind("orgUser");
 after[userId].firstName = "Renamed";
 
-const arerKey = Object.keys(after).find(
-  (id) => after[id].type === "appRoleEnvironmentRole"
-);
+const arerKey = mustFind("appRoleEnvironmentRole");
 after[arerKey].permissions = [
   ...after[arerKey].permissions.slice(1),
   after[arerKey].permissions[0],

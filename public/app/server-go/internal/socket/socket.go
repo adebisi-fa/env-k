@@ -32,12 +32,15 @@ type deviceConn struct {
 	orgID, userID, deviceID string
 	consumerIP              string
 	conn                    *websocket.Conn
+	writeMu                 sync.Mutex // gorilla allows one concurrent writer
 }
 
 type envkeyConn struct {
 	orgID, generatedEnvkeyID, connectionID string
+	seq                                    int64
 	consumerIP                             string
 	conn                                   *websocket.Conn
+	writeMu                                sync.Mutex
 }
 
 type socketServer struct {
@@ -45,11 +48,11 @@ type socketServer struct {
 	env  *api.Env
 
 	mu                sync.Mutex
-	writeMu           sync.Mutex
 	userConnections   map[string]map[string]map[string]*deviceConn // org -> user -> device
 	byDevice          map[string]*deviceConn
 	envkeyConnections map[string]map[string]map[string]*envkeyConn // org -> envkey -> connection
 	byConnection      map[string]*envkeyConn
+	nextSeq           int64
 }
 
 // Default is the process-wide server the action pipeline broadcasts through; it
@@ -82,7 +85,7 @@ func Start(pool *sql.DB, env *api.Env, port int) error {
 			w.Write([]byte("Socket Server OK"))
 		case "/health":
 			w.Header().Set("Content-Type", "application/json")
-			w.Write([]byte(`{"type":"ok"}`))
+			w.Write([]byte(`{"type":"success"}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -209,7 +212,7 @@ func (s *socketServer) addDevice(orgID, userID, deviceID, ip string, conn *webso
 	s.byDevice[deviceID] = d
 	s.mu.Unlock()
 
-	go s.heartbeat(conn, func() { s.clearDevice(d) })
+	go s.heartbeat(conn, &d.writeMu, func() { s.clearDevice(d) })
 }
 
 func (s *socketServer) addEnvkey(orgID, generatedEnvkeyID, connectionID, ip string, conn *websocket.Conn) {
@@ -223,17 +226,18 @@ func (s *socketServer) addEnvkey(orgID, generatedEnvkeyID, connectionID, ip stri
 	if s.envkeyConnections[orgID][generatedEnvkeyID] == nil {
 		s.envkeyConnections[orgID][generatedEnvkeyID] = map[string]*envkeyConn{}
 	}
+	s.nextSeq++
 	e := &envkeyConn{orgID: orgID, generatedEnvkeyID: generatedEnvkeyID,
-		connectionID: connectionID, consumerIP: ip, conn: conn}
+		connectionID: connectionID, seq: s.nextSeq, consumerIP: ip, conn: conn}
 	s.envkeyConnections[orgID][generatedEnvkeyID][connectionID] = e
 	s.byConnection[connectionID] = e
 	s.mu.Unlock()
 
-	go s.heartbeat(conn, func() { s.clearEnvkey(e) })
+	go s.heartbeat(conn, &e.writeMu, func() { s.clearEnvkey(e) })
 }
 
 // heartbeat pings every 30s and closes when no pong arrives within 10s.
-func (s *socketServer) heartbeat(conn *websocket.Conn, clear func()) {
+func (s *socketServer) heartbeat(conn *websocket.Conn, writeMu *sync.Mutex, clear func()) {
 	conn.SetPongHandler(func(string) error {
 		return conn.SetReadDeadline(time.Now().Add(heartbeatInterval + pongTimeout))
 	})
@@ -248,10 +252,11 @@ func (s *socketServer) heartbeat(conn *websocket.Conn, clear func()) {
 		for {
 			select {
 			case <-ticker.C:
-				s.writeMu.Lock()
+				writeMu.Lock()
+				conn.SetWriteDeadline(time.Now().Add(pongTimeout))
 				err := conn.WriteControl(websocket.PingMessage, nil,
 					time.Now().Add(pongTimeout))
-				s.writeMu.Unlock()
+				writeMu.Unlock()
 				if err != nil {
 					stop()
 					conn.Close()
@@ -336,7 +341,11 @@ func (s *socketServer) broadcastOrg(orgID string, msg OrgUpdate, skipDeviceID st
 	userIDs, deviceIDs []string) {
 	payload, _ := json.Marshal(msg)
 	s.mu.Lock()
-	var targets []*websocket.Conn
+	type orgTarget struct {
+		conn    *websocket.Conn
+		writeMu *sync.Mutex
+	}
+	var targets []orgTarget
 	for userID, devices := range s.userConnections[orgID] {
 		if len(userIDs) > 0 && !contains(userIDs, userID) {
 			continue
@@ -348,17 +357,18 @@ func (s *socketServer) broadcastOrg(orgID string, msg OrgUpdate, skipDeviceID st
 			if len(deviceIDs) > 0 && !contains(deviceIDs, deviceID) {
 				continue
 			}
-			targets = append(targets, d.conn)
+			targets = append(targets, orgTarget{conn: d.conn, writeMu: &d.writeMu})
 		}
 	}
 	s.mu.Unlock()
 
-	for _, conn := range targets {
-		s.writeMu.Lock()
-		err := conn.WriteMessage(websocket.TextMessage, payload)
-		s.writeMu.Unlock()
+	for _, t := range targets {
+		t.writeMu.Lock()
+		t.conn.SetWriteDeadline(time.Now().Add(pongTimeout))
+		err := t.conn.WriteMessage(websocket.TextMessage, payload)
+		t.writeMu.Unlock()
 		if err != nil {
-			conn.Close()
+			t.conn.Close()
 		}
 	}
 }
@@ -378,29 +388,93 @@ func (s *socketServer) broadcastEnvkeys(orgID string, generatedEnvkeyIDs []strin
 		conns := s.envkeyConnections[orgID][generatedEnvkeyID]
 		total := len(conns)
 		type target struct {
-			conn  *websocket.Conn
-			index int
+			conn    *websocket.Conn
+			writeMu *sync.Mutex
+			index   int
 		}
 		ids := make([]string, 0, total)
 		for id := range conns {
 			ids = append(ids, id)
 		}
-		sort.Strings(ids)
+		// insertion order, like the TS object key order (not lexical)
+		sort.Slice(ids, func(i, j int) bool { return conns[ids[i]].seq < conns[ids[j]].seq })
 		targets := make([]target, 0, total)
 		for i, id := range ids {
-			targets = append(targets, target{conn: conns[id].conn, index: i})
+			targets = append(targets, target{conn: conns[id].conn, writeMu: &conns[id].writeMu, index: i})
 		}
 		s.mu.Unlock()
 
 		for _, t := range targets {
 			msg := strconv.Itoa(t.index) + "|" + strconv.Itoa(total)
-			s.writeMu.Lock()
+			t.writeMu.Lock()
+			t.conn.SetWriteDeadline(time.Now().Add(pongTimeout))
 			err := t.conn.WriteMessage(websocket.TextMessage, []byte(msg))
-			s.writeMu.Unlock()
+			t.writeMu.Unlock()
 			if err != nil {
 				t.conn.Close()
 			}
 		}
+	}
+}
+
+// ClearDevice closes and forgets one device connection (clearDeviceSocket).
+func ClearDevice(orgID, userID, deviceID string) {
+	if Default == nil {
+		return
+	}
+	Default.clearMatching(func(d *deviceConn) bool {
+		return d.orgID == orgID && d.userID == userID && d.deviceID == deviceID
+	})
+}
+
+// ClearUser closes every device connection of one user.
+func ClearUser(orgID, userID string) {
+	if Default == nil {
+		return
+	}
+	Default.clearMatching(func(d *deviceConn) bool {
+		return d.orgID == orgID && d.userID == userID
+	})
+}
+
+// ClearOrg closes every device connection of one org.
+func ClearOrg(orgID string) {
+	if Default == nil {
+		return
+	}
+	Default.clearMatching(func(d *deviceConn) bool {
+		return d.orgID == orgID
+	})
+}
+
+func (s *socketServer) clearMatching(match func(*deviceConn) bool) {
+	s.mu.Lock()
+	var closes []*websocket.Conn
+	for deviceID, d := range s.byDevice {
+		if !match(d) {
+			continue
+		}
+		closes = append(closes, d.conn)
+		delete(s.byDevice, deviceID)
+		for uid, devices := range s.userConnections[d.orgID] {
+			if devices[d.deviceID] == d {
+				delete(devices, d.deviceID)
+				if len(devices) == 0 {
+					delete(s.userConnections[d.orgID], uid)
+				}
+			}
+		}
+		if len(s.userConnections[d.orgID]) == 0 {
+			delete(s.userConnections, d.orgID)
+		}
+	}
+	s.mu.Unlock()
+	for _, conn := range closes {
+		conn.SetWriteDeadline(time.Now().Add(time.Second))
+		conn.WriteControl(websocket.CloseMessage,
+			websocket.FormatCloseMessage(closeForbidden, "forbidden"),
+			time.Now().Add(time.Second))
+		conn.Close()
 	}
 }
 

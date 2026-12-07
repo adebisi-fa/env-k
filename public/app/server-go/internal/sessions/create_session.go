@@ -44,7 +44,10 @@ var CreateSession = api.Handler(func(c *api.Context) (any, db.ObjectTransactionI
 		return nil, db.ObjectTransactionItems{}, err
 	}
 	device, err := db.GetDBBySecondaryIndex(c.Ctx, c.Tx, p.DeviceId, nil, "")
-	if err != nil || user == nil || org == nil {
+	if err != nil {
+		return nil, db.ObjectTransactionItems{}, err
+	}
+	if user == nil || org == nil {
 		return nil, db.ObjectTransactionItems{}, api.Err("invalid credentials", 401)
 	}
 	if user.DeletedAt != nil || bodyNonzero(user.Body["deactivatedAt"]) ||

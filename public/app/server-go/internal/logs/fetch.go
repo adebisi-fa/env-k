@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/envkey/envkey/public/app/server-go/internal/api"
@@ -89,15 +90,13 @@ func fetch(c *api.Context, g map[string]*db.Object, p *fetchParams, now int64) (
 		totalCount += r.totalCount
 		countReached = countReached || r.reachedLim
 	}
-	// merge by createdAt in the requested direction
-	for i := 1; i < len(rows); i++ {
-		for j := i; j > 0; j-- {
-			if sortDesc != (rows[j].createdAt > rows[j-1].createdAt) {
-				break
-			}
-			rows[j], rows[j-1] = rows[j-1], rows[j]
+	// merge by createdAt in the requested direction (stable, like R.sortBy)
+	sort.SliceStable(rows, func(i, j int) bool {
+		if sortDesc {
+			return rows[i].createdAt > rows[j].createdAt
 		}
-	}
+		return rows[i].createdAt < rows[j].createdAt
+	})
 	ids := make([]string, 0, len(rows))
 	seen := map[string]bool{}
 	for _, r := range rows {
@@ -163,10 +162,25 @@ func fetchTransactionIds(c *api.Context, p *fetchParams, startsAt, endsAt int64,
 	where := " WHERE " + strings.Join(conds, " AND ")
 
 	limit := pageSize
-	if byTarget && len(p.TargetIds) > 0 && len(p.UserIds) > 0 && actorOrTarget == "target" {
-		limit = pageSize * len(p.UserIds) * len(p.TargetIds)
-	} else if byTarget && len(p.TargetIds) > 0 && len(p.DeviceIds) > 0 && actorOrTarget == "target" {
-		limit = pageSize * len(p.DeviceIds) * len(p.TargetIds)
+	if byTarget {
+		// TS: pageSize * len(targetUserDeviceIds), the effective target/actor id
+		// set (compound ids for userIds|deviceIds + targetIds)
+		mult := 1
+		switch {
+		case actorOrTarget == "actor":
+			mult = max(1, len(p.TargetIds))
+		case len(p.UserIds) > 0 && len(p.TargetIds) > 0:
+			mult = len(p.UserIds) * len(p.TargetIds)
+		case len(p.DeviceIds) > 0 && len(p.TargetIds) > 0:
+			mult = len(p.DeviceIds) * len(p.TargetIds)
+		case len(p.TargetIds) > 0:
+			mult = len(p.TargetIds)
+		case len(p.UserIds) > 0:
+			mult = len(p.UserIds)
+		case len(p.DeviceIds) > 0:
+			mult = len(p.DeviceIds)
+		}
+		limit = pageSize * mult
 	}
 	offset := limit * p.PageNum
 
@@ -457,7 +471,10 @@ func deletedGraph(c *api.Context, g map[string]*db.Object, startsAt, endsAt *int
 	}
 	deletedIDs := make(map[string]bool, len(rows))
 	for i := range rows {
-		id := rows[i].Body["id"].(string)
+		id, ok := rows[i].Body["id"].(string)
+		if !ok {
+			continue
+		}
 		merged[id] = &rows[i]
 		deletedIDs[id] = true
 	}

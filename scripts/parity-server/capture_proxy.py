@@ -24,11 +24,9 @@ class H(http.server.BaseHTTPRequestHandler):
             try:
                 a = json.loads(body)
                 t = a.get("type")
-                subs = []
                 if t == "envkey/api/BULK_GRAPH_ACTION":
                     LOG.write(f"REQ BULK raw={body.decode(errors='replace')[:1500]}\n")
                     for sub in (a.get("payload") or []):
-                        subs.append(sub.get("type"))
                         if sub.get("type") in INTEREST:
                             LOG.write(f"REQ {sub.get('type')} (bulk) bytes={len(body)} body={json.dumps(sub)}\n")
                 if t in INTEREST:
@@ -51,6 +49,14 @@ class H(http.server.BaseHTTPRequestHandler):
             status, data, hdrs = r.status, r.read(), r.headers
         except urllib.error.HTTPError as e:
             status, data, hdrs = e.code, e.read(), e.headers
+        except (urllib.error.URLError, OSError) as e:
+            LOG.write(f"UPSTREAM-ERR {method} {self.path} {e}\n")
+            data = json.dumps({"error": str(e)}).encode()
+            self.send_response(502)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if req_type in INTEREST or req_type == "envkey/api/BULK_GRAPH_ACTION":
             try:
                 resp = json.loads(data)

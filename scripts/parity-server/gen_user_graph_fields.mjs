@@ -53,24 +53,39 @@ for (let i = 0; i < cases.length; i++) {
   const seg = body.slice(cases[i].start + 1, i + 1 < cases.length ? cases[i + 1].start : body.length);
   const picks = [...seg.matchAll(/pick\(\s*\[/g)];
   if (!picks.length) throw new Error(`no pick in case ${cases[i].type}`);
-  const list = [];
-  const push = (pickMatch) => {
+  const pickFields = (pickMatch) => {
     const arr = arrayAt(pickMatch.index + pickMatch[0].length - 1, seg);
+    const out = [];
     for (const e of entries(arr)) {
       if (e.spread) {
         if (!named[e.spread]) throw new Error(`unknown spread ${e.spread} in ${cases[i].type}`);
-        list.push(...named[e.spread]);
-      } else list.push(e.field);
+        out.push(...named[e.spread]);
+      } else out.push(e.field);
     }
+    return out;
   };
-  push(picks[0]);
+  const lists = picks.map(pickFields);
+  const base = lists[0];
   // `{ ...pick([...]), key: obj.key }` — the extra keys are always set
-  for (const x of seg.matchAll(/([A-Za-z0-9_]+): obj\./g)) list.push(x[1]);
+  for (const x of seg.matchAll(/([A-Za-z0-9_]+): obj\./g)) base.push(x[1]);
   if (conditional.includes(cases[i].type)) {
-    bases[cases[i].type] = [...new Set(list)];
-    if (picks.length > 1) push(picks[picks.length - 1]);
+    // the base is the intersection of every branch's pick list; each branch may
+    // add its own conditional fields (subName/settings, inviteId, ...)
+    bases[cases[i].type] = [...new Set(
+      base.filter((f) => lists.every((l) => l.includes(f)))
+    )];
+  } else if (picks.length > 1) {
+    throw new Error(`non-conditional case ${cases[i].type} has ${picks.length} pick() branches`);
   }
-  fields[cases[i].type] = [...new Set(list)];
+  fields[cases[i].type] = [...new Set(lists.flat())];
+}
+
+for (const [type, list] of Object.entries({ ...fields, ...bases })) {
+  for (const f of list) {
+    if (!f || typeof f !== "string") {
+      throw new Error(`invalid field ${JSON.stringify(f)} in ${type}`);
+    }
+  }
 }
 
 const goList = (arr) =>

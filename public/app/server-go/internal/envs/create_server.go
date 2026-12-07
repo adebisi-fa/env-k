@@ -57,6 +57,7 @@ var CreateServer = graphaction.Handler{
 		}
 		appID, _ := p["appId"].(string)
 		graph.Put(g, graphkey.Server(c.OrgID(), appID, id), body, now)
+		res.LogTargets = envLogTargets(g, bodyStrOf(g[id], "environmentId"), id)
 		return res, nil
 	},
 }
@@ -137,6 +138,7 @@ var CreateLocalKey = graphaction.Handler{
 			body["deviceId"] = "v1-upgrade"
 		}
 		graph.Put(g, graphkey.LocalKey(c.OrgID(), p.AppId, id), body, now)
+		res.LogTargets = envLogTargets(g, p.EnvironmentId, id, "locals")
 		res.HandlerContext = map[string]any{"type": "CREATE_LOCAL_KEY", "createdId": id}
 		return res, nil
 	},
@@ -171,6 +173,8 @@ var DeleteLocalKey = graphaction.Handler{
 			return res, api.Err("invalid payload", 400)
 		}
 		ids := []string{p.Id}
+		key := g[p.Id]
+		res.LogTargets = envLogTargets(g, bodyStrOf(key, "environmentId"), p.Id, "locals")
 		for _, ge := range graph.GraphTypes(g)["generatedEnvkeys"] {
 			if bodyStrOf(ge, "keyableParentId") == p.Id && ge.DeletedAt == nil {
 				ids = append(ids, bodyStrOf(ge, "id"))

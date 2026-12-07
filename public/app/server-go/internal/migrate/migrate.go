@@ -110,7 +110,8 @@ func Run(db *sql.DB) error {
 		return err
 	}
 
-	if len(applied) == 0 {
+	bootstrap := "__greenfield_bootstrap__"
+	if len(applied) == 0 || (len(applied) == 1 && applied[bootstrap]) {
 		hasKnex, err := tableExists(dbx, "knex_migrations")
 		if err != nil {
 			return err
@@ -124,7 +125,7 @@ func Run(db *sql.DB) error {
 			if err := adoptLegacy(dbx); err != nil {
 				return err
 			}
-		case !hasObjects:
+		case !hasObjects || applied[bootstrap]:
 			if err := applyGreenfield(dbx); err != nil {
 				return err
 			}
@@ -144,12 +145,30 @@ func Run(db *sql.DB) error {
 		if err != nil {
 			return err
 		}
-		if _, err := dbx.Exec(string(body)); err != nil {
-			return fmt.Errorf("migration %s: %w", name, err)
+		// record each statement so an interrupted increment resumes instead of
+		// re-running non-idempotent DDL (DROP INDEX) and wedging the database
+		for i, stmt := range splitStatements(string(body)) {
+			marker := fmt.Sprintf("%s#%d", name, i)
+			if applied[marker] {
+				continue
+			}
+			if _, err := dbx.Exec(stmt); err != nil {
+				return fmt.Errorf("migration %s statement %d: %w", name, i, err)
+			}
+			if _, err := dbx.Exec(
+				"INSERT IGNORE INTO schema_migrations (id, appliedAt) VALUES (?, ?)",
+				marker, time.Now().UnixMilli()); err != nil {
+				return err
+			}
 		}
 		if _, err := dbx.Exec(
-			"INSERT INTO schema_migrations (id, appliedAt) VALUES (?, ?)",
+			"INSERT IGNORE INTO schema_migrations (id, appliedAt) VALUES (?, ?)",
 			name, time.Now().UnixMilli()); err != nil {
+			return err
+		}
+		// full file committed; per-statement resume markers are no longer needed
+		if _, err := dbx.Exec(
+			"DELETE FROM schema_migrations WHERE id LIKE ?", name+"#%"); err != nil {
 			return err
 		}
 		fmt.Println("applied", name)
@@ -210,15 +229,26 @@ func applyGreenfield(db conn) error {
 	if err != nil {
 		return err
 	}
+	// marker first: a killed bootstrap is resumable (all statements are CREATE
+	// TABLE IF NOT EXISTS)
+	now := time.Now().UnixMilli()
+	if _, err := db.Exec(
+		"INSERT IGNORE INTO schema_migrations (id, appliedAt) VALUES (?, ?)",
+		"__greenfield_bootstrap__", now); err != nil {
+		return err
+	}
 	if _, err := db.Exec(string(body)); err != nil {
 		return fmt.Errorf("schema.sql: %w", err)
 	}
-	now := time.Now().UnixMilli()
 	for _, name := range baselineMigrations {
 		if _, err := db.Exec(
-			"INSERT INTO schema_migrations (id, appliedAt) VALUES (?, ?)", name, now); err != nil {
+			"INSERT IGNORE INTO schema_migrations (id, appliedAt) VALUES (?, ?)", name, now); err != nil {
 			return err
 		}
+	}
+	if _, err := db.Exec(
+		"DELETE FROM schema_migrations WHERE id = ?", "__greenfield_bootstrap__"); err != nil {
+		return err
 	}
 	fmt.Println("applied schema.sql (greenfield,", len(baselineMigrations), "baseline migrations)")
 	return nil
@@ -234,10 +264,27 @@ func adoptLegacy(db conn) error {
 	if !names[FreezePoint] {
 		return fmt.Errorf("legacy database is not at the freeze point %s; refusing to adopt", FreezePoint)
 	}
+	// live-schema guard: knex says migrated, but every baseline table/column
+	// must exist before we record all 23 migrations as applied. Extra columns
+	// are allowed (later fork migrations).
+	live, err := liveColumns(db)
+	if err != nil {
+		return err
+	}
+	for table, cols := range baselineColumns() {
+		if live[table] == nil {
+			return fmt.Errorf("legacy database is missing baseline table %s; refusing to adopt", table)
+		}
+		for _, col := range cols {
+			if !live[table][col] {
+				return fmt.Errorf("legacy database is missing baseline column %s.%s; refusing to adopt", table, col)
+			}
+		}
+	}
 	now := time.Now().UnixMilli()
 	for _, name := range baselineMigrations {
 		if _, err := db.Exec(
-			"INSERT INTO schema_migrations (id, appliedAt) VALUES (?, ?)", name, now); err != nil {
+			"INSERT IGNORE INTO schema_migrations (id, appliedAt) VALUES (?, ?)", name, now); err != nil {
 			return err
 		}
 	}
@@ -251,7 +298,7 @@ func adoptLegacy(db conn) error {
 			continue
 		}
 		if _, err := db.Exec(
-			"INSERT INTO schema_migrations (id, appliedAt) VALUES (?, ?)", name, now); err != nil {
+			"INSERT IGNORE INTO schema_migrations (id, appliedAt) VALUES (?, ?)", name, now); err != nil {
 			return err
 		}
 	}
@@ -290,4 +337,106 @@ func (e connExec) Query(q string, args ...any) (*sql.Rows, error) {
 
 func (e connExec) QueryRow(q string, args ...any) *sql.Row {
 	return e.c.QueryRowContext(context.Background(), q, args...)
+}
+
+// splitStatements splits a migration file on semicolons outside comments and
+// quoted strings, so an interrupted increment can resume statement by statement.
+func splitStatements(body string) []string {
+	var out []string
+	var b strings.Builder
+	inLineComment, inQuote, inDouble := false, false, false
+	for i := 0; i < len(body); i++ {
+		ch := body[i]
+		switch {
+		case inLineComment:
+			if ch == '\n' {
+				inLineComment = false
+				b.WriteByte(ch)
+			}
+		case inQuote:
+			b.WriteByte(ch)
+			if ch == '\\' && i+1 < len(body) {
+				i++
+				b.WriteByte(body[i])
+			} else if ch == '\'' {
+				inQuote = false
+			}
+		case inDouble:
+			b.WriteByte(ch)
+			if ch == '\\' && i+1 < len(body) {
+				i++
+				b.WriteByte(body[i])
+			} else if ch == '"' {
+				inDouble = false
+			}
+		case ch == '-' && i+1 < len(body) && body[i+1] == '-':
+			inLineComment = true
+			i++
+		case ch == '\'':
+			inQuote = true
+			b.WriteByte(ch)
+		case ch == '"':
+			inDouble = true
+			b.WriteByte(ch)
+		case ch == ';':
+			if stmt := strings.TrimSpace(b.String()); stmt != "" {
+				out = append(out, stmt)
+			}
+			b.Reset()
+		default:
+			b.WriteByte(ch)
+		}
+	}
+	if stmt := strings.TrimSpace(b.String()); stmt != "" {
+		out = append(out, stmt)
+	}
+	return out
+}
+
+// baselineColumns parses schema.sql for the table/column set adoption verifies.
+func baselineColumns() map[string][]string {
+	body, err := files.ReadFile("migrations/schema.sql")
+	if err != nil {
+		return nil
+	}
+	out := map[string][]string{}
+	table := ""
+	for _, line := range strings.Split(string(body), "\n") {
+		trim := strings.TrimSpace(line)
+		if strings.HasPrefix(trim, "CREATE TABLE IF NOT EXISTS `") {
+			rest := strings.TrimPrefix(trim, "CREATE TABLE IF NOT EXISTS `")
+			table = rest[:strings.Index(rest, "`")]
+			out[table] = nil
+			continue
+		}
+		if table == "" || !strings.HasPrefix(trim, "`") {
+			continue
+		}
+		rest := strings.TrimPrefix(trim, "`")
+		if i := strings.Index(rest, "`"); i > 0 {
+			out[table] = append(out[table], rest[:i])
+		}
+	}
+	return out
+}
+
+func liveColumns(db conn) (map[string]map[string]bool, error) {
+	rows, err := db.Query(`SELECT table_name, column_name FROM information_schema.columns
+		WHERE table_schema = DATABASE()`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]map[string]bool{}
+	for rows.Next() {
+		var table, col string
+		if err := rows.Scan(&table, &col); err != nil {
+			return nil, err
+		}
+		if out[table] == nil {
+			out[table] = map[string]bool{}
+		}
+		out[table][col] = true
+	}
+	return out, rows.Err()
 }

@@ -51,7 +51,7 @@ function stableHeaders(h: Record<string, string>): Record<string, string> {
     const v = h[k];
     // An empty-valued header (Go sends `Content-Type: ` when suppressing a sniff)
     // is semantically the same as the header being absent (Express omits it).
-    if (VOLATILE_HEADERS.has(k) || v === "" || v == null) continue;
+    if (VOLATILE_HEADERS.has(k) || v === "" || v === null || v === undefined) continue;
     out[k] = v;
   }
   return out;

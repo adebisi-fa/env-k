@@ -27,7 +27,7 @@ cleanup() {
 TMP="$(mktemp -d)"
 trap cleanup EXIT
 
-export PATH="/home/adebisi-fa/.local/go/bin:$PATH"
+if [ -n "${GO_BIN_DIR:-}" ]; then export PATH="$GO_BIN_DIR:$PATH"; fi
 # an inherited GOROOT from another toolchain breaks `go build`
 if [ -n "${GOROOT:-}" ] && [ ! -d "$GOROOT" ]; then unset GOROOT; fi
 export NODE_PATH="$NODE_MODULES"

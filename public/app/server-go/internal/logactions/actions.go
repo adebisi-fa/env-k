@@ -15,6 +15,7 @@ import (
 
 // FetchLogs handles FETCH_LOGS.
 var FetchLogs = graphaction.Handler{
+	ResponseType:            "logs",
 	SkipGraphUpdatedAtCheck: true,
 	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
 		if !logs.CanFetchLogs(graph.NewCtx(g), c.UserID(), c.OrgID(), payload) {
@@ -29,6 +30,14 @@ var FetchLogs = graphaction.Handler{
 			return res, err
 		}
 		res.HandlerContext = map[string]any{"logsResponse": response}
+		var targets struct {
+			TargetIds []string `json:"targetIds"`
+			UserIds   []string `json:"userIds"`
+		}
+		json.Unmarshal(payload, &targets)
+		if n := len(targets.TargetIds) + len(targets.UserIds); n > 0 && n < 5 {
+			res.LogTargets = append(targets.TargetIds, targets.UserIds...)
+		}
 		return res, nil
 	},
 	Response: func(c *api.Context, g map[string]*db.Object, hc map[string]any, userGraph map[string]map[string]any, graphUpdatedAt, now int64) any {
@@ -38,6 +47,7 @@ var FetchLogs = graphaction.Handler{
 
 // FetchDeletedGraph handles FETCH_DELETED_GRAPH.
 var FetchDeletedGraph = graphaction.Handler{
+	ResponseType:            "deletedGraph",
 	SkipGraphUpdatedAtCheck: true,
 	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (graphaction.Result, error) {
 		var res graphaction.Result

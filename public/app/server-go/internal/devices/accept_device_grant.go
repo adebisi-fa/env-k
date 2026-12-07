@@ -33,6 +33,7 @@ func activeDeviceGrantByIdentityHash(g map[string]*db.Object, identityHash strin
 // LoadDeviceGrant handles LOAD_DEVICE_GRANT: the grantee's first look at a
 // device grant, authenticated by the email token + encryption token.
 var LoadDeviceGrant = graphaction.Handler{
+	ResponseType:            "loadedDeviceGrant",
 	SkipGraphUpdatedAtCheck: true,
 	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
 		if c.Auth == nil || c.Auth.DeviceGrant == nil {
@@ -79,6 +80,7 @@ var LoadDeviceGrant = graphaction.Handler{
 // AcceptDeviceGrant handles ACCEPT_DEVICE_GRANT: the grantee adds a device using
 // the grant, getting a fresh auth token for it.
 var AcceptDeviceGrant = graphaction.Handler{
+	ResponseType: "tokenSession",
 	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
 		var p struct {
 			Device struct {

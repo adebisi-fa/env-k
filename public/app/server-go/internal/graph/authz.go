@@ -111,3 +111,46 @@ func containsStr(haystack []string, needle string) bool {
 	}
 	return false
 }
+
+// ClearOrphanedLocals mirrors graph.clearOrphanedLocals: for every active
+// app/block, drop localsUpdatedAtByUserId/localsEncryptedBy entries for users who
+// can no longer read their own locals, and hard-delete the matching local
+// override indices.
+func (c *Ctx) ClearOrphanedLocals(now int64) db.ObjectTransactionItems {
+	var items db.ObjectTransactionItems
+	byType := GraphTypes(c.G)
+	parents := append(append([]*db.Object{}, byType["apps"]...), byType["blocks"]...)
+	for _, parent := range parents {
+		if isDeleted(parent) {
+			continue
+		}
+		updated, _ := parent.Body["localsUpdatedAtByUserId"].(map[string]any)
+		var clear []string
+		for localsUserID := range updated {
+			user := c.G[localsUserID]
+			if user != nil && !isDeleted(user) &&
+				c.CanReadLocals(localsUserID, bodyStr(parent, "id"), localsUserID) {
+				continue
+			}
+			clear = append(clear, localsUserID)
+		}
+		if len(clear) == 0 {
+			continue
+		}
+		id := bodyStr(parent, "id")
+		next := Replace(c.G, id)
+		ts, _ := next.Body["localsUpdatedAtByUserId"].(map[string]any)
+		enc, _ := next.Body["localsEncryptedBy"].(map[string]any)
+		for _, localsUserID := range clear {
+			delete(ts, localsUserID)
+			delete(enc, localsUserID)
+			idx := "localOverrides|" + localsUserID + "|" + id
+			items.HardDeleteSecondaryIndexScopes = append(items.HardDeleteSecondaryIndexScopes, idx)
+			items.HardDeleteTertiaryIndexScopes = append(items.HardDeleteTertiaryIndexScopes, idx)
+		}
+		next.Body["updatedAt"] = now
+		next.UpdatedAt = now
+		c.G[id] = next
+	}
+	return items
+}
