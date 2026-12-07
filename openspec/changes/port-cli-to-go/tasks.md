@@ -23,7 +23,7 @@
 
 ## 4. Core process port
 
-- [ ] 4.1 Implement the Go core process (gorilla/mux server per `docs/core-process-api.md`, UA auth, keyring token, health + version endpoints) and verify the desktop app's `core-process-management` scenarios pass against it (health, adopt, version report)
+- [x] 4.1 Implement the Go core process (gorilla/mux server per `docs/core-process-api.md`, UA auth, keyring token, health + version endpoints) and verify the desktop app's `core-process-management` scenarios pass against it (health, adopt, version report)
 - [ ] 4.2 Replay recorded UI request traces against the Go core process and verify responses match TS captures for the full recorded session (login → select env → read/write vars)
 - [ ] 4.3 Wire the desktop sidecar to the Go core process in dev and verify a full desktop login session works with the Go binary as the only CLI on the machine
 - [ ] 4.4 Implement the auth-mode seam: config-selected `ua` (default, parity) and `token` (bearer on HTTP, token in the WS handshake) middleware, explicit 127.0.0.1/::1 binding, and token-protected routes in token mode, and verify UA parity fixtures still pass plus a token-mode request matrix (401 without token, 200 with token on `/state`, `/stop` refused without token)
