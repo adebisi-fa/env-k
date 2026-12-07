@@ -9,7 +9,7 @@
 
 ## 2. Crypto and trust primitives (C1)
 
-- [ ] 2.1 Implement Ed25519 verify/open over the exact signed-payload formats, sha256 pointer hashes, base58 tokens, and pubkey hash, and verify against cli-go/TS interop fixtures in both directions
+- [x] 2.1 Implement Ed25519 verify/open over the exact signed-payload formats, sha256 pointer hashes, base58 tokens, and pubkey hash, and verify against cli-go/TS interop fixtures in both directions
 
 ## 3. Auth, sessions, and email (C2)
 
