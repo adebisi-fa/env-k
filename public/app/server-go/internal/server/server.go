@@ -7,6 +7,7 @@ import (
 	"errors"
 	"html"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -91,6 +92,7 @@ func handleAction(pool DB, env *api.Env, routes map[string]api.Handler) http.Han
 
 		handler, ok := routes[strings.TrimPrefix(action.Type, actionPrefix)]
 		if !ok {
+			log.Printf("unrouted action: %s", action.Type)
 			writeError(w, http.StatusNotFound, "Error", "No handler matched the API action type")
 			return
 		}
