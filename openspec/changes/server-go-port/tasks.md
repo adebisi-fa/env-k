@@ -102,6 +102,13 @@
 > and the keyable-parent/generated-envkey branches — those land with the
 > generated-envkey cluster (7.1), which needs its own fixtures first.
 
+> org role-change finding: the Go server receives the client's UPDATE_ENVS
+> for an upgraded invitee with only locals changeset keys (no env keys), while
+> the TS oracle stores full env rows for invitees — so the remaining difference
+> is in client re-encryption sequencing that a proxy capture must pin down.
+> The user-scope encrypted-key set-diff (`CurrentKeys`/`DiffKeys` in
+> `internal/blob`) is ported and wired into UPDATE_USER_ROLE.
+>
 > e2e gate progress (measured suite by suite): green are envs (21/21),
 > firewall (4/4), devices (2/2), keyable_parents (6/6), recovery_keys (1/1),
 > invites (3/3) and apps (all, incl. delete + manage access). orgs is 4/6
