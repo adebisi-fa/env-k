@@ -3,7 +3,9 @@ package db
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
+	"strings"
 )
 
 // Config builds a MySQL DSN from the same env vars the TS server reads
@@ -36,11 +38,23 @@ func ConfigFromEnv() (Config, error) {
 		}
 		c.User, c.Password = j.User, j.Password
 	}
-	if c.URI != "" {
-		return c, fmt.Errorf("DATABASE_URI is not yet supported by the Go server; use DATABASE_CREDENTIALS_JSON + DATABASE_HOST/NAME/PORT")
+	if c.URI != "" && c.User == "" && c.Password == "" {
+		// mysql://user:password@host:port/dbname — the TS fallback when
+		// DATABASE_CREDENTIALS_JSON is absent.
+		u, err := url.Parse(c.URI)
+		if err != nil {
+			return c, fmt.Errorf("DATABASE_URI: %w", err)
+		}
+		if u.User != nil {
+			c.User = u.User.Username()
+			c.Password, _ = u.User.Password()
+		}
+		c.Host = u.Hostname()
+		c.Port = u.Port()
+		c.Name = strings.TrimPrefix(u.Path, "/")
 	}
 	if c.Host == "" || c.Name == "" {
-		return c, fmt.Errorf("DATABASE_HOST and DATABASE_NAME are required")
+		return c, fmt.Errorf("DATABASE_HOST and DATABASE_NAME (or DATABASE_URI) are required")
 	}
 	return c, nil
 }

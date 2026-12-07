@@ -25,11 +25,11 @@ The API server SHALL return the same 404 "No handler matched the API action type
 - **THEN** the server responds 404 with the "No handler matched the API action type" error and runs no handler
 
 ### Requirement: Response body and status parity
-For every captured request, the Go server's HTTP response SHALL match the TS server's status and response body byte-for-byte, excluding per-connection transport headers.
+For every captured request, the Go server's HTTP response SHALL match the TS server's status and JSON body semantically, and raw-text bodies byte-for-byte, excluding per-connection transport headers.
 
-#### Scenario: JSON body key order preserved
+#### Scenario: JSON body semantic equality
 - **WHEN** the server returns a JSON body
-- **THEN** its key order matches the TS capture, not Go's alphabetical map ordering
+- **THEN** it is deeply equal to the TS capture; key order is not significant (clients parse JSON)
 
 #### Scenario: Raw-text body preserved
 - **WHEN** the TS server returns a non-JSON body (e.g. `GET /` → `API OK`) with no Content-Type
@@ -82,8 +82,8 @@ The API server's WebSocket server SHALL authenticate the upgrade via the Authori
 - **WHEN** an org changes and a device socket is connected
 - **THEN** the socket receives a JSON org-update message naming the changed action types
 
-#### Scenario: Envkey socket connection ping
-- **WHEN** an envkey socket connects
+#### Scenario: Envkey socket update message
+- **WHEN** a connected envkey's data changes
 - **THEN** it receives a plaintext `{index}|{totalConnections}` message
 
 #### Scenario: Forbidden handshake closed

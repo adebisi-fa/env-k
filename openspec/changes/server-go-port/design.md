@@ -80,7 +80,12 @@ Concurrency is serialized with MySQL's native `GET_LOCK('envkey_migrate', N)`; D
 - Cutover: release CI produces the Go binary; deploy swaps bundle → binary behind a signature check. Because the protocol is byte-identical, rollback is a binary swap with no data to reverse (schema adoption above is the only state change, and it is reversible).
 - The TS server remains in-repo as the parity oracle but is no longer built into the shipped artifact.
 
-## Open Questions
+## Resolved questions
 
-- Ordered-map library for dynamic graph objects (hand-rolled vs an existing dep) — decide at the first graph-body cluster.
-- Whether the Go WS server keeps the separate `SOCKET_PORT` topology or unifies with the HTTP port — decide at the WebSocket cluster.
+- **Ordered JSON maps.** Response bodies that clients diff are emitted from typed
+  structs in TS field order where it matters; dynamic graph maps use plain Go
+  maps and the parity gate compares JSON semantically (decision 2). No
+  ordered-map library needed.
+- **WebSocket topology.** The Go server keeps the TS topology: a separate
+  listener on `-socket-port` / `SOCKET_PORT` (default 3002), with the deployment
+  proxy forwarding upgrades there; `docs/server-go-deploy.md` documents it.
