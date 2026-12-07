@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sync"
 	"testing"
 
 	"github.com/envkey/envkey/public/app/client/cli-go/internal/state"
@@ -136,50 +135,57 @@ func TestPersistCommitClearsPendingAfterRestart(t *testing.T) {
 	}
 }
 
-// Regression (final-review re-review): writes must not read shared state
-// outside store.mu. Actions mutate orgUserAccounts/accountStates nested maps
-// in place under that lock; encoding the snapshot after unlocking raced with
-// them (json marshal read vs mapassign) and could panic the core. Run with
-// `go test -race`.
-func TestPersistConcurrentActionAndWrite(t *testing.T) {
+// lockProbe is a test-only json.Marshaler placed in the proc map. It records
+// whether store.mu was held while the snapshot was JSON-marshaled:
+//   - fixed writer: marshals inside store.mu -> TryLock fails -> held == true
+//   - pre-fix writer: marshals after unlocking -> TryLock succeeds -> held == false
+//
+// TryLock on a mutex already held by the calling goroutine returns false (it
+// does not block), so this is deterministic and cannot deadlock.
+type lockProbe struct {
+	store *stateStore
+	calls int
+	held  bool
+}
+
+func (p *lockProbe) MarshalJSON() ([]byte, error) {
+	p.calls++
+	if p.store.mu.TryLock() {
+		p.store.mu.Unlock()
+		p.held = false
+	} else {
+		p.held = true
+	}
+	return []byte(`"probe"`), nil
+}
+
+// Regression (final-review re-review): the persisted snapshot must be
+// JSON-marshaled while store.mu is held. Actions mutate nested
+// orgUserAccounts/accountStates maps in place under that lock; encoding the
+// snapshot after unlocking raced with them (json marshal read vs mapassign)
+// and could panic the core. The probe makes the check deterministic: no
+// goroutine interleaving or timing window is involved.
+func TestPersistWriteMarshalsUnderStateLock(t *testing.T) {
 	f := newTestFixture(t)
 	f.store.configDir = t.TempDir()
 	f.store.deviceKey = &state.DeviceKey{
 		Auth: "abcdefghijklmnopqrstuv",
 		Key:  "abcdefghijklmnopqrstuv",
 	}
+	probe := &lockProbe{store: f.store}
+	f.store.proc["persistenceLockProbe"] = probe
+
 	p := newPersister(f.store, func(string, ...any) {})
-	p.start()
-	defer p.flush()
+	p.write()
 
-	const iterations = 250
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		for i := 0; i < iterations; i++ {
-			// Same shape as handleAction: lock, mutate nested auth/account
-			// maps in place, unlock.
-			f.store.mu.Lock()
-			_, _ = f.store.refreshSession(testUserID, map[string]any{"omitGraphUpdatedAt": true}, nil, f.api)
-			f.store.mu.Unlock()
-		}
-	}()
-	go func() {
-		defer wg.Done()
-		for i := 0; i < iterations; i++ {
-			p.write()
-		}
-	}()
-	wg.Wait()
-
-	// The writer produced a readable store with the latest auth state.
-	persisted, err := loadPersistedState(f.store.configDir, f.store.deviceKey)
-	if err != nil {
-		t.Fatalf("loading persisted state: %v", err)
+	if probe.calls == 0 {
+		t.Fatal("persistence writer never marshaled the snapshot")
 	}
-	if got := numberString(asMap(asMap(persisted["orgUserAccounts"])[testUserID])["lastAuthAt"]); got != "120" {
-		t.Fatalf("persisted lastAuthAt = %q, want 120", got)
+	if !probe.held {
+		t.Fatal("persistence writer marshaled state outside store.mu (data race with actions)")
+	}
+	if _, err := loadPersistedState(f.store.configDir, f.store.deviceKey); err != nil {
+		t.Fatalf("persisted state is not readable: %v", err)
 	}
 }
 
