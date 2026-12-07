@@ -450,18 +450,27 @@ and `types/api/action_type.ts` (API-backed actions, dispatched through the same 
   no live account data appears anywhere — all UUIDs/keys in examples are the public
   constants from source).
 
-## Go implementation status (task 4.1)
+## Go implementation status (tasks 4.1 / 4.2)
 
 `public/app/client/cli-go/internal/coreproc/server` implements this surface in two
-tasks. Task 4.1 covers the process/lifecycle layer:
+tasks. Task 4.1 covers the process/lifecycle layer; task 4.2 adds the recorded
+UI-session subset of `/state` + `/action`.
 
 | Surface | Go behavior |
 | --- | --- |
 | `GET /alive` (19047), `GET /alive` (19049), `GET /v1-alive` | `200 {"cliVersion":"<CLI version>"}` |
 | `GET /v1-upgrade-status` | `200 {}` (no v1 upgrade state exists yet) |
 | `GET /stop` | `200 "Stopping local server..."`, then graceful listener shutdown |
-| `GET /state`, `POST /action` | UA-authenticated, then `501 {"error":"Not implemented: ...","code":"not_implemented"}`; task 4.2 owns the semantics |
-| `ws://...:19048` | UA-authenticated handshake, then close frame `4001` with a not-implemented reason; task 4.2 owns messages |
+| `GET /state` | UA-authenticated; merges the persisted TS proc/account/client state (device keystore + `local-state`), supports `clientId`, `accountIdOrCliKey` and repeated `keys`; locked device → `200` `Client.lockedState` checked before `clientId`, then missing `clientId` → `400`. Fresh install with no keystore serves empty defaults (TS would generate a device key; documented gap) |
+| `POST /action` | UA-authenticated; implements `SET_UI_LAST_SELECTED_URL`, `UPDATE_ENTRY_VAL`, `REFRESH_SESSION` (GET_SESSION + trust verification), `FETCH_ENVS` (API fetch + device-key/decryption), `COMMIT_ENVS` (encrypted UPDATE_ENVS + graph diffs + keyable verification). Other actions → `501 {"error":"Not implemented: action …","code":"not_implemented"}` |
+| `ws://...:19048` | UA-authenticated handshake, then close frame `4001` with a not-implemented reason; task 4.3 owns messages |
+
+The state/action subset is trace-driven and proven by the committed desktop-UI
+recording + replay harness in `scripts/parity/ui_session/` (login/bootstrap →
+select env → read vars → write one var → commit). The harness replays the same
+requests against the frozen TS core and the Go core, compares responses with
+documented normalization, and verifies the committed value decrypts back from
+the API.
 
 Rulings and deviations recorded for the port:
 
@@ -474,3 +483,6 @@ Rulings and deviations recorded for the port:
 - Ports are overridable for sandbox tests with `ENVK_CORE_PROC_MAIN_PORT`,
   `ENVK_CORE_PROC_WS_PORT`, `ENVK_CORE_PROC_STATUS_PORT` (defaults
   19047/19048/19049).
+- The Go core does not replicate every TS state field/action at once: the committed
+  trace determines the installed shape. Unrecorded actions fail closed with the
+  documented not-implemented response rather than silently doing nothing.

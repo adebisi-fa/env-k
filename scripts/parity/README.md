@@ -623,3 +623,20 @@ scripts/parity/prove_crypto_interop.sh    # TS->Go test + fresh Go->TS proof + f
 deterministic; nonces, PBKDF2 salts, and generated config keys are random, so
 interop is proven by mutual decryption, never equal ciphertext. Regeneration
 changes ciphertext bytes by design.
+
+## Desktop UI session trace (Go core process, task 4.2)
+
+`scripts/parity/ui_session/` records a real Tauri UI session against the frozen
+TS core (login/bootstrap → select env → read vars → write one var → commit) and
+replays it against both cores:
+
+```
+node scripts/parity/ui_session/replay.js --core ts
+node scripts/parity/ui_session/replay.js --core go --go-bin public/app/client/cli-go/envk
+NODE_EXTRA_CA_CERTS=~/.local/share/mkcert/rootCA.pem \
+  node scripts/parity/ui_session/verify_write.js --home /tmp/opencode/envk-ui-session-go-home
+```
+
+The recorder (`core_process/src/lib/ui_trace.ts`, `ENVK_UI_TRACE_FILE`), the
+committed trace/state provenance, and the response comparator rules are
+documented in `scripts/parity/ui_session/README.md`.

@@ -1,12 +1,14 @@
-// Package server implements the Go core process's lifecycle surface from
-// docs/core-process-api.md: the two HTTP listeners (main 19047, status 19049)
-// and the local WebSocket listener (19048), all bound to 127.0.0.1.
+// Package server implements the Go core process from docs/core-process-api.md:
+// the two HTTP listeners (main 19047, status 19049) and the local WebSocket
+// listener (19048), all bound to 127.0.0.1.
 //
-// Task 4.1 owns server scaffolding, UA authentication, health, /stop, the
-// status-port routes and version reporting. Core state semantics are task
-// 4.2: GET /state and POST /action answer a structured 501 and the WebSocket
-// listener authenticates the handshake and closes with code 4001. Do not
-// implement state here.
+// Task 4.1 owns the lifecycle surface: UA authentication, health, /stop, the
+// status-port routes and version reporting. Task 4.2 adds GET /state and the
+// POST /action subset exercised by the recorded desktop-UI session (see
+// scripts/parity/ui_session). Actions outside that subset fail closed with the
+// documented not-implemented response. The WebSocket listener still
+// authenticates the handshake and closes with code 4001; task 4.3 owns its
+// message surface.
 package server
 
 import (
@@ -28,21 +30,6 @@ import (
 	"github.com/envkey/envkey/public/app/client/cli-go/internal/state"
 	"github.com/gorilla/mux"
 )
-
-// notImplementedBody is the structured 501 body for the state/action surface
-// owned by task 4.2. Clients key on the HTTP status; the code field makes the
-// boundary explicit in logs.
-type notImplementedBody struct {
-	Error string `json:"error"`
-	Code  string `json:"code"`
-}
-
-func notImplemented(route string) notImplementedBody {
-	return notImplementedBody{
-		Error: "Not implemented: " + route + " is owned by task 4.2 (core state semantics).",
-		Code:  "not_implemented",
-	}
-}
 
 // Config is one server instance. Zero ports bind an ephemeral port (tests);
 // CLI production uses DefaultConfig.
@@ -86,6 +73,9 @@ type Server struct {
 
 	auth *authenticator
 
+	store *stateStore
+	api   apiPoster
+
 	mainStarted bool
 	done        chan struct{}
 	closeOnce   sync.Once
@@ -109,10 +99,16 @@ func New(cfg Config) (*Server, error) {
 	if cfg.Keyring == nil {
 		cfg.Keyring = state.DefaultKeyring()
 	}
+	store, err := newStateStore(cfg.ConfigDir, cfg.Keyring)
+	if err != nil {
+		return nil, err
+	}
 	return &Server{
-		cfg:  cfg,
-		auth: &authenticator{dir: cfg.ConfigDir, keyring: cfg.Keyring},
-		done: make(chan struct{}),
+		cfg:   cfg,
+		auth:  &authenticator{dir: cfg.ConfigDir, keyring: cfg.Keyring},
+		store: store,
+		api:   newAPIClient(),
+		done:  make(chan struct{}),
 	}, nil
 }
 
@@ -142,12 +138,8 @@ func (s *Server) Start() error {
 	mainMux.Use(s.authMiddleware)
 	mainMux.HandleFunc("/alive", s.handleMainAlive).Methods(http.MethodGet)
 	mainMux.HandleFunc("/stop", s.handleStop).Methods(http.MethodGet)
-	mainMux.HandleFunc("/state", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusNotImplemented, notImplemented("GET /state"))
-	}).Methods(http.MethodGet)
-	mainMux.HandleFunc("/action", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusNotImplemented, notImplemented("POST /action"))
-	}).Methods(http.MethodPost)
+	mainMux.HandleFunc("/state", s.handleState).Methods(http.MethodGet)
+	mainMux.HandleFunc("/action", s.handleAction).Methods(http.MethodPost)
 
 	statusMux := mux.NewRouter()
 	statusMux.Use(s.logMiddleware)

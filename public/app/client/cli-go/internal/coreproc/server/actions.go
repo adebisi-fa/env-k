@@ -1,0 +1,503 @@
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+)
+
+const (
+	actionRefreshSession = "envkey/client/REFRESH_SESSION"
+	actionFetchEnvs      = "envkey/client/FETCH_ENVS"
+	actionUpdateEntryVal = "envkey/client/UPDATE_ENTRY_VAL"
+	actionCommitEnvs     = "envkey/client/COMMIT_ENVS"
+	actionSetUIURL       = "envkey/client/SET_UI_LAST_SELECTED_URL"
+)
+
+type actionKind int
+
+const (
+	actionClient actionKind = iota
+	actionAsync
+)
+
+type actionSpec struct {
+	kind actionKind
+}
+
+// recordedActionSubset is the dispatch table for task 4.2. Anything else gets
+// the documented not-implemented response instead of an invented handler.
+var recordedActionSubset = map[string]actionSpec{
+	actionSetUIURL:       {kind: actionClient},
+	actionUpdateEntryVal: {kind: actionClient},
+	actionRefreshSession: {kind: actionAsync},
+	actionFetchEnvs:      {kind: actionAsync},
+	actionCommitEnvs:     {kind: actionAsync},
+}
+
+func decodeRequestBody(raw []byte) (map[string]any, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var body map[string]any
+	if err := dec.Decode(&body); err != nil {
+		return nil, err
+	}
+	return body, nil
+}
+
+// handleState implements GET /state: merge the proc/client/account slices,
+// return the pre-FETCHED_CLIENT_STATE snapshot, then bump lastActiveAt exactly
+// like the TS route (the response intentionally excludes the new timestamp).
+func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
+	store := s.store
+	if store == nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Error: Redux store is not defined."})
+		return
+	}
+
+	store.mu.Lock()
+	defer store.mu.Unlock()
+
+	// server.ts checks isLocked() before the redux-store and clientId checks;
+	// a locked device returns Client.lockedState (no 400 for a missing clientId).
+	if locked, _ := store.proc["locked"].(bool); locked {
+		writeJSON(w, http.StatusOK, lockedSnapshot(store))
+		return
+	}
+
+	clientID := r.URL.Query().Get("clientId")
+	if clientID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Error: Missing clientId query parameter"})
+		return
+	}
+	accountID := r.URL.Query().Get("accountIdOrCliKey")
+
+	snapshot := store.snapshot(clientID, accountID)
+	if keys, ok := r.URL.Query()["keys"]; ok && len(keys) > 0 {
+		subset := map[string]any{}
+		for _, key := range keys {
+			if value, exists := snapshot[key]; exists {
+				subset[key] = value
+			}
+		}
+		snapshot = subset
+	}
+
+	// FETCHED_CLIENT_STATE: a client action dispatched with getContext()
+	// (clientId "core", no account), so only proc.lastActiveAt moves.
+	store.touch("", "core", nowMillis())
+	writeJSON(w, http.StatusOK, snapshot)
+}
+
+func lockedSnapshot(store *stateStore) map[string]any {
+	// Client.lockedState = { ...defaultProcState, locked: true }; undefined
+	// defaults are dropped by JSON. accountStates/clientStates stay present.
+	out := cloneMap(store.defaults.Proc)
+	out["locked"] = true
+	return out
+}
+
+// handleAction implements POST /action for the recorded action subset.
+func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Bad request."})
+		return
+	}
+	body, err := decodeRequestBody(raw)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Bad request."})
+		return
+	}
+	action := asMap(body["action"])
+	ctx := asMap(body["context"])
+	if action == nil || ctx == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error": "Bad request. Requires 'action' and 'context' in post body.",
+		})
+		return
+	}
+	actionType := asString(action["type"])
+	payload := asMap(action["payload"])
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	client := asMap(ctx["client"])
+	clientID := asString(ctx["clientId"])
+	accountID := asString(ctx["accountIdOrCliKey"])
+	returnFullState, _ := body["returnFullState"].(bool)
+
+	store := s.store
+	if store == nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Error: Redux store is not defined."})
+		return
+	}
+
+	store.mu.Lock()
+	defer store.mu.Unlock()
+
+	if locked, _ := store.proc["locked"].(bool); locked {
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"error": "Error: EnvKey is LOCKED. Can only receive UNLOCK_DEVICE, INIT_DEVICE, or LOAD_RECOVERY_KEY actions.",
+		})
+		return
+	}
+
+	if _, ok := recordedActionSubset[actionType]; !ok {
+		writeJSON(w, http.StatusNotImplemented, map[string]any{
+			"error": "Not implemented: action " + actionType + " is outside the recorded UI-session subset.",
+			"code":  "not_implemented",
+		})
+		return
+	}
+
+	beforeRaw, err := deepCopyJSON(store.snapshot(clientID, accountID))
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Error: Redux store is not defined."})
+		return
+	}
+	before := asMap(beforeRaw)
+	store.ensureAccount(accountID)
+	now := nowMillis()
+	store.touch(accountID, clientID, now)
+
+	var resultAction map[string]any
+	var successPayload any
+	var actionErr error
+
+	switch actionType {
+	case actionSetUIURL:
+		setOrDelete(store.proc, "uiLastSelectedUrl", payload["url"])
+		resultAction = action
+	case actionUpdateEntryVal:
+		if err := store.updateEntryVal(accountID, payload, now); err != nil {
+			actionErr = err
+		}
+		resultAction = action
+	case actionRefreshSession:
+		successPayload, actionErr = store.refreshSession(accountID, payload, client, s.api)
+		resultAction = successAction(actionType, action, successPayload)
+	case actionFetchEnvs:
+		successPayload, actionErr = store.fetchEnvs(accountID, payload, client, s.api)
+		resultAction = successAction(actionType, action, successPayload)
+	case actionCommitEnvs:
+		actionErr = store.commitEnvs(accountID, payload, client, s.api)
+		resultAction = successAction(actionType, action, nil)
+	}
+
+	if actionErr != nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success": false,
+			"resultAction": map[string]any{
+				"type": actionType + "_FAILURE",
+				"meta": map[string]any{"rootAction": map[string]any{
+					"type":    actionType,
+					"payload": payload,
+				}},
+				"payload": clientError(actionErr),
+			},
+			"diffs": []any{},
+		})
+		return
+	}
+
+	// Success actions also move lastActiveAt/accountLastActiveAt.
+	store.touch(accountID, clientID, nowMillis())
+	after := store.snapshot(clientID, accountID)
+
+	response := map[string]any{"success": true, "resultAction": resultAction}
+	if returnFullState {
+		response["state"] = after
+	} else {
+		response["diffs"] = createPatch(before, after)
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
+func setOrDelete(m map[string]any, key string, value any) {
+	if value == nil {
+		delete(m, key)
+		return
+	}
+	m[key] = value
+}
+
+func successAction(actionType string, action map[string]any, payload any) map[string]any {
+	return map[string]any{
+		"type": actionType + "_SUCCESS",
+		"meta": map[string]any{"rootAction": map[string]any{
+			"type":    actionType,
+			"payload": action["payload"],
+		}},
+		"payload": payload,
+	}
+}
+
+func clientError(err error) map[string]any {
+	return map[string]any{
+		"type": "clientError",
+		"error": map[string]any{
+			"name":    "CoreProcessError",
+			"message": err.Error(),
+		},
+	}
+}
+
+// updateEntryVal is the envUpdateAction stateProducer for UPDATE_ENTRY_VAL over
+// the pending env-with-meta shape. The recorded session changes one val; the
+// generic diff construction keeps reverse patches for review/reset.
+func (s *stateStore) updateEntryVal(accountID string, payload map[string]any, now int64) error {
+	acct := s.ensureAccount(accountID)
+	if acct == nil {
+		return errors.New("account state missing")
+	}
+	envID := asString(payload["environmentId"])
+	envParentID := asString(payload["envParentId"])
+	entryKey := asString(payload["entryKey"])
+	update := asMap(payload["update"])
+	if envID == "" || entryKey == "" {
+		return errors.New("invalid UPDATE_ENTRY_VAL payload")
+	}
+	if envParentID == "" {
+		if env := asMap(s.graph(accountID)[envID]); env != nil {
+			envParentID = asString(env["envParentId"])
+		}
+	}
+
+	base, err := s.pendingEnvWithMeta(accountID, envID)
+	if err != nil {
+		return err
+	}
+	updated, err := deepCopyJSON(base)
+	if err != nil {
+		return err
+	}
+	updatedMap := asMap(updated)
+	variables := asMap(updatedMap["variables"])
+	if variables == nil {
+		variables = map[string]any{}
+		updatedMap["variables"] = variables
+	}
+	variables[entryKey] = update
+	updatedMap["inherits"] = inheritsForVariables(variables)
+
+	diffs := createPatch(base, updatedMap)
+	if len(diffs) == 0 {
+		return nil
+	}
+	entryKeys := map[string]bool{}
+	for _, op := range diffs {
+		path, _ := op["path"].(string)
+		if idx := strings.Index(path, "variables/"); idx >= 0 {
+			rest := path[idx+len("variables/"):]
+			key := strings.SplitN(rest, "/", 2)[0]
+			if key != "" {
+				entryKeys[key] = true
+			}
+		}
+	}
+
+	// clearOverwrittenActionsProducer: an earlier pending edit for one of the
+	// same keys is replaced by this one (then the diff is recomputed).
+	updates := s.pendingEnvUpdates(accountID)
+	kept := make([]any, 0, len(updates))
+	for _, raw := range updates {
+		meta := asMap(asMap(raw)["meta"])
+		if asString(meta["environmentId"]) != envID {
+			kept = append(kept, raw)
+			continue
+		}
+		overwrite := false
+		for _, rawKey := range asSlice(meta["entryKeys"]) {
+			if entryKeys[asString(rawKey)] {
+				overwrite = true
+				break
+			}
+		}
+		if !overwrite {
+			kept = append(kept, raw)
+		}
+	}
+	if len(kept) != len(updates) {
+		base, err = s.pendingEnvWithMetaFrom(kept, accountID, envID)
+		if err != nil {
+			return err
+		}
+		cloned, err := deepCopyJSON(base)
+		if err != nil {
+			return err
+		}
+		updatedMap, _ = cloned.(map[string]any)
+		asMap(updatedMap["variables"])[entryKey] = update
+		updatedMap["inherits"] = inheritsForVariables(asMap(updatedMap["variables"]))
+		diffs = createPatch(base, updatedMap)
+	}
+
+	reverse := createPatch(updatedMap, base)
+	keys := make([]any, 0, len(entryKeys))
+	for _, op := range diffs {
+		path, _ := op["path"].(string)
+		if idx := strings.Index(path, "variables/"); idx >= 0 {
+			rest := path[idx+len("variables/"):]
+			key := strings.SplitN(rest, "/", 2)[0]
+			if key != "" && !containsString(keys, key) {
+				keys = append(keys, key)
+			}
+		}
+	}
+	pending := map[string]any{
+		"type": actionUpdateEntryVal,
+		"payload": map[string]any{
+			"diffs":   toAnySlice(diffs),
+			"reverse": toAnySlice(reverse),
+		},
+		"meta": map[string]any{
+			"envParentId":   envParentID,
+			"environmentId": envID,
+			"entryKeys":     keys,
+			"pendingAt":     now,
+		},
+	}
+	acct["pendingEnvUpdates"] = append(kept, pending)
+	acct["pendingEnvsUpdatedAt"] = now
+	return nil
+}
+
+func containsString(list []any, value string) bool {
+	for _, item := range list {
+		if asString(item) == value {
+			return true
+		}
+	}
+	return false
+}
+
+func toAnySlice[T any](in []T) []any {
+	out := make([]any, len(in))
+	for i, v := range in {
+		out[i] = v
+	}
+	return out
+}
+
+// pendingEnvWithMeta is getPendingEnvWithMeta: base env from state.envs plus
+// pending UPDATE_ENTRY_VAL patches applied.
+func (s *stateStore) pendingEnvWithMeta(accountID, envID string) (map[string]any, error) {
+	return s.pendingEnvWithMetaFrom(s.pendingEnvUpdates(accountID), accountID, envID)
+}
+
+func (s *stateStore) pendingEnvWithMetaFrom(updates []any, accountID, envID string) (map[string]any, error) {
+	entry := s.envEntry(accountID, envComposite(envID, "env"))
+	variables := map[string]any{}
+	if entry != nil {
+		raw, err := deepCopyJSON(entry["env"])
+		if err != nil {
+			return nil, err
+		}
+		if m, ok := raw.(map[string]any); ok {
+			variables = m
+		}
+	}
+	base := map[string]any{
+		"variables": variables,
+		"inherits":  inheritsForVariables(variables),
+	}
+	updated, err := applyPendingToEnv(base, pendingForEnvironment(updates, envID))
+	if err != nil {
+		return nil, err
+	}
+	return updated, nil
+}
+
+func inheritsForVariables(variables map[string]any) map[string]any {
+	inherits := map[string]any{}
+	for key, raw := range variables {
+		entry := asMap(raw)
+		if entry == nil {
+			continue
+		}
+		id := asString(entry["inheritsEnvironmentId"])
+		if id == "" {
+			continue
+		}
+		list, _ := inherits[id].([]any)
+		inherits[id] = append(list, key)
+	}
+	return inherits
+}
+
+// refreshSession mirrors handlers/sessions.ts REFRESH_SESSION: GET_SESSION,
+// update auth/graph, verify the trusted root/current device, and return the
+// API timestamp.
+func (s *stateStore) refreshSession(accountID string, payload map[string]any, client any, api apiPoster) (map[string]any, error) {
+	s.ensureAccount(accountID)
+	apiPayload := map[string]any{}
+	if omit, _ := payload["omitGraphUpdatedAt"].(bool); !omit {
+		if gu := s.graphUpdatedAt(accountID); gu != nil {
+			apiPayload["graphUpdatedAt"] = gu
+		}
+	}
+	res, err := api.postAPIAction(s, accountID, "envkey/api/GET_SESSION", apiPayload,
+		client, []string{"fetchMetaAction"}, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	if asString(res["type"]) == "notModified" {
+		if acct := s.accountStates[accountID]; acct != nil {
+			acct["fetchSessionNotModified"] = true
+		}
+		return map[string]any{"notModified": true}, nil
+	}
+	graph := asMap(res["graph"])
+	if graph == nil {
+		return nil, errors.New("GET_SESSION response has no graph")
+	}
+	acct := s.accountStates[accountID]
+	auth := s.auth(accountID)
+	if acct == nil || auth == nil {
+		return nil, errors.New("account state missing")
+	}
+
+	for _, key := range []string{"token", "email", "firstName", "lastName", "uid", "provider", "userId", "deviceId"} {
+		if value, ok := res[key]; ok {
+			auth[key] = value
+		}
+	}
+	timestamp := res["timestamp"]
+	auth["lastAuthAt"] = timestamp
+	orgID := asString(res["orgId"])
+	org := asMap(graph[orgID])
+	if org != nil {
+		auth["orgName"] = org["name"]
+		if settings := asMap(org["settings"]); settings != nil {
+			if crypto := asMap(settings["crypto"]); crypto != nil {
+				for _, key := range []string{"requiresPassphrase", "requiresLockout", "lockoutMs"} {
+					if value, ok := crypto[key]; ok {
+						auth[key] = value
+					} else {
+						delete(auth, key)
+					}
+				}
+			}
+		}
+	}
+	acct["signedTrustedRoot"] = res["signedTrustedRoot"]
+	acct["graph"] = graph
+	acct["graphUpdatedAt"] = res["graphUpdatedAt"]
+	acct["fetchSessionNotModified"] = false
+	delete(acct, "fetchSessionError")
+
+	if err := s.verifySignedTrustedRoot(accountID); err != nil {
+		return nil, err
+	}
+	_, _, _, deviceID, _ := s.authIDs(accountID)
+	if deviceID != "" {
+		if err := s.verifyOrgKeyable(accountID, deviceID); err != nil {
+			return nil, err
+		}
+	}
+	return map[string]any{"timestamp": timestamp}, nil
+}

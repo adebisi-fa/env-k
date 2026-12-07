@@ -158,8 +158,8 @@ func TestUAAuthAcceptAndReject(t *testing.T) {
 	stateURL := "http://" + srv.MainAddr() + "/state?clientId=test"
 	for _, ua := range valid {
 		status, body := get(t, stateURL, ua)
-		if status != http.StatusNotImplemented {
-			t.Errorf("valid UA %q status = %d, want 501 (body %s)", ua, status, body)
+		if status != http.StatusOK {
+			t.Errorf("valid UA %q status = %d, want 200 (body %s)", ua, status, body)
 		}
 	}
 	for _, ua := range invalid {
@@ -190,24 +190,83 @@ func TestVerifyUserAgentAcceptsTSNodeToken(t *testing.T) {
 	}
 }
 
-func TestStateAndActionAreStructured501(t *testing.T) {
+func TestStateAndActionSurface(t *testing.T) {
 	srv, token := startTestServer(t)
 	ua := coreproc.UserAgent(token)
 
 	status, body := get(t, "http://"+srv.MainAddr()+"/state?clientId=abc", ua)
-	if status != http.StatusNotImplemented {
-		t.Fatalf("/state status = %d, want 501", status)
+	if status != http.StatusOK {
+		t.Fatalf("/state status = %d, want 200", status)
 	}
-	if want := `{"error":"Not implemented: GET /state is owned by task 4.2 (core state semantics).","code":"not_implemented"}`; body != want {
-		t.Fatalf("/state body = %q, want %q", body, want)
+	var stateBody map[string]any
+	if err := json.Unmarshal([]byte(body), &stateBody); err != nil {
+		t.Fatalf("/state body is not JSON: %v", err)
+	}
+	if locked, _ := stateBody["locked"].(bool); locked {
+		t.Fatal("/state unexpectedly locked")
+	}
+	accounts, _ := stateBody["orgUserAccounts"].(map[string]any)
+	if len(accounts) != 1 {
+		t.Fatalf("/state accounts = %d, want 1", len(accounts))
+	}
+	for _, account := range accounts {
+		auth := account.(map[string]any)
+		if auth["token"] == "" || auth["privkey"] == nil {
+			t.Fatal("/state account missing persisted auth fields")
+		}
+	}
+	if _, ok := stateBody["graph"]; !ok {
+		t.Fatal("/state missing default account slice (graph)")
+	}
+
+	status, body = get(t, "http://"+srv.MainAddr()+"/state", ua)
+	if status != http.StatusBadRequest {
+		t.Fatalf("/state without clientId status = %d, want 400", status)
+	}
+	if want := `{"error":"Error: Missing clientId query parameter"}`; body != want {
+		t.Fatalf("/state without clientId body = %q, want %q", body, want)
 	}
 
 	status, body = post(t, "http://"+srv.MainAddr()+"/action", ua, `{"action":{"type":"X"},"context":{}}`)
 	if status != http.StatusNotImplemented {
-		t.Fatalf("/action status = %d, want 501", status)
+		t.Fatalf("/action unknown status = %d, want 501", status)
 	}
-	if want := `{"error":"Not implemented: POST /action is owned by task 4.2 (core state semantics).","code":"not_implemented"}`; body != want {
-		t.Fatalf("/action body = %q, want %q", body, want)
+	if want := `{"code":"not_implemented","error":"Not implemented: action X is outside the recorded UI-session subset."}`; body != want {
+		t.Fatalf("/action unknown body = %q, want %q", body, want)
+	}
+
+	status, body = post(t, "http://"+srv.MainAddr()+"/action", ua, `{"action":{"type":"X"}}`)
+	if status != http.StatusBadRequest {
+		t.Fatalf("/action missing context status = %d, want 400", status)
+	}
+	if want := `{"error":"Bad request. Requires 'action' and 'context' in post body."}`; body != want {
+		t.Fatalf("/action missing context body = %q, want %q", body, want)
+	}
+}
+
+func TestRecordedClientActions(t *testing.T) {
+	srv, token := startTestServer(t)
+	ua := coreproc.UserAgent(token)
+	action := `{"action":{"type":"envkey/client/SET_UI_LAST_SELECTED_URL","payload":{"url":"/org/abc/apps/def"}},"context":{"client":{"clientName":"app","clientVersion":"3.0.0"},"accountIdOrCliKey":"531f8de8-8fa6-4fa3-8df0-de4e06714ef6","clientId":"test-client"},"returnFullState":false}`
+	status, body := post(t, "http://"+srv.MainAddr()+"/action", ua, action)
+	if status != http.StatusOK {
+		t.Fatalf("SET_UI_LAST_SELECTED_URL status = %d, want 200 (%s)", status, body)
+	}
+	var res map[string]any
+	if err := json.Unmarshal([]byte(body), &res); err != nil {
+		t.Fatalf("response is not JSON: %v", err)
+	}
+	if success, _ := res["success"].(bool); !success {
+		t.Fatalf("response success = false: %s", body)
+	}
+	if diffs, _ := res["diffs"].([]any); len(diffs) == 0 {
+		t.Fatalf("response has no diffs: %s", body)
+	}
+
+	// The next /state must reflect the proc-state write.
+	_, stateBody := get(t, "http://"+srv.MainAddr()+"/state?clientId=test-client", ua)
+	if !strings.Contains(stateBody, `"uiLastSelectedUrl":"/org/abc/apps/def"`) {
+		t.Fatalf("/state does not reflect uiLastSelectedUrl: %s", stateBody)
 	}
 }
 
