@@ -350,3 +350,91 @@ func TestRemainingErrorPaths(t *testing.T) {
 		})
 	}
 }
+
+// TestVersionsBranchResolutionAndPermission pins the lib/args.ts
+// selectPrereqsForVersionCommands branch path: --branch must resolve, the
+// chosen sub is the first sub under the matched parent, and envTest
+// (canReadEnv) is applied in both the branch and the regular path.
+func TestVersionsBranchResolutionAndPermission(t *testing.T) {
+	state := remainingState()
+	graph := state["graph"].(map[string]any)
+	graph["e2"] = map[string]any{
+		"type": "environment", "id": "e2", "envParentId": "a1",
+		"environmentRoleId": "er1", "isSub": true,
+		"parentEnvironmentId": "e1", "subName": "parity-branch", "createdAt": 4,
+	}
+	srv, _ := writeFakeCore(t, state, nil, nil)
+
+	cases := []struct {
+		name     string
+		args     []string
+		wantCode int
+		wantOut  string
+	}{
+		{
+			name:     "nonexistent branch",
+			args:     []string{"versions", "list", "parity-app", "development", "--branch", "nope", "--json"},
+			wantCode: 1,
+			wantOut:  `{"ok":false,"error":"The branch does not exist, or it did not match the parent environment for the app."}` + "\n",
+		},
+		{
+			name:     "branch resolves",
+			args:     []string{"versions", "list", "parity-app", "development", "--branch", "parity-branch", "--json"},
+			wantCode: 0,
+			wantOut:  `{"ok":true}` + "\n",
+		},
+		{
+			name:     "branch read permission denied",
+			args:     []string{"versions", "list", "parity-app", "development", "--branch", "parity-branch", "--json", "--account", "parity-basic@parity.local"},
+			wantCode: 1,
+			wantOut:  `{"ok":false,"error":"You lack permission to perform the action for that environment."}` + "\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stdout, stderr, code := runWithFakeCore(t, srv.URL, tempConfig(t), tc.args...)
+			if code != tc.wantCode {
+				t.Fatalf("exit %d, want %d (stderr %q)", code, tc.wantCode, stderr)
+			}
+			if stdout != tc.wantOut {
+				t.Fatalf("stdout %q, want %q", stdout, tc.wantOut)
+			}
+		})
+	}
+}
+
+// TestCliKeysCreateSuccess covers the CREATE_CLI_USER dispatch and the
+// success output shape (the community license blocks this path in the corpus,
+// so it is unit-pinned here with a permissive synthetic license).
+func TestCliKeysCreateSuccess(t *testing.T) {
+	state := remainingState()
+	graph := state["graph"].(map[string]any)
+	graph["license"].(map[string]any)["maxDevices"] = 10
+	state["graphUpdatedAt"] = 100
+	srv, actions := writeFakeCore(t, state, func(actionType string, payload any) {
+		if actionType != "envkey/client/CREATE_CLI_USER" {
+			return
+		}
+		graph["cli1"] = map[string]any{
+			"type": "cliUser", "id": "cli1", "name": "parity-cli-key",
+			"orgRoleId": "r2", "createdAt": 100,
+		}
+		state["generatedCliUsers"] = []any{map[string]any{"cliKey": "abcd1234"}}
+	}, nil)
+
+	stdout, stderr, code := runWithFakeCore(t, srv.URL, tempConfig(t),
+		"cli-keys", "create", "parity-cli-key", "Basic User", "--json")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr: %s", code, stderr)
+	}
+	if len(*actions) != 1 || (*actions)[0].Type != "envkey/client/CREATE_CLI_USER" {
+		t.Fatalf("actions %+v", *actions)
+	}
+	if got := payloadJSON(t, (*actions)[0].Payload); got != `{"name":"parity-cli-key","orgRoleId":"r2"}` {
+		t.Fatalf("payload %s", got)
+	}
+	want := `{"ok":true,"cliKey":"abcd1234","id":"cli1","roleId":"r2"}` + "\n"
+	if stdout != want {
+		t.Fatalf("stdout %q, want %q", stdout, want)
+	}
+}

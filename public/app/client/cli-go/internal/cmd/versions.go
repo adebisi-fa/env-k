@@ -75,12 +75,19 @@ func (a *app) runVersionsList(appOrBlockArg, environmentArg, branch string, loca
 
 	var appEnv *coreproc.Obj
 	if environmentArg != "" && branch != "" {
+		// lib/args.ts selectPrereqsForVersionCommands branch path: the branch
+		// argument must resolve to some environment of the app, and a sub
+		// environment under the matched parent must exist. (TS does not compare
+		// the resolved branch to the chosen sub; it picks the first sub.)
 		parent := findEnvironment(graph, envParent.ID, environmentArg, false, nil)
-		if parent != nil {
-			for _, sub := range graph.SubEnvironmentsByParentID()[parent.ID] {
-				copy := sub
-				appEnv = &copy
-				break
+		branchEnv := findEnvironment(graph, envParent.ID, branch, false, nil)
+		if parent != nil && branchEnv != nil {
+			for _, sub := range graph.EnvironmentsByEnvParentID()[envParent.ID] {
+				if sub.IsSub && sub.ParentEnvironmentID == parent.ID {
+					copy := sub
+					appEnv = &copy
+					break
+				}
 			}
 		}
 		if appEnv == nil {
@@ -91,17 +98,17 @@ func (a *app) runVersionsList(appOrBlockArg, environmentArg, branch string, loca
 			return fmt.Errorf("The branch does not exist, or it did not match the parent environment for the %s.", kind)
 		}
 	} else if environmentArg != "" {
-		appEnv = findEnvironment(graph, envParent.ID, environmentArg, false, func(envID string) bool {
-			return graph.CanReadEnv(s.auth.UserID, envID)
-		})
+		appEnv = findEnvironment(graph, envParent.ID, environmentArg, false, nil)
 		if appEnv == nil {
 			return fmt.Errorf("Invalid environment")
 		}
-		if !graph.CanReadEnv(s.auth.UserID, appEnv.ID) {
-			return fmt.Errorf("You lack permission to perform the action for that environment.")
-		}
 	} else {
 		return errMissingArguments
+	}
+	// envTest is applied after resolution for both the branch and the regular
+	// environment path (lib/args.ts:806-811).
+	if !graph.CanReadEnv(s.auth.UserID, appEnv.ID) {
+		return fmt.Errorf("You lack permission to perform the action for that environment.")
 	}
 	envDescription := "- " + displayFullEnvName(graph, appEnv.ID)
 

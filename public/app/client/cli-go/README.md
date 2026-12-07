@@ -5,8 +5,8 @@ First real module of the Go CLI port
 readers for the frozen TS CLI 2.5.0 on-disk/keyring state, the shared
 `--json` (auto-mode) output plumbing, and `envk whoami`. Task 3.2 adds the
 read-oriented command clusters behind the parity fixtures; task 3.3 adds the
-write-oriented clusters; task 3.4 completes the command surface and passes the
-FULL corpus gate on the Go binary.
+write-oriented clusters; task 3.4 completes the corpus-gated command surface and
+passes the FULL corpus gate on the Go binary.
 
 `whoami` has **no TS CLI counterpart** (grepped `public/app/client/cli/src`);
 it is a plan-mandated fork addition. Its compatibility proof is a state
@@ -30,7 +30,7 @@ capture.
 | rbac | `rbac org-roles`, `rbac app-roles`, `rbac environment-roles` | `rbac/{org-roles,org-roles-json,app-roles,environment-roles}` |
 | logs | `logs` (`--auth`, `--host`, page/filter flags) | `logs/{auth-json,host-logs}` |
 | archives | `archives export` | `archives/{export,export-json}` |
-| aliases | top-level `show` (same handler as `envs show`) | `aliases/{show,show-json}` |
+| aliases | top-level `show` (same handler as `envs show`), plus `set`/`commit`/`export`/`import` for the ported env commands | `aliases/{show,show-json}` |
 | cli-keys | `cli-keys list` (aliases `cli-keys`, `cli-key`), `cli-keys create [name] [role]` | `cli-keys/{list,list-json,create}` |
 | completion | `completion check` | `completion/check` |
 | core | `core status` | `core/status` |
@@ -41,10 +41,29 @@ capture.
 | versions | `versions list [app-or-block] [environment]` | `versions/{list,list-json}` |
 
 Still on the TS oracle in the parity sandbox: `accounts accept-invite`.
-Other members of these groups that are not listed above (for example
-`apps delete`, `blocks connect`, `branch delete`, `teams add-member`,
-`users invite`, `devices grant`, `envs pending/reset`) are later clusters; the
-fixture-gated surface and the named un-capturable commands are ported here.
+
+The corpus-gated surface is complete, but the Go CLI is not yet a full
+replacement. Explicitly unported:
+
+- `completion install` / `uninstall` (yargs' generated script rewrites shell rc
+  files; only the read-only `check` is ported);
+- `core start` / `stop` / `restart` / `report-error` (only `core status`);
+- `hosts destroy` (only `hosts resync-failover`);
+- the interactive `init` create-new-app / choose-app flow (only attaching an
+  existing app);
+- `versions inspect` / `revert` / `diffs` / `commit-diffs` (only `versions
+  list`);
+- the top-level aliases that map to unported commands: `sign-in`, `sign-out`,
+  `accept-invite`, `lock`, `unlock`, `pending`, `reset`, `checkout`,
+  `invite-user`, `grant-device` (`show`, `set`, `commit`, `export`, `import`
+  are registered);
+- other members of the gated groups not listed above (for example `apps
+  delete`, `blocks connect`, `branch delete`, `teams add-member`, `users
+  invite`, `devices grant`) remain later clusters;
+- local-override/override-user paths (`envs show/set/commit`, `versions list`)
+  are rejected explicitly until locals are ported; prompts are
+  non-interactive (missing positionals fail with the TS auto-mode prompt
+  error).
 
 ## Transitional core-process architecture
 
