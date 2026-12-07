@@ -57,8 +57,7 @@ func loadFixture(t *testing.T) capturedFixture {
 	return f
 }
 
-func ctxFromFixture(t *testing.T, f capturedFixture) *Ctx {
-	t.Helper()
+func graphFromFixture(f capturedFixture) map[string]*db.Object {
 	g := make(map[string]*db.Object, len(f.OrgGraph))
 	for id, body := range f.OrgGraph {
 		o := &db.Object{Body: body}
@@ -69,7 +68,12 @@ func ctxFromFixture(t *testing.T, f capturedFixture) *Ctx {
 		}
 		g[id] = o
 	}
-	return NewCtx(g)
+	return g
+}
+
+func ctxFromFixture(t *testing.T, f capturedFixture) *Ctx {
+	t.Helper()
+	return NewCtx(graphFromFixture(f))
 }
 
 // typeIDs groups graph objects (either the Go result or a captured userGraph)
@@ -129,6 +133,57 @@ func TestPermittedObjectsMatchesCapturedFixture(t *testing.T) {
 			for typ := range got {
 				if _, ok := want[typ]; !ok {
 					t.Errorf("%s: unexpected type %s (%d objects) — TS did not include it", name, typ, len(got[typ]))
+				}
+			}
+		}
+	}
+}
+
+// TestGetUserGraphMatchesCapturedFixture is the full C3 gate: same input graph,
+// byte-for-byte the same field-whitelisted user graph the TS produced (numbers are
+// compared as their JSON text, so int/float formatting can't cause a false diff).
+func TestGetUserGraphMatchesCapturedFixture(t *testing.T) {
+	f := loadFixture(t)
+	g := graphFromFixture(f)
+
+	for _, u := range f.Users {
+		for _, tc := range u.Cases {
+			deviceID := ""
+			if tc.DeviceID != nil {
+				deviceID = *tc.DeviceID
+			}
+			got := GetUserGraph(g, u.UserID, deviceID)
+			name := fmt.Sprintf("%s/device=%v", u.UserID, tc.DeviceID)
+
+			if len(got) != len(tc.UserGraph) {
+				t.Errorf("%s: %d objects, want %d", name, len(got), len(tc.UserGraph))
+			}
+			reported := 0
+			for id, want := range tc.UserGraph {
+				gotBody, present := got[id]
+				if !present {
+					t.Errorf("%s: object %s (%v) missing from Go graph", name, id, want["type"])
+					continue
+				}
+				gotJSON, err := json.Marshal(gotBody)
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantJSON, err := json.Marshal(want)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(gotJSON, wantJSON) {
+					if reported++; reported == 4 {
+						t.Errorf("%s: further diffs suppressed", name)
+						break
+					}
+					t.Errorf("%s: object %s differs\n got: %s\nwant: %s", name, id, gotJSON, wantJSON)
+				}
+			}
+			for id := range got {
+				if _, ok := tc.UserGraph[id]; !ok {
+					t.Errorf("%s: Go produced unexpected object %s", name, id)
 				}
 			}
 		}
