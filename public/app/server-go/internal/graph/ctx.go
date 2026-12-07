@@ -129,6 +129,63 @@ func unionOf(sets ...map[string]bool) map[string]bool {
 
 // --- graph object body readers (graph objects are decoded db rows) ---
 
+// value reads a graph-object field. The TS query spreads the row columns onto
+// every object it returns, so a field may live in the body or be a column.
+func value(o *db.Object, k string) (any, bool) {
+	if o == nil {
+		return nil, false
+	}
+	if v, ok := o.Body[k]; ok {
+		return v, true
+	}
+	switch k {
+	case "pkey":
+		return o.Pkey, true
+	case "skey":
+		return o.Skey, true
+	case "createdAt":
+		return o.CreatedAt, true
+	case "updatedAt":
+		return o.UpdatedAt, true
+	case "deletedAt":
+		if o.DeletedAt != nil {
+			return *o.DeletedAt, true
+		}
+	case "orderIndex":
+		if o.OrderIndex != nil {
+			return *o.OrderIndex, true
+		}
+	case "secondaryIndex":
+		if o.SecondaryIndex != nil {
+			return *o.SecondaryIndex, true
+		}
+	case "tertiaryIndex":
+		if o.TertiaryIndex != nil {
+			return *o.TertiaryIndex, true
+		}
+	}
+	return nil, false
+}
+
+// rowColumns is the column half of an object, as the TS spreads it.
+func rowColumns(o *db.Object) map[string]any {
+	out := map[string]any{"pkey": o.Pkey, "skey": o.Skey,
+		"createdAt": o.CreatedAt, "updatedAt": o.UpdatedAt}
+	if o.DeletedAt != nil {
+		out["deletedAt"] = *o.DeletedAt
+	}
+	if o.OrderIndex != nil {
+		out["orderIndex"] = *o.OrderIndex
+	}
+	if o.SecondaryIndex != nil {
+		out["secondaryIndex"] = *o.SecondaryIndex
+	}
+	if o.TertiaryIndex != nil {
+		out["tertiaryIndex"] = *o.TertiaryIndex
+	}
+	return out
+}
+
 func bodyStr(o *db.Object, k string) string {
 	if o == nil {
 		return ""

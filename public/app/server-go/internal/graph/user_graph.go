@@ -14,7 +14,7 @@ func UserGraphObject(o *db.Object) map[string]any {
 	}
 	out := make(map[string]any, len(fields))
 	for _, f := range fields {
-		if v, ok := o.Body[f]; ok {
+		if v, ok := value(o, f); ok {
 			out[f] = v
 		}
 	}
@@ -69,6 +69,28 @@ func GetUserGraph(g map[string]*db.Object, userID, deviceID string) map[string]m
 		if body := UserGraphObject(o); body != nil {
 			out[bodyStr(o, "id")] = body
 		}
+	}
+	return out
+}
+
+// GetApiUserGraph is what an API response carries (getApiUserGraph's community
+// branch): the user graph, the org object un-whitelisted plus its billing id, and
+// the license. Community registers no billing-id function, so billingId is "".
+func GetApiUserGraph(g map[string]*db.Object, orgID, userID, deviceID string, license map[string]any) map[string]map[string]any {
+	out := GetUserGraph(g, userID, deviceID)
+	if org := g[orgID]; org != nil {
+		entry := make(map[string]any, len(org.Body)+6)
+		for k, v := range org.Body {
+			entry[k] = v
+		}
+		for k, v := range rowColumns(org) {
+			entry[k] = v
+		}
+		entry["billingId"] = ""
+		out[orgID] = entry
+	}
+	if id, ok := license["id"].(string); ok {
+		out[id] = license
 	}
 	return out
 }

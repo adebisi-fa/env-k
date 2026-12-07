@@ -9,6 +9,7 @@ import (
 	"sort"
 	"testing"
 
+	"github.com/envkey/envkey/public/app/server-go/internal/auth"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
 )
 
@@ -27,12 +28,14 @@ func fixturePath(t *testing.T) string {
 }
 
 type capturedFixture struct {
+	OrgID    string                    `json:"orgId"`
 	OrgGraph map[string]map[string]any `json:"orgGraph"`
 	Users    []struct {
 		UserID string `json:"userId"`
 		Cases  []struct {
-			DeviceID  *string                   `json:"deviceId"`
-			UserGraph map[string]map[string]any `json:"userGraph"`
+			DeviceID     *string                   `json:"deviceId"`
+			UserGraph    map[string]map[string]any `json:"userGraph"`
+			ApiUserGraph map[string]map[string]any `json:"apiUserGraph"`
 		} `json:"cases"`
 	} `json:"users"`
 }
@@ -57,18 +60,53 @@ func loadFixture(t *testing.T) capturedFixture {
 	return f
 }
 
+// rowColumnKeys are the columns the TS query spreads onto every object it returns;
+// the fixture stores them inline, so they are split back out to mirror a real
+// db.Object (body vs. columns).
+var rowColumnKeys = map[string]bool{"pkey": true, "skey": true, "data": true,
+	"createdAt": true, "updatedAt": true, "deletedAt": true, "orderIndex": true,
+	"secondaryIndex": true, "tertiaryIndex": true}
+
 func graphFromFixture(f capturedFixture) map[string]*db.Object {
 	g := make(map[string]*db.Object, len(f.OrgGraph))
-	for id, body := range f.OrgGraph {
-		o := &db.Object{Body: body}
-		if n, ok := body["deletedAt"].(json.Number); ok {
-			if v, err := n.Int64(); err == nil && v > 0 {
-				o.DeletedAt = &v
+	for id, raw := range f.OrgGraph {
+		body := make(map[string]any, len(raw))
+		for k, v := range raw {
+			if !rowColumnKeys[k] {
+				body[k] = v
 			}
+		}
+		num := func(k string) *int64 {
+			if n, ok := raw[k].(json.Number); ok {
+				if v, err := n.Int64(); err == nil {
+					return &v
+				}
+			}
+			return nil
+		}
+		str := func(k string) *string {
+			if v, ok := raw[k].(string); ok {
+				return &v
+			}
+			return nil
+		}
+		o := &db.Object{Body: body, Pkey: bodyStr2(raw, "pkey"), Skey: bodyStr2(raw, "skey"),
+			DeletedAt: num("deletedAt"), OrderIndex: num("orderIndex"),
+			SecondaryIndex: str("secondaryIndex"), TertiaryIndex: str("tertiaryIndex")}
+		if v := num("createdAt"); v != nil {
+			o.CreatedAt = *v
+		}
+		if v := num("updatedAt"); v != nil {
+			o.UpdatedAt = *v
 		}
 		g[id] = o
 	}
 	return g
+}
+
+func bodyStr2(m map[string]any, k string) string {
+	s, _ := m[k].(string)
+	return s
 }
 
 func ctxFromFixture(t *testing.T, f capturedFixture) *Ctx {
@@ -188,4 +226,59 @@ func TestGetUserGraphMatchesCapturedFixture(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestGetApiUserGraphMatchesCapturedFixture covers the response payload builder:
+// user graph + un-whitelisted org (with billingId) + the community license.
+func TestGetApiUserGraphMatchesCapturedFixture(t *testing.T) {
+	f := loadFixture(t)
+	g := graphFromFixture(f)
+
+	license := map[string]any{}
+	raw, err := json.Marshal(auth.CommunityLicense("development"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := loadJSON(raw, &license); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, u := range f.Users {
+		for _, tc := range u.Cases {
+			deviceID := ""
+			if tc.DeviceID != nil {
+				deviceID = *tc.DeviceID
+			}
+			name := fmt.Sprintf("%s/device=%v", u.UserID, tc.DeviceID)
+			got := GetApiUserGraph(g, f.OrgID, u.UserID, deviceID, license)
+			if len(got) != len(tc.ApiUserGraph) {
+				t.Errorf("%s: %d objects, want %d", name, len(got), len(tc.ApiUserGraph))
+			}
+			for id, want := range tc.ApiUserGraph {
+				gotBody, present := got[id]
+				if !present {
+					t.Errorf("%s: object %s (%v) missing", name, id, want["type"])
+					continue
+				}
+				gotJSON, wantJSON := mustJSON(t, gotBody), mustJSON(t, want)
+				if !bytes.Equal(gotJSON, wantJSON) {
+					t.Errorf("%s: object %s differs\n got: %s\nwant: %s", name, id, gotJSON, wantJSON)
+				}
+			}
+			for id := range got {
+				if _, ok := tc.ApiUserGraph[id]; !ok {
+					t.Errorf("%s: Go produced unexpected object %s", name, id)
+				}
+			}
+		}
+	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }

@@ -20,8 +20,16 @@ dotenv.config({ path: path.join(EXPRESS_DIR, ".env") });
 dotenv.config({ path: path.join(EXPRESS_DIR, ".community.env") });
 
 import { getPool } from "../../public/app/api/shared/src/db";
-import { getOrgGraph } from "../../public/app/api/shared/src/graph";
+import { getOrgGraph, getApiUserGraph } from "../../public/app/api/shared/src/graph";
+import { registerVerifyLicenseFn } from "../../public/app/api/shared/src/billing";
+import { getCommunityLicense } from "../../public/app/api/community/src/community_license";
 import { getUserGraph } from "@core/lib/graph";
+
+// the community runtime registers this at boot; getApiUserGraph needs it
+registerVerifyLicenseFn(getCommunityLicense);
+
+// fixed clock so the fixture is reproducible
+const NOW = 1796000000000;
 
 const argv = process.argv.slice(2);
 const arg = (name: string, dflt?: string) => {
@@ -48,18 +56,17 @@ const arg = (name: string, dflt?: string) => {
 
   const captures = users.map((u) => {
     const deviceIds = devicesByUser[u.id] ?? [];
+    const capture = (deviceId: string | undefined) => ({
+      deviceId: deviceId ?? null,
+      userGraph: getUserGraph(orgGraph, u.id, deviceId),
+      apiUserGraph: getApiUserGraph(orgGraph, orgId, u.id, deviceId, NOW),
+    });
     return {
       userId: u.id,
       userType: u.type,
       orgRoleId: u.orgRoleId,
       // base capture (no device) + one per device (device affects localKeys view)
-      cases: [
-        { deviceId: null, userGraph: getUserGraph(orgGraph, u.id, undefined) },
-        ...deviceIds.map((deviceId) => ({
-          deviceId,
-          userGraph: getUserGraph(orgGraph, u.id, deviceId),
-        })),
-      ],
+      cases: [capture(undefined), ...deviceIds.map(capture)],
     };
   });
 
