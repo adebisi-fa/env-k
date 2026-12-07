@@ -29,6 +29,7 @@ var graphActions = map[string]graphaction.Handler{
 	"CREATE_APP":          apps.CreateApp,
 	"CREATE_BLOCK":        blocks.CreateBlock,
 	"CREATE_ENVIRONMENT":  envs.CreateEnvironment,
+	"CREATE_SERVER":       envs.CreateServer,
 	"FETCH_ENVS":          blob.FetchEnvs,
 	"UPDATE_ENVS":         envs.UpdateEnvs,
 	"CREATE_DEVICE_GRANT": devices.CreateDeviceGrant,
