@@ -58,6 +58,8 @@ Language-specific wrappers are also available for:
 
 Fork installers (the envk desktop app, CLI, and `envkey-source`) will be published as fork release artifacts. The CLI is a Go build: `.github/workflows/cli-release.yml` builds, signs and publishes `envk_<ver>_<os>_<arch>.tar.gz` plus a detached `.minisig` (linux/amd64, darwin/amd64, darwin/arm64, windows/amd64) to the fork's GitHub Releases when a `cli-v<ver>` tag is pushed. The installer only supports those four targets; Linux/Windows ARM64 are not in this release.
 
+Once the first `cli-v*` release is published, install with:
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/adebisi-fa/env-k/main/public/app/client/cli/install.sh | bash
 ```
@@ -65,11 +67,65 @@ curl -fsSL https://raw.githubusercontent.com/adebisi-fa/env-k/main/public/app/cl
 The installer requires [minisign](https://jedisct1.github.io/minisign/) and verifies the tarball against the fork key (`minisign-fork.pub`, key id `5B0C12D37F8E6311`) before extracting anything. It installs `envk` and creates the `envkey` alias next to it (a symlink, or a copy on git-bash). `ENVKEY_CLI_VERSION` and `ENVKEY_CLI_BASE_URL` override the version and the release download root.
 
 > [!WARNING]
-> **TBD fork releases:** no `cli-v*` release has been published yet (no tag has been pushed), so the default URLs 404 today. Until the first release is published, either [build from source](#development) or use the final upstream release of `envkey-desktop` from [envkey/envkey releases](https://github.com/envkey/envkey/releases) (frozen — upstream is no longer releasing).
+> **TBD fork releases:** no `cli-v*` release has been published yet (no tag has been pushed), so the default URLs 404 today. Until the first release is published, either [build the Go CLI from source](public/app/client/cli-go/README.md#build--run--test) or use the final upstream release of `envkey-desktop` from [envkey/envkey releases](https://github.com/envkey/envkey/releases) (frozen — upstream is no longer releasing).
 
 The first time you open the app, the [CLI](https://docs-v2.envkey.com/docs/cli-overview) and the [envkey-source](https://docs-v2.envkey.com/docs/envkey-source) integration tool will also be installed for you. Both can also be installed individually on a server.
 
 Here's a [quick overview on verifying releases with minisign](https://docs-v2.envkey.com/docs/verifying-releases).
+
+## CLI
+
+The CLI this repo releases is the Go build in [`public/app/client/cli-go`](public/app/client/cli-go/README.md). `envk --version` prints `2.5.0`, the version the desktop shell and the frozen TypeScript CLI report. The binary is named `envk`; the installer also puts an `envkey` alias beside it (a symlink, or a copy on git-bash).
+
+Coming from the TypeScript CLI? [docs/cli-migration.md](docs/cli-migration.md) covers the drop-in swap (same config directory and device state, no re-login) and what is not in this release.
+
+Command groups (21, matching the original CLI): `accounts`, `apps`, `archives`, `blocks`, `branch`, `cli-keys`, `completion`, `core`, `devices`, `envs`, `hosts`, `init`, `local-keys`, `logs`, `org`, `rbac`, `servers`, `teams`, `users`, `versions`, plus top-level aliases (`show`, `set`, `commit`, `export`, `import`) and the fork-only `whoami`.
+
+Notable commands:
+
+| task | command |
+|---|---|
+| identity | `envk whoami` |
+| accounts | `envk accounts list`, `envk accounts device-settings` |
+| config | `envk envs ls <app>`, `envk envs show <app> <env>`, `envk envs set`, `envk envs commit`, `envk envs export`, `envk envs import` |
+| apps and branches | `envk apps list`, `envk apps collaborators`, `envk branch list`, `envk branch create` |
+| automation | `envk logs --auth`, `envk archives export`, `envk cli-keys list` |
+
+**Core process.** The CLI talks to a local core process. `envk core start|stop|status|restart` manages it; the desktop app starts it for you, while headless use starts it once:
+
+```bash
+envk core start
+```
+
+Device state lives in the original CLI's config directory — `$XDG_CONFIG_HOME/envkey` or `~/.config/envkey` on Linux, `~/Library/Preferences/envkey` on macOS, `%APPDATA%\envkey\Config` on Windows — with the device key in the OS keyring (macOS/Windows) or the Linux keystore fallback file. A device registered by the TypeScript CLI is read as-is.
+
+**Auto mode.** `--json` makes results machine-readable, disables prompts, and reports errors as `{"ok":false,"error":"..."}`. `--json-pretty` indents the same output; `--json-path` filters it. It is also enabled by `--cli-envkey` or `CLI_ENVKEY`.
+
+```bash
+envk apps list --json
+```
+
+**Quickstart.** With an existing app named `my-app` and a `development` environment:
+
+```bash
+envk accounts list
+envk envs ls my-app
+envk envs show my-app development
+envk envs set my-app development LOG_LEVEL=debug
+envk envs commit my-app development --message "set LOG_LEVEL" --json
+```
+
+`envs set` stages a pending change and `envs commit` commits it. Without `--json`, commit asks for confirmation. App and environment names are positional; `envk init <app>` writes a `.envkey` file for tools that detect the app from the current directory (attaching an existing app only in this release).
+
+**Core-process lifecycle.**
+
+```bash
+envk core status
+envk core restart
+envk core stop
+```
+
+Not every subcommand is ported yet — see the [unported list](public/app/client/cli-go/README.md#unported-in-this-release). The TypeScript CLI is no longer shipped; its source stays as the parity oracle.
 
 ## Docs
 

@@ -1,0 +1,103 @@
+# Migrating from the TypeScript CLI
+
+The envk CLI is now a Go program. It replaces the TypeScript CLI 2.5.0 that
+earlier EnvKey/envk installations shipped, and targets the same behavior for
+the ported command surface (the 58-case parity corpus gates it).
+
+## Drop-in swap
+
+Your existing install keeps working:
+
+- the same config directory (`$XDG_CONFIG_HOME/envkey` or `~/.config/envkey` on
+  Linux, `~/Library/Preferences/envkey` on macOS, `%APPDATA%\envkey\Config` on
+  Windows);
+- the same device key and keystore (the OS keyring on macOS/Windows, the conf
+  fallback file on Linux);
+- the same org and account state.
+
+There is no re-login and no re-registration. A device registered by the
+TypeScript CLI is read as-is. After replacing the binary:
+
+```bash
+envk --version
+envkey --version
+envk whoami
+```
+
+Both names print `2.5.0`, and `whoami` prints the account and device that were
+already registered on the machine. The Go CLI also adopts a compatible 2.5.0
+core process that is already running, so a desktop-managed core does not need a
+restart.
+
+## Binary identity
+
+The Go binary is `envk`. The installer also provides `envkey` beside it — a
+symlink, or a copy on git-bash, where symlinks are unreliable. Every documented
+command uses `envk`; `envkey` behaves identically.
+
+## What changed
+
+- Static Go binary: no Node.js runtime and no `keytar` native module at run
+  time.
+- A much smaller release artifact than the pkg-packaged TypeScript CLI.
+- The core process is the Go implementation managed by `envk core ...`. It
+  binds 127.0.0.1 only and speaks the same loopback HTTP protocol, so the HTTP
+  clients are unchanged.
+- Same `--json` auto mode, output shapes, exit codes, config files, and crypto.
+
+## What is not in this release
+
+The unported subcommands are listed in the
+[cli-go README](../public/app/client/cli-go/README.md#unported-in-this-release):
+`completion install`/`uninstall`, `core report-error`, `hosts destroy`, the
+interactive `init` create-app flow, most `versions` subcommands, and the
+top-level aliases for unported commands (`sign-in`, `sign-out`,
+`accept-invite`, `lock`, `unlock`, `pending`, `reset`, `checkout`, `invite`,
+`authorize-device`). Local overrides (`--local-override`/`--override-user`) are
+rejected until locals are ported; missing positionals fail instead of prompting.
+
+Supported targets in this release: linux/amd64, darwin/amd64, darwin/arm64, and
+windows/amd64. **linux/arm64 and windows/arm64 are not built.**
+
+## Installing a signed release
+
+Release artifacts are produced by `.github/workflows/cli-release.yml` on a
+`cli-v<ver>` tag and attached to that GitHub Release:
+
+```
+envk_<ver>_<os>_<arch>.tar.gz
+envk_<ver>_<os>_<arch>.tar.gz.minisig
+```
+
+**No `cli-v*` release has been published yet**, so the installer's default URLs
+404 today. Once the first release is published:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/adebisi-fa/env-k/main/public/app/client/cli/install.sh | bash
+```
+
+Until then, build the CLI from source; see
+[Build / run / test](../public/app/client/cli-go/README.md#build--run--test).
+
+The installer requires [minisign](https://jedisct1.github.io/minisign/) and
+verifies the tarball before extracting anything. The fork public key is
+`minisign-fork.pub` (key id `5B0C12D37F8E6311`). To verify a manual download:
+
+```bash
+minisign -V -p minisign-fork.pub -m envk_2.5.0_linux_amd64.tar.gz
+tar -xzf envk_2.5.0_linux_amd64.tar.gz envk
+./envk --version
+```
+
+## The TypeScript CLI and envkey-source
+
+The frozen TypeScript CLI is no longer shipped — not as a standalone release and
+not in the desktop bundle. Its source stays in the repo as the parity oracle
+that the Go binary is tested against ([ci-cli-producers.md](ci-cli-producers.md)).
+An old installed copy keeps working against the same state, but it receives no
+fixes.
+
+`envkey-source` is separate and unchanged. It remains the upstream 2.4.3 Go
+binary fetched and verified by the desktop release tooling
+(`scripts/release/fetch_sidecars.sh --source-only`); this migration does not
+affect it.

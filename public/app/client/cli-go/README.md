@@ -1,12 +1,18 @@
 # cli-go — Go port of the EnvKey CLI
 
-First real module of the Go CLI port
-(`openspec/changes/port-cli-to-go`). Task 3.1 provides the cobra scaffold,
-readers for the frozen TS CLI 2.5.0 on-disk/keyring state, the shared
-`--json` (auto-mode) output plumbing, and `envk whoami`. Task 3.2 adds the
-read-oriented command clusters behind the parity fixtures; task 3.3 adds the
+The CLI this repository releases. User-facing install and usage live in the
+[repo README](../../../../README.md); TypeScript-CLI users should read
+[docs/cli-migration.md](../../../../docs/cli-migration.md). This document is the
+port's engineering record.
+
+The port landed in `openspec/changes/port-cli-to-go`: task 3.1 provides the
+cobra scaffold, readers for the frozen TS CLI 2.5.0 on-disk/keyring state, the
+shared `--json` (auto-mode) output plumbing, and `envk whoami`. Task 3.2 adds
+the read-oriented command clusters behind the parity fixtures; task 3.3 adds the
 write-oriented clusters; task 3.4 completes the corpus-gated command surface and
-passes the FULL corpus gate on the Go binary.
+passes the FULL corpus gate on the Go binary. Tasks 4.x–6.x add the Go core
+process, desktop sidecar, signed releases, and this documentation cutover. No
+`cli-v*` release has been published yet.
 
 `whoami` has **no TS CLI counterpart** (grepped `public/app/client/cli/src`);
 it is a plan-mandated fork addition. Its compatibility proof is a state
@@ -40,7 +46,10 @@ capture.
 | servers | `servers list [app]`, `servers create [app] [environment] [server-name]` (alias `server`) | `servers/{list,list-json,create}` |
 | versions | `versions list [app-or-block] [environment]` | `versions/{list,list-json}` |
 
-Still on the TS oracle in the parity sandbox: `accounts accept-invite`.
+`accounts accept-invite` is still unported; parity setup runs it with the TS
+oracle (the oracle is not shipped).
+
+## Unported in this release
 
 The corpus-gated surface is complete, but the Go CLI is not yet a full
 replacement. Explicitly unported:
@@ -65,11 +74,10 @@ replacement. Explicitly unported:
   non-interactive (missing positionals fail with the TS auto-mode prompt
   error).
 
-## Transitional core-process architecture
+## Core-process architecture
 
-The Go CLI does **not** reimplement client state in this task. It speaks the
-documented core-process HTTP protocol (`docs/core-process-api.md`) exactly like
-the TS CLI:
+The Go CLI does **not** reimplement client state. It speaks the documented
+core-process HTTP protocol (`docs/core-process-api.md`) exactly like the TS CLI:
 
 - `GET /alive` on 19049 then 19047 to find the running core process;
 - `GET /state?clientId=<uuid>[&accountIdOrCliKey=<id>]` for client/account state;
@@ -85,7 +93,7 @@ Auth is the UA token: `EnvKey-Client|Node|<base64(JSON{nonce,data})>`, where
 `sha256(deviceKey.auth)` from the TS keystore; the JSON plaintext is space
 padded to a multiple of 3 so the value contains no `=`
 (`internal/coreproc/token.go`; cross-checked against
-`src-tauri/tests/fixtures/node-token.txt`). Group 4 replaces the TS core
+`src-tauri/tests/fixtures/node-token.txt`). Group 4 replaced the TS core
 process bundle with the Go server below; the HTTP client remains protocol
 compatible.
 
