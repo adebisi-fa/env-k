@@ -1,0 +1,78 @@
+#!/usr/bin/env ts-node
+/**
+ * Permitted-graph capture — golden fixtures for the getUserGraph port (C3).
+ *
+ * Loads a real org's graph from the dev DB and records getUserGraph(orgGraph,
+ * userId, deviceId) for every user (orgUser + cliUser), plus getApiUserGraph for
+ * the creator. These are the oracle the Go permitted-graph port is diffed against.
+ *
+ * Run (from repo root):
+ *   TS_NODE_PROJECT=public/app/tests/tsconfig.json \
+ *   npx ts-node --transpile-only -r tsconfig-paths/register \
+ *     scripts/parity-server/capture_graph.ts --org <orgId> --out scripts/parity-server/fixtures-graph
+ */
+import * as path from "path";
+import * as fs from "fs";
+import dotenv from "dotenv";
+
+const EXPRESS_DIR = path.resolve(__dirname, "../../public/app/api/runtimes/express");
+dotenv.config({ path: path.join(EXPRESS_DIR, ".env") });
+dotenv.config({ path: path.join(EXPRESS_DIR, ".community.env") });
+
+import { getPool } from "../../public/app/api/shared/src/db";
+import { getOrgGraph } from "../../public/app/api/shared/src/graph";
+import { getUserGraph } from "@core/lib/graph";
+
+const argv = process.argv.slice(2);
+const arg = (name: string, dflt?: string) => {
+  const i = argv.indexOf(`--${name}`);
+  return i >= 0 ? argv[i + 1] : dflt;
+};
+
+(async () => {
+  const pool = getPool();
+  const orgId = arg("org");
+  if (!orgId) throw new Error("--org <orgId> required");
+  const outDir = arg("out", "scripts/parity-server/fixtures-graph")!;
+
+  const orgGraph = await getOrgGraph(orgId, { transactionConnOrPool: pool });
+
+  // every user in the org (orgUser + cliUser), each with its devices
+  const users = Object.values(orgGraph).filter(
+    (o: any) => o.type === "orgUser" || o.type === "cliUser"
+  ) as any[];
+  const devicesByUser: Record<string, string[]> = {};
+  for (const d of Object.values(orgGraph) as any[]) {
+    if (d.type === "orgUserDevice") (devicesByUser[d.userId] ??= []).push(d.id);
+  }
+
+  const captures = users.map((u) => {
+    const deviceIds = devicesByUser[u.id] ?? [];
+    return {
+      userId: u.id,
+      userType: u.type,
+      orgRoleId: u.orgRoleId,
+      // base capture (no device) + one per device (device affects localKeys view)
+      cases: [
+        { deviceId: null, userGraph: getUserGraph(orgGraph, u.id, undefined) },
+        ...deviceIds.map((deviceId) => ({
+          deviceId,
+          userGraph: getUserGraph(orgGraph, u.id, deviceId),
+        })),
+      ],
+    };
+  });
+
+  fs.mkdirSync(outDir, { recursive: true });
+  const out = { orgId, capturedAt: "static-fixture", users: captures };
+  const file = path.join(outDir, `${orgId}.json`);
+  fs.writeFileSync(file, JSON.stringify(out, null, 2) + "\n");
+  console.log(
+    `wrote ${file}: ${users.length} users, ` +
+      `${captures.reduce((n, c) => n + c.cases.length, 0)} userGraph captures`
+  );
+  process.exit(0);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

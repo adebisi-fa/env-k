@@ -106,6 +106,25 @@ source-IP firewall test can't work behind the local nginx proxy (the server sees
 the proxy IP, not a controllable client IP). Treat that as a known env skip; the
 Go server must match the TS baseline on everything else.
 
+## Permitted-graph fixtures (C3)
+
+`capture_graph.ts` records `getUserGraph(orgGraph, userId, deviceId)` for every
+user of a real org — the oracle the Go permitted-graph port diffs against. It
+captures the permission-differentiated view (an Org Owner sees every app/env; a
+Basic User sees only granted ones), which is the hard part of the graph engine.
+
+```bash
+DATABASE_HOST=127.0.0.1 DATABASE_PORT=3309 DATABASE_NAME=envkey_development_community \
+DATABASE_CREDENTIALS_JSON='{"user":"root","password":""}' \
+TS_NODE_PROJECT=public/app/tests/tsconfig.json \
+npx ts-node --transpile-only -r tsconfig-paths/register \
+  scripts/parity-server/capture_graph.ts --org <orgId> \
+  --out scripts/parity-server/fixtures-graph
+```
+
+`fixtures-graph/` is gitignored (dev data). The Go graph test reads a fixture
+when present and skips otherwise (same pattern as `DB_INTEGRATION`).
+
 ## Notes
 
 - In a git **worktree**, symlink the main checkout's deps first:
