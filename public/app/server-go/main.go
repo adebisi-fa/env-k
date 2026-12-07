@@ -17,6 +17,7 @@ import (
 	"github.com/envkey/envkey/public/app/server-go/internal/devices"
 	"github.com/envkey/envkey/public/app/server-go/internal/emailverify"
 	"github.com/envkey/envkey/public/app/server-go/internal/envs"
+	"github.com/envkey/envkey/public/app/server-go/internal/fetch"
 	"github.com/envkey/envkey/public/app/server-go/internal/graphaction"
 	"github.com/envkey/envkey/public/app/server-go/internal/invites"
 	"github.com/envkey/envkey/public/app/server-go/internal/orgs"
@@ -41,6 +42,8 @@ var graphActions = map[string]graphaction.Handler{
 	"UPDATE_BLOCK_SETTINGS": blocks.UpdateBlockSettings,
 	"CREATE_ENVIRONMENT":    envs.CreateEnvironment,
 	"CREATE_SERVER":         envs.CreateServer,
+	"CREATE_LOCAL_KEY":      envs.CreateLocalKey,
+	"DELETE_LOCAL_KEY":      envs.DeleteLocalKey,
 	"GENERATE_KEY":          envs.GenerateKey,
 	"RENAME_ORG":            orgs.RenameOrg,
 	"RENAME_USER":           orgs.RenameUser,
@@ -66,6 +69,7 @@ var routes = map[string]api.Route{
 	"CLEAR_TOKEN":               {Authenticated: true, Handler: sessions.ClearToken},
 	"CLEAR_USER_TOKENS":         {Authenticated: true, Handler: sessions.ClearUserTokens},
 	"CLEAR_ORG_TOKENS":          {Authenticated: true, Handler: sessions.ClearOrgTokens},
+	"CHECK_ENVKEY":              {Handler: fetch.CheckEnvkey},
 	"REGISTER":                  {Handler: register.Register},
 	"BULK_GRAPH_ACTION":         {Authenticated: true, Handler: graphaction.Bulk(graphActions)},
 }

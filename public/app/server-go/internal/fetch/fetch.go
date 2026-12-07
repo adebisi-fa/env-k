@@ -4,6 +4,9 @@ package fetch
 
 import (
 	"encoding/json"
+	"strings"
+
+	"github.com/envkey/envkey/public/app/server-go/internal/api"
 
 	"github.com/envkey/envkey/public/app/server-go/internal/crypto"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
@@ -110,4 +113,38 @@ func Response(generatedEnvkey *db.Object, keys []db.Object, blobsByComposite map
 		}
 	}
 	return response
+}
+
+// CheckEnvkey handles CHECK_ENVKEY: whether an envkey id resolves to an active
+// generated envkey on a live keyable parent, and which app/org it belongs to.
+func CheckEnvkey(c *api.Context) (any, db.ObjectTransactionItems, error) {
+	var p struct {
+		EnvkeyIdPart string `json:"envkeyIdPart"`
+	}
+	if err := json.Unmarshal(c.Action.Payload, &p); err != nil {
+		return nil, db.ObjectTransactionItems{}, api.Err("invalid payload", 400)
+	}
+	if p.EnvkeyIdPart == "" || strings.Contains(p.EnvkeyIdPart, "-") {
+		return nil, db.ObjectTransactionItems{}, api.Err("Not found", 404)
+	}
+	envkey, err := db.GetDBBySecondaryIndex(c.Ctx, c.Tx, p.EnvkeyIdPart, nil, "")
+	if err != nil {
+		return nil, db.ObjectTransactionItems{}, err
+	}
+	if envkey == nil || envkey.DeletedAt != nil ||
+		str(envkey, "envkeyIdPartHash") != crypto.Sha256(p.EnvkeyIdPart) {
+		return nil, db.ObjectTransactionItems{}, api.Err("Not found", 404)
+	}
+	keyableParent, err := db.GetDBBySecondaryIndex(c.Ctx, c.Tx, str(envkey, "keyableParentId"), nil, "")
+	if err != nil {
+		return nil, db.ObjectTransactionItems{}, err
+	}
+	if keyableParent == nil || keyableParent.DeletedAt != nil {
+		return nil, db.ObjectTransactionItems{}, api.Err("Not found", 404)
+	}
+	return map[string]any{
+		"type":  "checkResult",
+		"appId": str(envkey, "appId"),
+		"orgId": envkey.Pkey,
+	}, db.ObjectTransactionItems{}, nil
 }
