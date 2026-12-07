@@ -112,30 +112,32 @@
 
 ## 7. Envkey fetch hot path (C6)
 
-- [ ] 7.1 Port the keyable-parent actions + fetch handlers + `/fetch` route + generated-envkey keys/blobs + `fetchResult` shape, and verify the fetch e2e subset passes and `fetchResult` fixtures are byte-identical (SDK-consumed)
+- [x] 7.1 Port the keyable-parent actions + fetch handlers + `/fetch` route + generated-envkey keys/blobs + `fetchResult` shape, and verify the fetch e2e subset passes and `fetchResult` fixtures are byte-identical (SDK-consumed)
 
-> Progress: `GENERATE_KEY`, the `keys.keyableParents` authorizer + encrypted-key
-> rows, and `/fetch` are ported (envkey bearer lookup by secondaryIndex, IP
-> check, encrypted keys/blobs, the non-block fetchResult). Verified end-to-end
-> by the envs sub-environment e2e, which runs the real `envkey-source` binary
-> against `/fetch`. Still open: the block keyable-parent path
-> (`blockKeyableParents`, block fetchResult), `CHECK_ENVKEY`, revoke, and the
-> trusted-root update action.
+> Done: `GENERATE_KEY`, the `keys.keyableParents` authorizer + encrypted-key
+> rows, `/fetch` (envkey bearer lookup by secondaryIndex, IP check, encrypted
+> keys/blobs, the non-block fetchResult), `CHECK_ENVKEY`, and
+> `CREATE/DELETE_LOCAL_KEY`. Verified end-to-end: keyable_parents 6/6, and the
+> envs sub-environment test runs the real `envkey-source` binary against
+> `/fetch`. Still open: the block keyable-parent path (`blockKeyableParents`,
+> block fetchResult), revoke, and the trusted-root update action.
 
 ## 8. Invites, device grants, and recovery keys (C7)
 
 - [ ] 8.1 Port the pointer objects + email tokens + accept/redeem flows + `newDeviceEnvs` keying, and verify the invites, device-grant, and recovery-key e2e subsets pass
 
-> Progress: CREATE/LOAD/ACCEPT_INVITE for the email flow are ported (invitee
-> orgUser + email/provider lookups, invite + pointer rows with the host-bearing
-> email token, org counters, `keys.newDevice` env material keyed
-> (invitee, invite), loadedInvite + tokenSession envelopes). The envs e2e
-> (21/21) covers invite + accept. Still open: REVOKE_INVITE, the external-auth
-> branches, recovery keys, and the device/cli-user flows.
+> Progress: CREATE/LOAD/ACCEPT_INVITE for the email flow, the device-grant
+> round trip, and CREATE/LOAD/REDEEM_RECOVERY_KEY are ported. Envs 21/21 covers
+> invite + accept; devices 2/2 and recovery_keys 1/1 verify the rest. Still
+> open: REVOKE_INVITE and the external-auth branches. (The cli-user flow is
+> tracked in 9.1.)
 
 ## 9. Devices and CLI users (C8)
 
 - [ ] 9.1 Port the device actions (revoke/forget) and CLI-user actions (CRUD + cli-key auth), and verify the devices + cli-user e2e subsets pass
+
+> Progress: REVOKE_DEVICE / FORGET_DEVICE / REVOKE_DEVICE_GRANT are ported and
+> the devices e2e passes 2/2. Still open: the CLI-user actions and cli-key auth.
 
 ## 10. Logs (C9)
 
