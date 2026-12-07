@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
-# Fetch upstream envkey-cli + envkey-source release artifacts, verify each
-# artifact's committed sha256 pin and .minisig signature (fail closed: nothing
-# is installed unless every hash and signature verifies), then install
-# target-triple-named sidecar binaries into src-tauri/binaries/ for use as
-# Tauri externalBin entries.
+# Fetch upstream envkey-source (and, without --source-only, the frozen TS CLI
+# 2.5.0 fallback) release artifacts, verify each artifact's committed sha256
+# pin and .minisig signature (fail closed: nothing is installed unless every
+# hash and signature verifies), then install target-triple-named sidecar
+# binaries into src-tauri/binaries/ for use as Tauri externalBin entries.
 #
-# Usage: scripts/release/fetch_sidecars.sh [target-triple]
+# Since task 5.2 (port-cli-to-go) the desktop no longer fetches the CLI from
+# upstream: scripts/release/build_sidecar.sh builds it from cli-go. This script
+# keeps fetching `envkey-source` (still upstream, pinned) and can still fetch
+# the frozen TS CLI 2.5.0 as a fallback until the 6.1 cut-over.
+#
+# Usage: scripts/release/fetch_sidecars.sh [--source-only] [target-triple]
+#   --source-only     fetch only the envkey-source sidecar; skip the CLI
+#                     (the desktop release workflow builds the CLI from Go)
 #   Default target: host triple reported by rustc.
 #
 # Env overrides (for mirrors / air-gapped use; verification cannot be skipped):
@@ -42,7 +49,17 @@ BINARY_PINS=(
   "envkey-source-x86_64-unknown-linux-gnu=76a356adccc1c97ca9495143e872d03a77885e7178437544fc7ec0786508d0a1"
 )
 
-TARGET=${1:-$(rustc -vV | sed -n 's/^host: //p')}
+TARGET=""
+SOURCE_ONLY=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --source-only) SOURCE_ONLY=1; shift ;;
+    -h|--help) sed -n '2,/^set -eu/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//' >&2; exit 0 ;;
+    -*) echo "fetch_sidecars: unknown argument: $1" >&2; exit 1 ;;
+    *) TARGET=$1; shift ;;
+  esac
+done
+TARGET=${TARGET:-$(rustc -vV | sed -n 's/^host: //p')}
 EXE=""
 case "$TARGET" in
   x86_64-unknown-linux-gnu)  GO=linux_amd64 ;;
@@ -59,10 +76,11 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
 # "<s3 project path> <sidecar name> <version> <binary name in tarball>"
-ARTIFACTS=(
-  "cli envkey-cli $CLI_VERSION envkey"
-  "envkeysource envkey-source $SOURCE_VERSION envkey-source"
-)
+ARTIFACTS=()
+if [ "$SOURCE_ONLY" -eq 0 ]; then
+  ARTIFACTS+=("cli envkey-cli $CLI_VERSION envkey")
+fi
+ARTIFACTS+=("envkeysource envkey-source $SOURCE_VERSION envkey-source")
 
 get_pin() { # get_pin <key> <pin entries...> — print the pinned hash for <key>
   local key=$1 entry

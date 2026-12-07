@@ -176,6 +176,38 @@ reconnect), while `envActionStatus`/`importStatus` are progress frames. The
 acting UI's own async actions get their `diffs` from the HTTP response and are
 not pushed back; only `cli`/`v1` actions push final diffs.
 
+## Desktop release sidecar (task 5.2)
+
+The desktop bundle's `envkey-cli` externalBin is now this Go module, not the
+upstream 2.5.0 pkg tarball:
+
+```
+scripts/release/build_sidecar.sh x86_64-unknown-linux-gnu
+# -> src-tauri/binaries/envkey-cli-x86_64-unknown-linux-gnu
+```
+
+The script builds `CGO_ENABLED=0` for the triple (same five triples
+`fetch_sidecars.sh` accepts), stamps `coreproc.CLIVersion` through `-ldflags`,
+and stages the result under the target-triple name Tauri's externalBin
+requires. `--version` still prints `2.5.0`, so the desktop's bundled-version
+check and stale-core upgrade path are unchanged. Native targets are executed
+with `--version`; cross targets are checked statically from `go version -m`
+(GOOS/GOARCH/CGO) and their runtime is PENDING-HOST.
+
+`envkey-source` is **not** part of this switch: it stays the upstream 2.4.3 Go
+binary, fetched and sha256/minisign-verified by
+`scripts/release/fetch_sidecars.sh --source-only` (the mode added in 5.2) until
+the 6.1 cut-over. `fetch_sidecars.sh` without `--source-only` still fetches the
+frozen TS CLI 2.5.0 as a fallback.
+
+`.github/workflows/desktop-release.yml` runs the build per matrix leg after
+`actions/setup-go`. The old `sidecar_pinned` matrix flag was renamed
+`envkey_source_pinned`: the Go CLI needs no pin, but the upstream
+`envkey-source` artifact still does (and the upstream S3 bucket is dead until
+the fork mirror exists), so the windows/macOS legs remain `continue-on-error`
+wiring only. The Linux deb was built, installed, and exercised end to end with
+the bundled core process (task-5.2 report).
+
 ## Layout
 
 ```

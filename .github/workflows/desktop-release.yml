@@ -1,27 +1,35 @@
 # Desktop release build matrix for the Tauri app (change migrate-desktop-to-tauri, task 7.1).
 #
-# Each leg: fetch pinned sidecars -> build UI + assemble frontend-dist ->
-# tauri-action builds + bundles + uploads per-run artifacts -> optional updater
-# signing when the fork signer secret is configured. A `publish` job then
-# merges the feed fragments and uploads bundles + latest.json to S3 when the
-# AWS credentials exist (task 7.3).
+# Each leg: build the Go CLI sidecar -> fetch the pinned envkey-source sidecar
+# -> build UI + assemble frontend-dist -> tauri-action builds + bundles +
+# uploads per-run artifacts -> optional updater signing when the fork signer
+# secret is configured. A `publish` job then merges the feed fragments and
+# uploads bundles + latest.json to S3 when the AWS credentials exist (task 7.3).
 #
-# HONESTY NOTES (see task-7.1-report.md for the full matrix):
-# 1. scripts/release/fetch_sidecars.sh refuses any target whose sidecar
-#    binaries have no committed sha256 pin (only x86_64-unknown-linux-gnu is
-#    pinned today). Unpinned legs FAIL at the fetch step and are marked
-#    continue-on-error below; remove the tolerance per leg as pins land.
-# 2. The upstream envkey S3 bucket is gone — both 2.5.0/2.4.3 linux_amd64
+# HONESTY NOTES (see task-7.1-report.md for the full matrix, and the
+# task-5.2-report.md of port-cli-to-go for the sidecar sourcing switch):
+# 1. Task 5.2 of port-cli-to-go: `envkey-cli` is BUILT from
+#    public/app/client/cli-go by scripts/release/build_sidecar.sh (CGO-free,
+#    version-stamped, staged as src-tauri/binaries/envkey-cli-<triple>). It has
+#    no sha256 pin to wait for; the old `sidecar_pinned` matrix flag is now
+#    `envkey_source_pinned`, because it only tracks the upstream `envkey-source`
+#    artifact.
+# 2. scripts/release/fetch_sidecars.sh --source-only still refuses any target
+#    whose envkey-source binary has no committed sha256 pin (only
+#    x86_64-unknown-linux-gnu is pinned today). Unpinned legs FAIL at that
+#    fetch step and are marked continue-on-error below; remove the tolerance
+#    per leg as pins land.
+# 3. The upstream envkey S3 bucket is gone — both 2.5.0/2.4.3 linux_amd64
 #    asset URLs return 404 (checked 2026-12-04). NO leg can go green until the
-#    fork re-hosts the tarballs + .minisig files and the fetch step points
-#    ENVKEY_ARTIFACTS_DIR at that mirror (the script's documented mirror
-#    interface). Tracked in the task-7.1 report's unproven/blocked list.
-# 3. macOS codesign + notarization (task 7.2) is WIRED BUT UNPROVEN: no Apple
+#    fork re-hosts the envkey-source tarball + .minisig and the fetch step
+#    points ENVKEY_ARTIFACTS_DIR at that mirror (the script's documented mirror
+#    interface). The Go CLI sidecar no longer depends on that mirror.
+# 4. macOS codesign + notarization (task 7.2) is WIRED BUT UNPROVEN: no Apple
 #    Developer ID secrets exist for the fork yet. Without them the mac legs
 #    ship UNSIGNED, un-notarized bundles (a logged ::warning:: says so); the
 #    codesign/spctl/notarytool proof steps only run once the secrets exist and
 #    have never executed. See task-7.2-report.md.
-# 4. S3 publishing (task 7.3) is WIRED BUT UNPROVEN: no fork bucket and no
+# 5. S3 publishing (task 7.3) is WIRED BUT UNPROVEN: no fork bucket and no
 #    AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY secrets exist yet. Without them
 #    the publish job logs a ::warning:: and does nothing; the aws commands
 #    have never executed. The feed GENERATOR and the local upgrade chain are
@@ -64,19 +72,20 @@ jobs:
           # linux/windows)
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-            sidecar_pinned: true    # AppImage (= updater artifact, signed) + deb
+            envkey_source_pinned: true    # AppImage (= updater artifact, signed) + deb
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            sidecar_pinned: false   # nsis .exe — blocked on windows_amd64 sidecar pins
+            envkey_source_pinned: false   # nsis .exe — blocked on windows_amd64 envkey-source pin
           - os: macos-latest
             target: aarch64-apple-darwin
-            sidecar_pinned: false   # dmg + .app.tar.gz (updater) — blocked on darwin_arm64 sidecar pins
+            envkey_source_pinned: false   # dmg + .app.tar.gz (updater) — blocked on darwin_arm64 envkey-source pin
           - os: macos-latest
             target: x86_64-apple-darwin
-            sidecar_pinned: false   # dmg + .app.tar.gz (updater) — cross-built on arm64 runner; darwin_amd64 pins missing
-    # Unpinned sidecar legs are expected to fail at the fetch step until their
-    # sha256 pins are committed; tolerated so pinned legs can go green.
-    continue-on-error: ${{ !matrix.sidecar_pinned }}
+            envkey_source_pinned: false   # dmg + .app.tar.gz (updater) — cross-built on arm64 runner; darwin_amd64 envkey-source pin missing
+    # Unpinned envkey-source legs are expected to fail at the fetch step until
+    # their sha256 pins are committed; tolerated so pinned legs can go green.
+    # The Go CLI sidecar is built on every leg and needs no pin.
+    continue-on-error: ${{ !matrix.envkey_source_pinned }}
     defaults:
       run:
         shell: bash
@@ -106,19 +115,32 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
-      - name: Unpinned sidecar target notice
-        if: '!matrix.sidecar_pinned'
-        run: |
-          echo "::warning::No committed sha256 sidecar pin for ${{ matrix.target }} — fetch_sidecars.sh will refuse it and this leg is expected to fail (continue-on-error) until pins are added."
+      # Go toolchain for the CLI sidecar build (task 5.2, port-cli-to-go).
+      # Same pin as cli-release.yml; bump together with a local re-proof.
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: public/app/client/cli-go/go.sum
 
-      # Fail-fast for unpinned legs, before the expensive Node/UI steps.
-      # The upstream envkey S3 bucket is dead (404s), so a bare fetch here always
+      - name: Unpinned envkey-source target notice
+        if: '!matrix.envkey_source_pinned'
+        run: |
+          echo "::warning::No committed sha256 pin for the envkey-source sidecar on ${{ matrix.target }} — fetch_sidecars.sh --source-only will refuse it and this leg is expected to fail (continue-on-error) until pins are added. The Go envkey-cli sidecar itself is built from source and is not affected."
+
+      # The CLI sidecar is the Go build (task 5.2): no upstream tarball, no pin.
+      - name: Build Go CLI sidecar (CGO-free)
+        run: scripts/release/build_sidecar.sh "${{ matrix.target }}"
+
+      # envkey-source stays the upstream 2.4.3 Go binary (not ported here).
+      # Fail-fast for unpinned legs, before the expensive Node/UI steps. The
+      # upstream envkey S3 bucket is dead (404s), so a bare fetch here always
       # dies cryptically on curl; require the mirror explicitly.
-      - name: Fetch sidecar binaries (sha256-pinned + minisign-verified)
+      - name: Fetch envkey-source sidecar (sha256-pinned + minisign-verified)
         run: |
           [ -n "${ENVKEY_ARTIFACTS_DIR:-}" ] \
             || { echo "::error::upstream envkey S3 bucket is dead (404) — set ENVKEY_ARTIFACTS_DIR to the fork artifact mirror; the fetch cannot succeed without it"; exit 1; }
-          scripts/release/fetch_sidecars.sh "${{ matrix.target }}"
+          scripts/release/fetch_sidecars.sh --source-only "${{ matrix.target }}"
 
       - uses: actions/setup-node@v4
         with:
