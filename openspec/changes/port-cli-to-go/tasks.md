@@ -32,7 +32,7 @@
 ## 5. Packaging and sidecar swap
 
 - [x] 5.1 Add cross-compile release job (`CGO_ENABLED=0`, win/mac-x64/mac-arm64/linux) producing `envk_<ver>_<os>_<arch>.tar.gz` + `.minisig` with the fork keypair and verify CI artifacts run on each target OS
-- [ ] 5.2 Switch `src-tauri` sidecar sourcing from upstream 2.5.0 tarballs to the Go builds and verify a desktop bundle installs and runs its bundled core process end to end
+- [x] 5.2 Switch `src-tauri` sidecar sourcing from upstream 2.5.0 tarballs to the Go builds and verify a desktop bundle installs and runs its bundled core process end to end
 - [ ] 5.3 Update `install.sh` scripts to serve Go artifacts with mandatory signature verification and the `envkey`→`envk` symlink and verify a clean-machine install produces a working `envk` and `envkey`
 
 ## 6. Cutover and retirement
