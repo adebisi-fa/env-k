@@ -13,6 +13,14 @@
 
 ## 3. Auth, sessions, and email (C2)
 
+> Progress: `authenticate()` (all param types, guards in TS order, signature
+> checks, org role/permissions/license) and the IP allowlist + authToken scheme are
+> ported and integration-tested against live MySQL. `REGISTER` and
+> `CREATE_EMAIL_VERIFICATION` work end to end over `/action`: the Go server's
+> registration response was diffed against a live TS capture and the graph shape
+> (types, counts, field sets per type) is identical. Still open here:
+> CREATE/GET_SESSION, CLEAR_*, sign-in email verification and email delivery.
+
 - [ ] 3.1 Port `authenticate()` contexts (token/cli/invite/device-grant/recovery signature checks), the IP allowlist, and the authToken scheme + expiry, and verify the auth fixtures + the e2e auth subset pass against the Go server
 - [ ] 3.2 Port REGISTER (community hash gate, default-role seeding), CREATE/GET_SESSION, CLEAR_*, and email verifications, and verify the registration + session e2e subsets pass
 
