@@ -28,7 +28,7 @@ Two assets de-risk the port: the wire-protocol spike (byte-for-byte Go replay + 
 
 3. **JSON key ordering.** Emit response bodies from typed structs whose field declaration order matches the TS serialization order (Go marshals struct fields in declaration order), with `json.RawMessage` passthrough for opaque blobs and an ordered-map helper for dynamic graph objects. The order-insensitive comparator means clients are unaffected regardless; this resolves spike finding #2 without a full ordered-JSON runtime.
 
-4. **Persistence.** Reuse the existing MySQL schema and SQL migrations unchanged; the Go server reads/writes the same `objects` EAV rows and reproduces the graph-key scheme (`graph_key.ts`) and the object-transaction statement compiler (`objectTransactionStatements`) verbatim. `database/sql` + `go-sql-driver/mysql`. knex stays the migration tool for now (the Go server runs the same migrate step). Alternative: a Go migration runner — deferred to keep C0 small.
+4. **Persistence.** Reuse the existing MySQL schema and data unchanged; the Go server reads/writes the same `objects` EAV rows and reproduces the graph-key scheme (`graph_key.ts`) and the object-transaction statement compiler (`objectTransactionStatements`) verbatim. `database/sql` + `go-sql-driver/mysql`. Migration ownership is phased — knex during the overlap, a Go SQL runner at cutover — see **Migration Plan**.
 
 5. **Graph/authz port first-class.** `core/lib/graph` is the highest-risk port and every authorizer depends on it, so it is ported as its own package with unit-level parity against TS *before* the first graph-action cluster (org/users) ships.
 
@@ -50,12 +50,37 @@ Two assets de-risk the port: the wire-protocol spike (byte-for-byte Go replay + 
 
 ## Migration Plan
 
+Schema ownership is phased so there is exactly **one migration writer at any time** and the TS and Go servers stay schema-identical.
+
+**Freeze point V.** The adoption baseline is pinned to the upstream repo's latest migration: **`202303110000000_dev_index`** (envkey/envkey `main`, checked 2026-12-07). The Go `schema.sql` baseline is the canonical DDL of the schema at V, generated from a fully-migrated reference DB (`mysqldump --no-data --routines --triggers`, cleaned) so it is schema-identical to the knex result by construction. Fork-local migrations (the `20261206*` index-cleanup set) are folded into the baseline only once they are the intended schema.
+
+**Phase 1 — overlap (now).** knex remains the only migration writer; the Go server connects to an already-migrated DB and does not migrate (`DISABLE_DB_MIGRATIONS`). A CI **schema-diff guard** (below) forces the Go SQL mirror to track knex, so at cutover the baseline already equals the live schema.
+
+**Phase 2 — cutover (one-time, per DB).** Sequenced and reversible:
+1. Stop the Node server (maintenance mode) — never two writers at once.
+2. `envkey-server-go migrate` **adopts** the existing DB: it does **not** replay history; it verifies the live schema fingerprint equals baseline V, then seeds `schema_migrations` with the baseline marker (no DDL executed).
+3. Start the Go server.
+
+Rollback = redeploy the Node server; adoption only inserts a row, so it is non-destructive.
+
+**Phase 3 — post-cutover.** New schema changes are authored as ordered `.sql` files under the Go module; the runner applies increments normally. `knex_migrations` and the guard are deleted (one source of truth again).
+
+**Three-state runner** (`envkey-server-go migrate`, idempotent):
+- no `objects` table → **greenfield**: apply `schema.sql`, record baseline V (with checksum).
+- `objects` present, no `schema_migrations` → **legacy adoption**: fingerprint the live schema, assert == baseline V, seed the baseline marker (no DDL).
+- `schema_migrations` present → **managed**: apply pending `migrations/*.sql` newer than the recorded max.
+
+Concurrency is serialized with MySQL's native `GET_LOCK('envkey_migrate', N)`; DDL auto-commits so each file is recorded individually; `multiStatements=true` lets a file run as one `Exec`.
+
+**Schema-diff guard (overlap only).** A CI job on PRs touching either the knex `migrations/` dir or the Go `schema.sql`/`migrations/` dir: build two same-version MySQL containers, apply knex `migrate.latest()` to one and the Go baseline+migrations to the other, extract a canonical `information_schema` fingerprint (columns, indexes, FKs, table collation, triggers/routines — normalized + sorted), and fail on any diff. It compares the logical schema, not dump text (immune to version/format noise). Transitional — deleted at cutover.
+
+## Rollout (server binary)
+
 - Develop the Go server alongside the TS server in dev/CI; point the e2e suite at the Go server per cluster as each passes.
-- Cutover: release CI produces the Go binary; deploy swaps bundle → binary behind a signature check. Because the protocol is byte-identical, rollback is a binary swap with no data to reverse.
+- Cutover: release CI produces the Go binary; deploy swaps bundle → binary behind a signature check. Because the protocol is byte-identical, rollback is a binary swap with no data to reverse (schema adoption above is the only state change, and it is reversible).
 - The TS server remains in-repo as the parity oracle but is no longer built into the shipped artifact.
 
 ## Open Questions
 
-- Migration runner: keep knex (shell out) vs a Go SQL runner — default is knex-reuse; revisit if it complicates the static-binary story.
 - Ordered-map library for dynamic graph objects (hand-rolled vs an existing dep) — decide at the first graph-body cluster.
 - Whether the Go WS server keeps the separate `SOCKET_PORT` topology or unifies with the HTTP port — decide at the WebSocket cluster.
