@@ -1,0 +1,68 @@
+# cli-commands Specification
+
+## Purpose
+
+Defines the behavior contract for the envk command-line tool: parity with the frozen 2.5.0 TS CLI over the corpus-gated command surface, state compatibility across the swap, and static-binary distribution.
+
+## Requirements
+
+### Requirement: Corpus-gated command parity
+The Go CLI SHALL implement the 2.5.0 TS CLI behavior covered by the parity corpus: the 21 command groups and 58 replay cases recorded under `scripts/parity/fixtures`, with equivalent output, exit codes, and `--json` machine-readable mode. Write-path crypto beyond the recorded session (key rotation, signed grants, recovery envelopes) is out of scope; those primitives are library-proven only.
+
+#### Scenario: Differential command run
+- **WHEN** the same corpus-gated command runs against the same API state on the TS 2.5.0 CLI and the Go CLI
+- **THEN** stdout, exit code, and JSON payload are equivalent per the parity fixtures
+
+#### Scenario: Unknown command
+- **WHEN** a user runs a command group that does not exist
+- **THEN** the CLI prints usage and exits non-zero, matching TS behavior
+
+### Requirement: Unported surface fails explicitly
+Capabilities outside the corpus-gated surface SHALL fail non-zero with an explicit error, and SHALL be documented as unported in `public/app/client/cli-go/README.md`; they must never silently behave differently from the TS CLI.
+
+#### Scenario: Unported capability used
+- **WHEN** a user runs an unported capability: `--cli-envkey`/`CLI_ENVKEY`, `completion install`/`uninstall`, `core report-error`, `hosts destroy`, the interactive `init` create flow, `versions show`/`revert`/`diffs`/`commit-diffs`, `accounts accept-invite`, a local-override path, an alias for an unported command, or another unported member of a gated group (such as `apps delete`, `blocks connect`, `branch delete`, `teams add-member`, `users invite`, `devices authorize`)
+- **THEN** the CLI exits non-zero with an explicit error instead of silently doing something else
+
+### Requirement: State compatibility
+The Go CLI SHALL read and write the same on-disk config directory, keyring entries, and `ENVKEY*` environment variables as the TS CLI, so an existing TS-CLI user can switch binaries without re-login or re-registration.
+
+The Go core process SHALL persist state in the TS file-store format: the `local-state` key encrypted with the device key, the `STATE_PERSISTENCE_KEYS` proc subset, and account states reduced to `pendingEnvUpdates`, `pendingEnvsUpdatedAt`, and `pendingInvites`.
+
+#### Scenario: Swap binaries on a registered machine
+- **WHEN** a machine registered by the TS CLI runs the Go CLI for the first time
+- **THEN** the Go CLI finds the existing registration and operates without prompting for login
+
+#### Scenario: Pending edits survive a core restart
+- **WHEN** an env edit is staged (`envs set`) and the core process restarts before commit
+- **THEN** the pending edit is still present and a subsequent commit can apply it
+
+#### Scenario: Committed edits do not resurrect
+- **WHEN** the pending edit is committed and the core process restarts
+- **THEN** no stale pending update is loaded from disk
+
+#### Scenario: TS reads Go-written state
+- **WHEN** the Go core writes the file store
+- **THEN** the TS 2.5.0 reader (`file_store.ts` crypto and JSON parse) decrypts and reads it without conversion
+
+### Requirement: Core process contract
+The Go CLI SHALL provide a core process satisfying core-process-management (health, version reporting, keyring-backed auth) and the HTTP/WebSocket surface of the recorded UI session, plus the auth seam and support routes defined by `core-process-browser-access`.
+
+#### Scenario: Desktop adopts Go core process
+- **WHEN** the desktop app starts the Go core process
+- **THEN** health checks, authenticated UI requests, version reporting, and the recorded UI session (`GET /state`, `POST /action` subset, WebSocket push) behave as specified in core-process-management
+
+#### Scenario: Out-of-scope action fails closed
+- **WHEN** a client posts an action outside the recorded UI-session subset
+- **THEN** the core process responds with the documented structured not-implemented error and changes no state
+
+### Requirement: Static binary distribution
+The CLI SHALL be distributed as self-contained static binaries per platform (no Node.js or other runtime dependency), each accompanied by a fork-key signature verifiable with the project's minisign public key.
+
+#### Scenario: Run on a clean machine
+- **WHEN** the binary is copied to a machine with no Node.js installed
+- **THEN** `envk --version` and normal commands run without any runtime install
+
+#### Scenario: Cross-platform builds
+- **WHEN** release CI builds the CLI
+- **THEN** binaries for Windows, macOS (x86_64 + aarch64), and Linux are produced from one Go toolchain and signed
