@@ -18,6 +18,7 @@ import (
 	"github.com/envkey/envkey/public/app/server-go/internal/emailverify"
 	"github.com/envkey/envkey/public/app/server-go/internal/envs"
 	"github.com/envkey/envkey/public/app/server-go/internal/graphaction"
+	"github.com/envkey/envkey/public/app/server-go/internal/invites"
 	"github.com/envkey/envkey/public/app/server-go/internal/register"
 	"github.com/envkey/envkey/public/app/server-go/internal/server"
 	"github.com/envkey/envkey/public/app/server-go/internal/sessions"
@@ -36,6 +37,9 @@ var graphActions = map[string]graphaction.Handler{
 	"CREATE_DEVICE_GRANT": devices.CreateDeviceGrant,
 	"LOAD_DEVICE_GRANT":   devices.LoadDeviceGrant,
 	"ACCEPT_DEVICE_GRANT": devices.AcceptDeviceGrant,
+	"CREATE_INVITE":       invites.CreateInvite,
+	"LOAD_INVITE":         invites.LoadInvite,
+	"ACCEPT_INVITE":       invites.AcceptInvite,
 }
 
 // routes maps action types (without the envkey/api/ prefix) to their handlers.
