@@ -268,8 +268,12 @@ func (s *Session) Response(now int64, deploymentTag, envName string) (map[string
 }
 
 func put(key db.DbKey, body map[string]any, now int64, orderIndex *int64) db.Put {
-	return db.Put{Pkey: key.Pkey, Skey: key.Skey, Body: body,
+	p := db.Put{Pkey: key.Pkey, Skey: key.Skey, Body: body,
 		CreatedAt: now, UpdatedAt: now, OrderIndex: orderIndex}
+	if key.SecondaryIndex != "" {
+		p.SecondaryIndex = &key.SecondaryIndex
+	}
+	return p
 }
 
 // graphOf indexes puts by body id, as R.indexBy(R.prop("id"), ...) does.
@@ -281,7 +285,8 @@ func graphOf(puts []db.Put) map[string]*db.Object {
 			continue
 		}
 		g[id] = &db.Object{Pkey: p.Pkey, Skey: p.Skey, Body: p.Body,
-			CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, OrderIndex: p.OrderIndex}
+			CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, OrderIndex: p.OrderIndex,
+			SecondaryIndex: p.SecondaryIndex}
 	}
 	return g
 }
