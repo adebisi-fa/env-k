@@ -31,6 +31,7 @@ var graphActions = map[string]graphaction.Handler{
 	"CREATE_APP":            apps.CreateApp,
 	"RENAME_APP":            apps.RenameApp,
 	"UPDATE_APP_SETTINGS":   apps.UpdateAppSettings,
+	"SET_APP_ALLOWED_IPS":   apps.SetAppAllowedIPs,
 	"CREATE_BLOCK":          blocks.CreateBlock,
 	"RENAME_BLOCK":          blocks.RenameBlock,
 	"UPDATE_BLOCK_SETTINGS": blocks.UpdateBlockSettings,
