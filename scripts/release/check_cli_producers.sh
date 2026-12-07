@@ -12,9 +12,10 @@
 # Exit:  0 = no TS CLI release producer; 1 = finding(s); 2 = bad environment.
 #
 # ponytail: textual scan of the workflow files, not a YAML parse. It covers the
-# mechanisms that exist today (webpack.cli, npm build-check, pkg, upstream
-# envkey-cli tarball, fetch_sidecars.sh CLI fallback). A new packaging tool
-# needs one more pattern here.
+# mechanisms that exist today (webpack.cli, the TS CLI package's npm build/pkg
+# invocations, npm build-check, pkg, upstream envkey-cli tarball,
+# fetch_sidecars.sh CLI fallback). A new packaging tool needs one more pattern
+# here.
 set -euo pipefail
 
 REPO_ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
@@ -34,11 +35,18 @@ patterns=(
   'envkey-cli\.js'                                                   # TS CLI bundle
   'build-check'                                                      # npm script: webpack + run bundle
   'public/app/client/cli/build'                                      # TS CLI output dir
-  'working-directory:[[:space:]]*public/app/client/cli[[:space:]]*$' # run inside the TS CLI package
   'envkey-cli[-_][0-9]'                                              # upstream envkey-cli_2.5.0 tarball
-  '(^|[^[:alnum:]_-])npx[[:space:]]+pkg([[:space:]]|$)'              # pkg packaging
+  # The TS CLI package path in an invocation position. Covers the package's
+  # own `npm run build` instruction, `./` and quoted forms, and --prefix/-C.
+  "(cd|pushd)[[:space:]]+[\"']?\\.?/?public/app/client/cli([/\"']|[[:space:]]|\$)"
+  "(--prefix[=[:space:]]+|-C[[:space:]]+)[\"']?\\.?/?public/app/client/cli([/\"']|[[:space:]]|\$)"
+  "working-directory:[[:space:]]*[\"']?\\.?/?public/app/client/cli/?[\"']?([[:space:]]*#.*)?\$"
+  "path:[[:space:]]*[\"']?\\.?/?public/app/client/cli/?[\"']?[[:space:]]*\$" # upload-artifact root
+  # pkg packaging: npx, the npm script, and the bare CLI form.
+  '(^|[^[:alnum:]_-])npx[[:space:]]+pkg([[:space:]]|$)'
+  "npm[[:space:]]+(run|exec)[[:space:]]+pkg([[:space:]]|\$)"
+  "(^|[^[:alnum:]_-])pkg[[:space:]].*--targets?([[:space:]=]|\$)"
   'pkg-fetch'
-  'pkg[[:space:]]+--target'
 )
 for pattern in "${patterns[@]}"; do
   while IFS=: read -r file line text; do

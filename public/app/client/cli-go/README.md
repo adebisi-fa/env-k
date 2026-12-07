@@ -196,9 +196,10 @@ with `--version`; cross targets are checked statically from `go version -m`
 
 `envkey-source` is **not** part of this switch: it stays the upstream 2.4.3 Go
 binary, fetched and sha256/minisign-verified by
-`scripts/release/fetch_sidecars.sh --source-only` (the mode added in 5.2) until
-the 6.1 cut-over. `fetch_sidecars.sh` without `--source-only` still fetches the
-frozen TS CLI 2.5.0 as a fallback.
+`scripts/release/fetch_sidecars.sh --source-only` (the mode added in 5.2).
+`fetch_sidecars.sh` without `--source-only` still fetches the frozen TS CLI
+2.5.0 as a **local fallback**; no CI path uses it (task 6.1,
+`docs/ci-cli-producers.md`).
 
 `.github/workflows/desktop-release.yml` runs the build per matrix leg after
 `actions/setup-go`. The old `sidecar_pinned` matrix flag was renamed
