@@ -102,6 +102,12 @@
 > and the keyable-parent/generated-envkey branches — those land with the
 > generated-envkey cluster (7.1), which needs its own fixtures first.
 
+> Full e2e gate (after the C5/C6/C7 chunks): 56 passed / 24 failed of 80.
+> Fully green suites: envs, firewall, and three unit suites. Remaining
+> failures are the action clusters still to port: apps/invites/orgs/blocks
+> access + delete + connect flows, devices (forget/revoke), cli users,
+> recovery keys, logs, import-export, and keyable_parents' local keys.
+
 ## 7. Envkey fetch hot path (C6)
 
 - [ ] 7.1 Port the keyable-parent actions + fetch handlers + `/fetch` route + generated-envkey keys/blobs + `fetchResult` shape, and verify the fetch e2e subset passes and `fetchResult` fixtures are byte-identical (SDK-consumed)
