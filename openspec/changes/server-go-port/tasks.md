@@ -102,20 +102,29 @@
 > and the keyable-parent/generated-envkey branches — those land with the
 > generated-envkey cluster (7.1), which needs its own fixtures first.
 
-> org role-change finding (capture proxy): CREATE_INVITE carries
-> `keys.newDevice` for an admin-role invite (2 env parents) and none for a
-> Basic-role invite; the Go server stores what it receives, so the remaining
-> mismatch is in which invite's fetch the assertion hits and what TS has under
-> that invitee vs Go. `scripts/parity-server/capture_proxy.py` now makes this
-> diffable run-to-run (full payloads + RESP envs.keys counts + optional DB row
-> dumps). The user-scope encrypted-key set-diff (`CurrentKeys`/`DiffKeys`) is
-> ported and wired into UPDATE_USER_ROLE.
+> org role-change fix (found with a temporary TS write trace in
+> `executeTransactionStatements` + action marker in `tryHandleAction`, capture
+> proxy and DB row dumps): the client creates the Basic-role invite with empty
+> `keys`, then re-encrypts the whole org's envs to the pending invite's pubkey
+> in the `UPDATE_USER_ROLE` upgrade payload (`keys.users[invitee][invite.id]`,
+> env + locals parts). TS writes `keys.users` for *any* graph action
+> (`handler.ts` getEnvParamsTransactionItems); Go only did that for a handful
+> of actions, so the role upgrade stored no keys, `LOAD_INVITE` returned
+> `envs.keys=0`, and the accept payload had no environments. `UPDATE_USER_ROLE`
+> now writes `keys`/`blobs` through `blob.EnvParamsItems` like TS. Verified:
+> orgs update-user-role e2e passes against Go; orgs subset (rename, update
+> settings, delete org, rename user, update user role) 5/5. The earlier
+> "CREATE_INVITE carries newDevice" observation was the *admin* invite's
+> creation, not the Basic invite's; the Basic invite's keys arrive at upgrade.
+> `scripts/parity-server/capture_proxy.py` makes payloads/rows diffable
+> run-to-run. The user-scope set-diff (`CurrentKeys`/`DiffKeys`) is wired into
+> UPDATE_USER_ROLE.
 >
 > e2e gate progress (measured suite by suite): green are envs (21/21),
 > firewall (4/4), devices (2/2), keyable_parents (6/6), recovery_keys (1/1),
-> invites (3/3) and apps (all, incl. delete + manage access). orgs is 4/6
-> (delete org/rename user/settings/rename green; remove-user and update-role
-> need the revocation + re-key paths), blocks 4/5 (block keyable parents), and
+> invites (3/3) and apps (all, incl. delete + manage access). orgs is 5/6
+> (delete org/rename user/settings/rename/update role green; remove-user needs
+> the pubkey-revocation subsystem), blocks 4/5 (block keyable parents), and
 > cli_users/logs/import_export_archive remain.
 
 ## 7. Envkey fetch hot path (C6)

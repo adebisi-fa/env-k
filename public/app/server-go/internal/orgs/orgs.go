@@ -291,6 +291,11 @@ var UpdateUserRole = graphaction.Handler{
 		var p struct {
 			Id        string `json:"id"`
 			OrgRoleId string `json:"orgRoleId"`
+			// handler.ts runs getEnvParamsTransactionItems for every graph
+			// action that carries keys/blobs; a role upgrade to a role with env
+			// access re-encrypts the org's envs for the target's device here.
+			Keys  *blob.EnvKeys                   `json:"keys"`
+			Blobs map[string]*blob.EnvParentBlobs `json:"blobs"`
 		}
 		if err := json.Unmarshal(payload, &p); err != nil {
 			return res, api.Err("invalid payload", 400)
@@ -354,6 +359,18 @@ var UpdateUserRole = graphaction.Handler{
 		if beforeKeys != nil {
 			after := blob.CurrentKeys(g, c.OrgID(), []string{p.Id})
 			res.Items = db.Merge(res.Items, blob.DiffKeys(c.OrgID(), beforeKeys, after))
+		}
+		if p.Keys != nil || p.Blobs != nil {
+			ep := &blob.EnvParams{Keys: p.Keys, Blobs: p.Blobs}
+			var users map[string]map[string]map[string]*blob.DeviceEnvParams
+			if p.Keys != nil {
+				users = p.Keys.Users
+			}
+			envItems, err := blob.EnvParamsItems("UPDATE_USER_ROLE", c.OrgID(), c.Auth.EncryptedByID(), users, ep, g, now)
+			if err != nil {
+				return res, err
+			}
+			res.Items = db.Merge(res.Items, envItems)
 		}
 		return res, nil
 	},
