@@ -51,15 +51,15 @@ replacement. Explicitly unported:
 - `hosts destroy` (only `hosts resync-failover`);
 - the interactive `init` create-new-app / choose-app flow (only attaching an
   existing app);
-- `versions inspect` / `revert` / `diffs` / `commit-diffs` (only `versions
+- `versions show` / `revert` / `diffs` / `commit-diffs` (only `versions
   list`);
 - the top-level aliases that map to unported commands: `sign-in`, `sign-out`,
   `accept-invite`, `lock`, `unlock`, `pending`, `reset`, `checkout`,
-  `invite-user`, `grant-device` (`show`, `set`, `commit`, `export`, `import`
+  `invite`, `authorize-device` (`show`, `set`, `commit`, `export`, `import`
   are registered);
 - other members of the gated groups not listed above (for example `apps
   delete`, `blocks connect`, `branch delete`, `teams add-member`, `users
-  invite`, `devices grant`) remain later clusters;
+  invite`, `devices authorize`) remain later clusters;
 - local-override/override-user paths (`envs show/set/commit`, `versions list`)
   are rejected explicitly until locals are ported; prompts are
   non-interactive (missing positionals fail with the TS auto-mode prompt
