@@ -110,6 +110,7 @@ var AcceptDeviceGrant = graphaction.Handler{
 				Pubkey            json.RawMessage `json:"pubkey"`
 				SignedTrustedRoot json.RawMessage `json:"signedTrustedRoot"`
 			} `json:"device"`
+			Keys *blob.EnvKeys `json:"keys"`
 		}
 		if err := json.Unmarshal(payload, &p); err != nil {
 			return res, api.Err("invalid payload", 400)
@@ -139,6 +140,25 @@ var AcceptDeviceGrant = graphaction.Handler{
 			deviceBody["signedTrustedRoot"] = p.Device.SignedTrustedRoot
 		}
 		graph.Put(g, graphkey.OrgUserDevice(orgID, granteeID, deviceID), deviceBody, now)
+
+		// the grantee re-encrypts its envs for the new device; encryptedById is
+		// the new device itself (handler.ts sets it from handlerContext.orgUserDevice)
+		if p.Keys != nil && p.Keys.NewDevice != nil {
+			ep := &blob.EnvParams{Keys: p.Keys}
+			a := &blob.EnvAuthInfo{OrgID: orgID, UserID: c.UserID(),
+				OrgPermissions: c.Auth.OrgPermissions, Action: "ACCEPT_DEVICE_GRANT",
+				NewDeviceUser: c.UserID(), EncryptedByID: deviceID}
+			if err := blob.AuthorizeEnvsUpdate(graph.NewCtx(g), a, ep); err != nil {
+				return res, err
+			}
+			keyItems, err := blob.EnvParamsItems("ACCEPT_DEVICE_GRANT", orgID, deviceID,
+				map[string]map[string]map[string]*blob.DeviceEnvParams{c.UserID(): {deviceID: p.Keys.NewDevice}},
+				ep, g, now)
+			if err != nil {
+				return res, err
+			}
+			res.Items = db.Merge(res.Items, keyItems)
+		}
 
 		token, err := crypto.SecureRandomAlphanumeric(22)
 		if err != nil {

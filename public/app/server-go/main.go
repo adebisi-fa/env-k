@@ -15,6 +15,7 @@ import (
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
 	"github.com/envkey/envkey/public/app/server-go/internal/devices"
 	"github.com/envkey/envkey/public/app/server-go/internal/emailverify"
+	"github.com/envkey/envkey/public/app/server-go/internal/envs"
 	"github.com/envkey/envkey/public/app/server-go/internal/graphaction"
 	"github.com/envkey/envkey/public/app/server-go/internal/register"
 	"github.com/envkey/envkey/public/app/server-go/internal/server"
@@ -26,6 +27,7 @@ import (
 var graphActions = map[string]graphaction.Handler{
 	"CREATE_APP":          apps.CreateApp,
 	"FETCH_ENVS":          blob.FetchEnvs,
+	"UPDATE_ENVS":         envs.UpdateEnvs,
 	"CREATE_DEVICE_GRANT": devices.CreateDeviceGrant,
 	"LOAD_DEVICE_GRANT":   devices.LoadDeviceGrant,
 	"ACCEPT_DEVICE_GRANT": devices.AcceptDeviceGrant,

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/envkey/envkey/public/app/server-go/internal/api"
+	"github.com/envkey/envkey/public/app/server-go/internal/blob"
 	"github.com/envkey/envkey/public/app/server-go/internal/crypto"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
 	"github.com/envkey/envkey/public/app/server-go/internal/graph"
@@ -35,8 +36,9 @@ var CreateDeviceGrant = graphaction.Handler{
 	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (graphaction.Result, error) {
 		var res graphaction.Result
 		var p struct {
-			GranteeId    string `json:"granteeId"`
-			IdentityHash string `json:"identityHash"`
+			GranteeId    string        `json:"granteeId"`
+			IdentityHash string        `json:"identityHash"`
+			Keys         *blob.EnvKeys `json:"keys"`
 		}
 		// raw per key so crypto material is stored byte-for-byte as the client sent
 		// it (and hashed that way), not re-serialised
@@ -102,6 +104,26 @@ var CreateDeviceGrant = graphaction.Handler{
 			Body: map[string]any{"type": "deviceGrantPointer", "deviceGrantId": grantID,
 				"orgId": orgID, "createdAt": now, "updatedAt": now},
 		})
+
+		// the grantor re-encrypts envs for the grantee's future device; the
+		// rows belong to (granteeId, grantId) until the device exists
+		if p.Keys != nil && p.Keys.NewDevice != nil {
+			encByID := c.Auth.DeviceID()
+			ep := &blob.EnvParams{Keys: p.Keys}
+			a := &blob.EnvAuthInfo{OrgID: orgID, UserID: c.UserID(),
+				OrgPermissions: c.Auth.OrgPermissions, Action: "CREATE_DEVICE_GRANT",
+				NewDeviceUser: granteeID, EncryptedByID: encByID}
+			if err := blob.AuthorizeEnvsUpdate(graph.NewCtx(g), a, ep); err != nil {
+				return res, err
+			}
+			items, err := blob.EnvParamsItems("CREATE_DEVICE_GRANT", orgID, encByID,
+				map[string]map[string]map[string]*blob.DeviceEnvParams{granteeID: {grantID: p.Keys.NewDevice}},
+				ep, g, now)
+			if err != nil {
+				return res, err
+			}
+			res.Items = db.Merge(res.Items, items)
+		}
 		return res, nil
 	},
 }
