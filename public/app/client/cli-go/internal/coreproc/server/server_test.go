@@ -334,9 +334,11 @@ func TestWebSocketAuthAndPush(t *testing.T) {
 		t.Fatalf("pushed diffs do not carry the state change: %s", raw)
 	}
 
-	// The UI's own (app) client actions converge through the HTTP response;
-	// the TS does not push them. Use a separate connection so the "no frame"
-	// read timeout cannot poison conn's read state.
+	// The acting app client gets its diffs from the HTTP response; the TS
+	// sends a pre-dispatch "start" patch for async actions, but Go has no
+	// separate start state and must not duplicate the final patch. Use a
+	// separate connection so the "no frame" read timeout cannot poison conn's
+	// read state.
 	noPushConn, _, err := websocket.DefaultDialer.Dial(url, header)
 	if err != nil {
 		t.Fatalf("second authenticated dial: %v", err)
@@ -374,6 +376,54 @@ func TestWebSocketAuthAndPush(t *testing.T) {
 	}
 	if string(raw) != `{"type":"closing"}` {
 		t.Fatalf("shutdown frame = %s, want closing", raw)
+	}
+}
+
+// The acting desktop UI must not receive its own async action's final diffs a
+// second time: the HTTP response already carries them, and replaying the same
+// patch (e.g. `add /-`) is not idempotent.
+func TestWebSocketAppAsyncActionDoesNotPush(t *testing.T) {
+	srv, token := startTestServer(t)
+	ua := coreproc.UserAgent(token)
+	conn, _, err := websocket.DefaultDialer.Dial(
+		"ws://"+srv.WSAddr()+"/", http.Header{"User-Agent": []string{ua}})
+	if err != nil {
+		t.Fatalf("authenticated dial: %v", err)
+	}
+	defer conn.Close()
+
+	// No pending envs: COMMIT_ENVS is a successful no-op async action.
+	action := `{"action":{"type":"envkey/client/COMMIT_ENVS","payload":{"message":"noop"}},"context":{"client":{"clientName":"app","clientVersion":"3.0.0"},"accountIdOrCliKey":"531f8de8-8fa6-4fa3-8df0-de4e06714ef6","clientId":"test-client"},"returnFullState":false}`
+	status, body := post(t, "http://"+srv.MainAddr()+"/action", ua, action)
+	if status != http.StatusOK || !strings.Contains(body, `"success":true`) {
+		t.Fatalf("app COMMIT_ENVS = %d %s, want 200 success", status, body)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	if _, raw, err := conn.ReadMessage(); err == nil {
+		t.Fatalf("app async action pushed its final diffs: %s", raw)
+	}
+}
+
+func TestShouldPushFinalDiffs(t *testing.T) {
+	cases := []struct {
+		action string
+		client string
+		want   bool
+	}{
+		{"envkey/client/COMMIT_ENVS", "app", false},
+		{"envkey/client/FETCH_ENVS", "app", false},
+		{"envkey/client/REFRESH_SESSION", "app", false},
+		{"envkey/client/SET_UI_LAST_SELECTED_URL", "app", false},
+		{"envkey/client/COMMIT_ENVS", "cli", true},
+		{"envkey/client/UPDATE_ENTRY_VAL", "cli", true},
+		{"envkey/client/FETCH_ENVS", "v1", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.action+"|"+tc.client, func(t *testing.T) {
+			if got := shouldPushFinalDiffs(tc.client); got != tc.want {
+				t.Fatalf("shouldPushFinalDiffs(%q) = %v, want %v", tc.client, got, tc.want)
+			}
+		})
 	}
 }
 

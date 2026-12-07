@@ -233,10 +233,14 @@ handler behavior is tested (`TestMissingKeystoreServesEmptyDefaults`).
 ## Honest scope
 
 - WS messages are not replayed by `replay.js`; the recorded UI steps converge
-  through HTTP responses. The Go core's live push subset (`diffs` for async and
+  through HTTP responses. The Go core's live push subset (final `diffs` for
   `cli`/`v1` actions, `closing` on shutdown) is unit-tested and proven by
-  `desktop_go_session.sh`. `update`, `envActionStatus` and `importStatus` are
-  not emitted (cosmetic/reconnect paths; the UI refetches on reconnect).
+  `desktop_go_session.sh`. The acting UI's own async actions are not pushed
+  back (HTTP response suffices; duplicate patch application is not idempotent).
+  `update` is a full-state refetch trigger, not cosmetic: the Go core does not
+  port the background refresh loop that emits it, so account additions/removals
+  from such a refresh reach the UI only on reconnect. `envActionStatus` and
+  `importStatus` are progress frames and are not emitted.
 - The desktop session starts from the committed post-invite device state, so
   no CLI sign-in command runs. Fresh-device bootstrap (`sign-in` /
   `accept-invite`) is still TS-only and out of scope for the Go cut-over; this

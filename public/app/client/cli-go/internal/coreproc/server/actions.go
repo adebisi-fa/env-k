@@ -226,16 +226,25 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		response["diffs"] = diffs
 	}
 
-	// TS server.ts `shouldSendSocketUpdate`: async/api actions push their
-	// state changes to local-socket clients, and CLI/v1 actions push their
-	// final diffs (so an open UI sees changes made by another client). The
-	// app's own client actions only update through the HTTP response.
-	clientName := asString(client["clientName"])
-	if recordedActionSubset[actionType].kind == actionAsync ||
-		clientName == "cli" || clientName == "v1" {
+	// TS server.ts `shouldSendSocketUpdate` pushes only the non-acting-client
+	// part we can reproduce: a CLI/v1 action's final diffs, so an open UI sees
+	// another client's change. The acting desktop UI converges through its own
+	// HTTP response — including async actions. The TS additionally sends a
+	// pre-dispatch "start" patch for async app actions; Go has no separate
+	// start state and must not push the final patch too, because the UI would
+	// then apply the same non-idempotent patch (e.g. `/add /-`) twice.
+	if shouldPushFinalDiffs(asString(client["clientName"])) {
 		wsMsg = map[string]any{"type": wsTypeDiffs, "diffs": diffs}
 	}
 	writeJSON(w, http.StatusOK, response)
+}
+
+// shouldPushFinalDiffs is the local-socket push rule for final diffs. Only
+// CLI/v1 actions are pushed (server.ts shouldSendSocketUpdate's CLI branch);
+// the acting app client gets its diffs from the HTTP response, so a
+// COMMIT_ENVS/FETCH_ENVS issued by the UI itself is not pushed back to it.
+func shouldPushFinalDiffs(clientName string) bool {
+	return clientName == "cli" || clientName == "v1"
 }
 
 func setOrDelete(m map[string]any, key string, value any) {

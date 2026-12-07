@@ -677,6 +677,9 @@ and the app is driven on Xvfb because the interactive session denies screenshot
 access.
 
 Known gaps after this session: state persistence after actions, fresh-device
-bootstrap (`sign-in`/`accept-invite` are TS-only), and the non-convergence WS
-frames (`update`, `envActionStatus`, `importStatus`). The desktop session
-starts from the committed post-invite device state; no CLI sign-in runs.
+bootstrap (`sign-in`/`accept-invite` are TS-only), and the WS frames the Go core
+does not emit. `update` is a full-state refetch trigger emitted by the TS
+background refresh loop (not ported), so account additions/removals from that
+loop reach the open UI only after a reconnect; `envActionStatus`/`importStatus`
+are progress frames. The desktop session starts from the committed post-invite
+device state; no CLI sign-in runs.

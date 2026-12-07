@@ -310,7 +310,7 @@ Every enumerated call site maps to a documented route (or is explicitly non-HTTP
 | --- | --- |
 | `core_proc.rs::is_alive` (plain TCP HTTP/1.1 GET, 19049 then 19047) | `GET /alive` |
 | `core_proc.rs::stop_core_http` | `GET /stop` |
-| `core_proc.rs::start_core` / `spawn_core_daemon` | process-level: sidecar `envkey-cli core start` (`env_clear` + `LOG_REQUESTS=1`), wait exit 0, poll `/alive`; stale-version escalation ladder (HTTP stop → owned-pid kill → `lsof` port kill) |
+| `core_proc.rs::start_core` / `spawn_core_daemon` | process-level: sidecar `envkey-cli core start` (env replacement + `LOG_REQUESTS=1`, carrying `HOME`/`XDG_*` from the launching process and failing closed without HOME), wait exit 0, poll `/alive`; stale-version escalation ladder (HTTP stop → owned-pid kill → `lsof` port kill) |
 | `core_proc.rs::run_monitor` / `spawn_monitor` | `GET /alive` every 2 s; on death emits `lost-core-process`, restarts, emits `core-process-alive` |
 | `ua_auth.rs::attach_user_agent` | no HTTP — derives the UA token and sets it on the webview (per-OS handle paths), then reloads |
 | `ua_auth.rs::core_proc_http` (Tauri command) | generic GET/POST proxy for the UI: guards scheme/host/port (loopback, 19047/19049), injects `User-Agent: EnvKey-Client|envk|<token>`, strips `host`/`content-length`/`user-agent` from forwarded headers, returns `{status, body}` |
@@ -464,7 +464,7 @@ subset and proves a full desktop session with the Go binary as the sidecar.
 | `GET /stop` | `200 "Stopping local server..."`, then graceful listener shutdown |
 | `GET /state` | UA-authenticated; merges the persisted TS proc/account/client state (device keystore + `local-state`), supports `clientId`, `accountIdOrCliKey` and repeated `keys`; locked device → `200` `Client.lockedState` checked before `clientId`, then missing `clientId` → `400`. Fresh install with no keystore serves empty defaults (TS would generate a device key; documented gap) |
 | `POST /action` | UA-authenticated; implements `SET_UI_LAST_SELECTED_URL`, `UPDATE_ENTRY_VAL`, `REFRESH_SESSION` (GET_SESSION + trust verification), `FETCH_ENVS` (API fetch + device-key/decryption), `COMMIT_ENVS` (encrypted UPDATE_ENVS + graph diffs + keyable verification). Other actions → `501 {"error":"Not implemented: action …","code":"not_implemented"}` |
-| `ws://...:19048` | UA-authenticated push channel: `{"type":"diffs","diffs":…}` for async actions and for `cli`/`v1` clients' final diffs (so an open UI sees another client's change), `{"type":"closing"}` on shutdown. Inbound frames are read and discarded (the TS registers no message handler). `update`, `envActionStatus` and `importStatus` are not emitted — the UI converges through `diffs`/refetch and the in-state flags are carried by the HTTP diffs |
+| `ws://...:19048` | UA-authenticated push channel: `{"type":"diffs","diffs":…}` for `cli`/`v1` clients' final diffs (so an open UI sees another client's change), `{"type":"closing"}` on shutdown. The acting UI's own async actions are **not** pushed back — its HTTP response already carries the same diffs, and replaying them is not idempotent (`add /-`). Inbound frames are read and discarded (the TS registers no message handler). `update` (a full-state refetch trigger, not cosmetic), `envActionStatus` and `importStatus` are not emitted: the Go core does not port the background refresh loop that emits `update`, so account additions/removals from such a refresh won't reach the open UI until it reconnects |
 
 The state/action subset is trace-driven and proven by the committed desktop-UI
 recording + replay harness in `scripts/parity/ui_session/` (login/bootstrap →
@@ -481,15 +481,24 @@ Rulings and deviations recorded for the port:
 - The WebSocket handshake does not enforce an Origin allowlist, matching the TS
   `verifyClient`; loopback binding plus the UA token are the guard. Task 4.4 adds the
   auth-mode seam.
-- WS pushes carry the final diffs only. The TS sends an intermediate "start" patch for
-  async actions before the HTTP response; sending the final patch once reaches the
-  same converged state, and the UI's lenient patch application tolerates the extra
-  application when it also applies the HTTP diffs.
+- WS pushes carry only CLI/v1 clients' final diffs. The acting desktop UI —
+  including async actions such as `COMMIT_ENVS` — converges through its HTTP
+  response. The TS also sends a pre-dispatch "start" patch to async app actions;
+  the Go core has no separate start state and deliberately does not send the final
+  patch as a substitute, because that would make the acting UI apply the same
+  non-idempotent patch twice. `update` is a full-state refetch trigger (emitted by
+  the TS refresh loop); the Go core does not port that loop, so it is not emitted
+  and refresher-driven account changes wait for reconnect.
 - The desktop shell must preserve `HOME`/`XDG_CONFIG_HOME`/`XDG_DATA_HOME` for the
-  sidecar (task 4.3): `env_clear()` plus the CGO-free Go `os/user` (passwd only) would
-  otherwise miss macOS OpenDirectory homes. The values come from the launching
-  process, never a passwd lookup. Debug builds also carry `SSL_CERT_FILE`/`SSL_CERT_DIR`
-  for the local mkcert parity stack.
+  sidecar (task 4.3) and **fails closed when HOME is missing/empty**: absent HOME
+  makes both Node's `os.homedir()` and the Go core fall back to the account's
+  passwd home, which on a desktop launch is the real home (the task 4.2 incident).
+  CGO-free Go on darwin calls libc `getpwuid_r` via `cgo_import_dynamic`
+  (OpenDirectory-capable); the genuine CGO/passwd divergence is Linux NSS
+  (LDAP/sssd), where `/etc/passwd` misses the user. Values come from the launching
+  process, never a passwd lookup. The CLI (non-desktop) keeps the `os/user`
+  fallback. Debug builds also carry `SSL_CERT_FILE`/`SSL_CERT_DIR` for the local
+  mkcert parity stack.
 - Ports are overridable for sandbox tests with `ENVK_CORE_PROC_MAIN_PORT`,
   `ENVK_CORE_PROC_WS_PORT`, `ENVK_CORE_PROC_STATUS_PORT` (defaults
   19047/19048/19049).

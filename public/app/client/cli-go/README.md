@@ -117,7 +117,7 @@ Implemented surface (`docs/core-process-api.md`, N=8 routes):
 | main 19047 | `GET /alive`, `GET /stop` | done |
 | main 19047 | `GET /state`, `POST /action` | UA-authenticated; the recorded UI-session subset (state merge, refresh, fetch, entry edit, commit) — task 4.2 |
 | status 19049 | `GET /alive`, `GET /v1-alive`, `GET /v1-upgrade-status` | done (`/v1-upgrade-status` is `{}` until the v1 upgrade flow exists) |
-| websocket 19048 | push channel | UA-authenticated; `diffs` for async/CLI actions, `closing` on shutdown — task 4.3 |
+| websocket 19048 | push channel | UA-authenticated; final `diffs` for `cli`/`v1` actions, `closing` on shutdown — task 4.3 |
 
 All three listeners bind **127.0.0.1 only** (ledger ruling; deliberate
 fail-closed improvement over the TS server, which binds all interfaces and
@@ -152,23 +152,29 @@ write while the UI is open. It also moves the TS `envkey-cli.js`/`envkey-core.js
 bundles aside for the run (restored afterwards) and asserts no TS CLI process
 starts. See `scripts/parity/README.md` for the exact steps and safety rules.
 
-**HOME/XDG carry (required on macOS).** The shell spawns the sidecar with
-`env_clear()` (parity with the TS `env` replacement), which used to be fine for
-Node because `os.homedir()` falls back to the passwd entry. The CGO-free Go
-binary reads only `/etc/passwd` for `os/user`, so a normal macOS OpenDirectory
-account would resolve no home and `core start` would fail. `core_proc.rs` now
+**HOME/XDG carry.** The shell spawns the sidecar with `env_clear()` (parity with
+the TS `env` replacement). With HOME absent, Node's `os.homedir()` (the TS core)
+falls back to the account's passwd home; the CGO-free Go binary does the same
+(`os/user` on darwin calls libc `getpwuid_r` via `cgo_import_dynamic`, so
+OpenDirectory works; on Linux it reads `/etc/passwd` and misses NSS users such
+as LDAP/sssd). Either way the fallback resolves the **real** home — the task 4.2
+incident when a respawned sidecar ran with a cleared environment. `core_proc.rs`
 captures `HOME`, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` from the launching
-process and re-sets them on the sidecar `Command`; the values come from the
-launching shell (the sandbox HOME in dev), never from a passwd lookup, so a
-crash-monitor respawn cannot reach the real `~/.config/envkey`. Debug builds
-also carry `SSL_CERT_FILE`/`SSL_CERT_DIR` for the local mkcert parity stack;
-release builds keep the TS's empty environment.
+process, re-sets them on the sidecar `Command`, and **fails closed if HOME is
+missing or empty** before spawning. Values come from the launching shell (the
+sandbox HOME in dev), never from a passwd lookup; the CLI (non-desktop) keeps
+the `os/user` fallback. Debug builds also carry `SSL_CERT_FILE`/`SSL_CERT_DIR`
+for the local mkcert parity stack; release builds keep the TS's empty
+environment.
 
 Known remaining gaps for the desktop cut-over: state persistence after actions
-(the TS `queuePersistState`), fresh-device bootstrap (`sign-in`/`accept-invite`
-are still TS-only), and the non-convergence WS frames (`update`,
-`envActionStatus`, `importStatus`) — the UI does not need them to converge; it
-applies `diffs` and refetches on reconnect.
+(the TS `queuePersistState`); fresh-device bootstrap (`sign-in`/`accept-invite`
+are still TS-only); and the WS frames the Go core does not emit — `update` is a
+full-state refetch trigger emitted by the TS background refresh loop (not
+ported, so account additions/removals from that loop reach the UI only after a
+reconnect), while `envActionStatus`/`importStatus` are progress frames. The
+acting UI's own async actions get their `diffs` from the HTTP response and are
+not pushed back; only `cli`/`v1` actions push final diffs.
 
 ## Layout
 

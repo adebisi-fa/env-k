@@ -14,11 +14,14 @@ import (
 //   - "diffs": RFC-6902 patches applied to the UI's core state
 //   - "closing": the core is shutting down; the UI reconnects
 //
-// "update" (accounts added/removed by refresh_sessions), "envActionStatus" and
-// "importStatus" are progress/cosmetic frames the UI does not need for state
-// convergence (the in-state flags they toggle are also carried by the HTTP
-// diffs). Task 4.3 implements the convergence subset only; see
-// scripts/parity/ui_session/README.md.
+// "update" is not cosmetic: the UI handles it by calling fetchCoreState()
+// (a full-state refetch), emitted by the TS after REFRESH_SESSION/upgrade
+// work. The Go core does not port the background refresh loop
+// (refresh_sessions), so no live source emits it today; account additions or
+// removals performed by such a background refresh therefore won't reach the
+// open UI until it reconnects/refetches. "envActionStatus"/"importStatus" are
+// progress frames and are likewise not emitted. Task 4.3 implements the
+// state-convergence subset only; see scripts/parity/ui_session/README.md.
 const (
 	wsTypeDiffs   = "diffs"
 	wsTypeClosing = "closing"

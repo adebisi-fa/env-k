@@ -346,16 +346,18 @@ fn kill_listeners_on_main_port() {
 /// Environment for the sidecar spawn. The TS replacement semantics
 /// (`env_clear`) are kept, but the Go port needs three carried values:
 ///
-/// - **HOME / XDG_CONFIG_HOME / XDG_DATA_HOME (binding, task 4.3)**: the TS
-///   core is Node, whose `os.homedir()` falls back to the passwd entry when
-///   HOME is absent, so the old Electron spawn happened to work. The Go
-///   binary is CGO-free: `os/user` reads `/etc/passwd` only and misses macOS
-///   OpenDirectory/NSS users, so `core start` would resolve the wrong (or no)
-///   `~/.config/envkey` and fail on a normal macOS install. The values are
+/// - **HOME / XDG_CONFIG_HOME / XDG_DATA_HOME (binding, task 4.3)**: with HOME
+///   absent, Node's `os.homedir()` (the TS core) falls back to the account's
+///   passwd home; the CGO-free Go binary does the same (`os/user` on darwin
+///   calls libc `getpwuid_r` via `cgo_import_dynamic`, so it is
+///   OpenDirectory-capable; on Linux it reads `/etc/passwd` and misses NSS
+///   users such as LDAP/sssd). Either way the fallback resolves the *real*
+///   account home — exactly the task 4.2 incident (a respawned sidecar with a
+///   cleared environment reached the real `~/.config/envkey`). The values are
 ///   read from THIS process (the launching shell) and never looked up in
-///   passwd: in dev that is the sandbox HOME, and the crash-monitor respawn
-///   inherits the same environment (the task 4.2 incident was a respawned
-///   sidecar reaching the real `~/.config/envkey`).
+///   passwd: in dev that is the sandbox HOME, and a crash-monitor respawn
+///   inherits the same environment. Linux NSS is the genuine CGO/passwd
+///   divergence: a user resolvable only through NSS has no `/etc/passwd` entry.
 /// - **SSL_CERT_FILE / SSL_CERT_DIR (debug builds only)**: the parity/dev
 ///   stack serves HTTPS through a local mkcert proxy; the app is launched with
 ///   the CA path and Go reads system roots from it. Release builds keep the
@@ -384,6 +386,18 @@ fn sidecar_env() -> Vec<(String, String)> {
     sidecar_env_from(|key| std::env::var_os(key))
 }
 
+/// Fail closed when the sidecar would have no HOME. The Go core's
+/// `state.HomeDir` falls back to `os/user` (the account's passwd home), so a
+/// desktop launch with HOME missing would reach the real `~/.config/envkey` —
+/// the task 4.2 incident class. `spawn_sidecar` must never start the sidecar
+/// without it; the CLI keeps the fallback for non-desktop use.
+fn require_sidecar_home(env: &[(String, String)]) -> Result<String, String> {
+    match env.iter().find(|(key, _)| key == "HOME") {
+        Some((_, home)) if !home.is_empty() => Ok(home.clone()),
+        _ => Err("Error starting core process: HOME is not set, refusing to fall back to the OS account home.".into()),
+    }
+}
+
 /// Spawn result for the one-shot `core start` CLI child.
 type SidecarSpawn = (tokio::sync::mpsc::Receiver<CommandEvent>, CommandChild);
 
@@ -399,11 +413,7 @@ fn spawn_sidecar(app: &AppHandle) -> Result<SidecarSpawn, String> {
         .map(|path| path.display().to_string())
         .unwrap_or(name);
     let env = sidecar_env();
-    let home = env
-        .iter()
-        .find(|(key, _)| key == "HOME")
-        .map(|(_, value)| value.as_str())
-        .unwrap_or("<unset>");
+    let home = require_sidecar_home(&env)?;
     println!("[envk] spawning sidecar {program} core start (HOME={home})");
     app.shell()
         .sidecar("envkey-cli")
@@ -737,5 +747,21 @@ mod tests {
             "SSL_CERT_DIR".to_string(),
             "/tmp/opencode/certs".to_string()
         )));
+    }
+
+    #[test]
+    fn sidecar_spawn_requires_home() {
+        let env = sidecar_env_from(|_| None);
+        let err = require_sidecar_home(&env).unwrap_err();
+        assert!(err.contains("HOME"), "unexpected error: {err}");
+
+        let empty = vec![("HOME".to_string(), String::new())];
+        assert!(require_sidecar_home(&empty).is_err());
+
+        let present = vec![("HOME".to_string(), "/tmp/opencode/envk-home".to_string())];
+        assert_eq!(
+            require_sidecar_home(&present).unwrap(),
+            "/tmp/opencode/envk-home"
+        );
     }
 }

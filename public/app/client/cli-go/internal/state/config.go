@@ -73,9 +73,10 @@ func ConfigDir() (string, error) {
 }
 
 // HomeDir is os.UserHomeDir with Node's getpwuid fallback. The Tauri shell
-// spawns the sidecar with env_clear() (parity with the TS spawn's env
-// replacement), so $HOME can be empty; Node's os.homedir() falls back to the
-// passwd entry and the Go port must resolve the same config dir.
+// preserves HOME for the sidecar and fails closed when it is missing (task
+// 4.3), so the desktop path never reaches this fallback. It remains for CLI
+// invocations that run without HOME: Node's os.homedir() falls back to the
+// passwd entry, and the CLI must resolve the same config dir.
 func HomeDir() (string, error) {
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		return home, nil
