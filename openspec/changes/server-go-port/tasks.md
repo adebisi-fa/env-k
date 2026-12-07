@@ -102,13 +102,12 @@
 > and the keyable-parent/generated-envkey branches — those land with the
 > generated-envkey cluster (7.1), which needs its own fixtures first.
 
-> Full e2e gate (after the C5/C6/C7 chunks): 56 passed / 24 failed of 80.
-> Fully green suites: envs, firewall, and three unit suites. Since that run the
-  delete/rename/token flows also pass (DELETE_APP, DELETE_BLOCK, RENAME_USER,
-  CLEAR_USER/ORG_TOKENS). Remaining failures are the action clusters still to
-> port: app-access grants, block keyable parents, devices (forget/revoke), cli
-> users, recovery keys, logs, import-export, delete-org/remove-user/update-role,
-> and keyable_parents' local keys.
+> e2e gate progress (measured suite by suite): green are envs (21/21),
+> firewall (4/4), devices (2/2), keyable_parents (6/6), recovery_keys (1/1),
+> invites (3/3) and apps (all, incl. delete + manage access). orgs is 4/6
+> (delete org/rename user/settings/rename green; remove-user and update-role
+> need the revocation + re-key paths), blocks 4/5 (block keyable parents), and
+> cli_users/logs/import_export_archive remain.
 
 ## 7. Envkey fetch hot path (C6)
 
@@ -136,8 +135,10 @@
 
 - [ ] 9.1 Port the device actions (revoke/forget) and CLI-user actions (CRUD + cli-key auth), and verify the devices + cli-user e2e subsets pass
 
-> Progress: REVOKE_DEVICE / FORGET_DEVICE / REVOKE_DEVICE_GRANT are ported and
-> the devices e2e passes 2/2. Still open: the CLI-user actions and cli-key auth.
+> Progress: REVOKE_DEVICE / FORGET_DEVICE / REVOKE_DEVICE_GRANT are ported (devices
+> 2/2), and CREATE/RENAME/DELETE_CLI_USER + AUTHENTICATE_CLI_KEY are ported. Still
+> open: the cli_users e2e (needs the revocation-request path for a key-holding CLI
+> user) and UPDATE_USER_ROLE's env re-keying.
 
 ## 10. Logs (C9)
 
