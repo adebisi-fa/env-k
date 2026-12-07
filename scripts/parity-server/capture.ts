@@ -166,6 +166,13 @@ async function main() {
   await captureRequest("action-invalid", "POST", "/action", { type: "envkey/api/INVALID_ACTION" });
   await captureRequest("action-missing-type", "POST", "/action", {});
 
+  // Non-action REST surface: the envkey fetch hot path (GET/HEAD /fetch) and the
+  // unknown-route error fallback. Without a valid envkeyIdPart / signedSourceIp
+  // these exercise the server's error shapes for that surface.
+  await captureRequest("fetch-get", "GET", "/fetch");
+  await captureRequest("fetch-head", "HEAD", "/fetch");
+  await captureRequest("route-404", "GET", "/no-such-route");
+
   // WS capture (placeholder — the real capture will use actual WS messages).
   // Skip for now — the WS server is on a different port (SOCKET_PORT, default 3002).
   // await captureWs("ws-handshake", `ws://localhost:${port}/ws`, [

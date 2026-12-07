@@ -1,47 +1,62 @@
-# Server Wire-Protocol Parity Spike
+# Server wire-protocol parity harness
 
-Validates that the TS server's wire protocol can be captured as golden fixtures and replayed byte-for-byte against a Go implementation.
+Captures the TS server's wire behaviour as golden fixtures and compares the Go
+server's output against them. This is the **per-cluster gate** for the
+`server-go-port` rewrite: a cluster is done when the Go server's captured
+fixtures match the TS baseline through the oracle.
 
-**Throwaway code** — the goal is feasibility validation, not production.
+## Components
 
-## Quick start
+- `capture.ts` — replays a fixed request set against a running server and writes
+  `http.json` / `ws.json` fixtures (normalised: volatile headers dropped + sorted,
+  timestamps/UUIDs/tokens → placeholders, raw response bytes kept).
+- `compare.ts` — the **parity oracle**. Compares a baseline fixture set (TS) to a
+  candidate set (Go) and exits non-zero on any diff.
+- `replay/` — a minimal Go server that echoes fixtures byte-for-byte. Used to
+  prove the harness itself is deterministic (not part of the port).
+- `capture_auth.ts` / `probe_auth.ts` — authenticated-session capture (crypto
+  semantics gate; responses carry per-session signatures, so parity there is
+  semantic, not byte-level).
 
-1. Start the TS server:
-   ```bash
-   ./public/scripts/start_api_community_dev
-   ```
+## Oracle rules
 
-2. Capture fixtures:
-   ```bash
-   npx ts-node scripts/parity-server/capture.ts --port 3000 --out scripts/parity-server/fixtures/
-   ```
+| Aspect | Comparison |
+|---|---|
+| status | exact |
+| headers | as captured (volatile transport headers already dropped + sorted) |
+| JSON body | deep, **order-insensitive** (Go sorts map keys; Node preserves insertion order — key order is not protocol) |
+| non-JSON body | byte-for-byte via `rawBody` |
 
-3. Start the replay server:
-   ```bash
-   cd scripts/parity-server/replay && go run main.go --fixtures ../fixtures/ --port 3001
-   ```
+## Usage
 
-4. Replay against the Go server:
-   ```bash
-   npx ts-node scripts/parity-server/capture.ts --port 3001 --out scripts/parity-server/fixtures-replay/
-   ```
+```bash
+# 1. capture the TS baseline (server on :3014)
+npx ts-node scripts/parity-server/capture.ts --port 3014 --out scripts/parity-server/fixtures/
 
-5. Diff:
-   ```bash
-   diff -r scripts/parity-server/fixtures/ scripts/parity-server/fixtures-replay/
-   ```
+# 2. capture the same surface from the Go server
+npx ts-node scripts/parity-server/capture.ts --port <go-port> --out scripts/parity-server/fixtures-go/
 
-If the diff is empty, the spike succeeds.
+# 3. gate
+npx ts-node scripts/parity-server/compare.ts \
+  --baseline  scripts/parity-server/fixtures/ \
+  --candidate scripts/parity-server/fixtures-go/
+```
 
-## Success criteria
+Harness self-check (no Go server needed): start `replay/` on a port, capture
+against it, and compare to the baseline — must be `PARITY OK`. Two independent
+live captures must also compare clean (determinism).
 
-1. Capture script records a representative session with deterministic output
-2. Minimal Go replay server echoes the captured fixtures byte-for-byte
-3. Fixture set covers the full protocol surface (all REST routes, all WS message types, auth flows, error cases)
-4. No hidden stateful behaviors break determinism
+## Per-cluster gate
 
-## Next steps (if spike succeeds)
+For each cluster in `tasks.md`:
+1. Extend `capture.ts` with that cluster's request set (actions, REST routes, WS).
+2. Capture the TS baseline for it.
+3. Implement the cluster in `public/app/server-go`.
+4. Capture the same set from the Go server and run `compare.ts` → must be `PARITY OK`.
+5. Run the cluster's slice of the jest e2e suite (`public/app/tests`) against the Go server.
 
-1. Draft the `server-go-port` openspec change
-2. Build the parity harness (same pattern as the CLI port)
-3. Start the rewrite: cluster by cluster, parity gate per cluster
+## Notes
+
+- In a git **worktree**, symlink the main checkout's deps first:
+  `ln -s <main>/node_modules <worktree>/node_modules` (fixtures and `.auth.json` are gitignored).
+- `fixtures/`, `fixtures-replay/`, `.auth.json` are gitignored — regenerate, don't commit.
