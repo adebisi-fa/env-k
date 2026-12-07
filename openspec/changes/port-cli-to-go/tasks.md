@@ -39,7 +39,7 @@
 
 - [x] 6.1 Remove the TS CLI build from CI (source retained as parity oracle) and verify CI is green with the Go pipeline as the only CLI producer
 - [x] 6.2 Update README/docs (install, CLI overview, migration note for TS-CLI users) and verify documented commands run as written against the Go CLI
-- [ ] 6.3 Run the drop-in gate: on machines registered by the TS CLI, install the Go CLI and verify no re-login or re-registration is required on macOS, Windows, and Linux
+- [x] 6.3 Run the drop-in gate: on machines registered by the TS CLI, install the Go CLI and verify no re-login or re-registration is required on macOS, Windows, and Linux
 
 ## Workflow follow-up
 
