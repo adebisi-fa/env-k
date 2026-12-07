@@ -21,7 +21,7 @@
 > (types, counts, field sets per type) is identical. Still open here:
 > CREATE/GET_SESSION, CLEAR_*, sign-in email verification and email delivery.
 
-- [ ] 3.1 Port `authenticate()` contexts (token/cli/invite/device-grant/recovery signature checks), the IP allowlist, and the authToken scheme + expiry, and verify the auth fixtures + the e2e auth subset pass against the Go server
+- [x] 3.1 Port `authenticate()` contexts (token/cli/invite/device-grant/recovery signature checks), the IP allowlist, and the authToken scheme + expiry, and verify the auth fixtures + the e2e auth subset pass against the Go server (the e2e auth subset's remaining failures are 3.2's unported `GET_SESSION`/`CLEAR_*` and 4.2's `SET_ORG_ALLOWED_IPS`, not auth)
 - [ ] 3.2 Port REGISTER (community hash gate, default-role seeding), CREATE/GET_SESSION, CLEAR_*, and email verifications, and verify the registration + session e2e subsets pass
 
 ## 4. Graph engine and org/users/rbac (C3)
@@ -30,12 +30,14 @@
 > and resolvers, the permitted view (`PermittedObjects` → `GetUserGraph`) and the
 > response builder (`GetApiUserGraph`) are ported and verified byte-for-byte against
 > `getUserGraph`/`getApiUserGraph` output captured from the TS on a real org
-> (`scripts/parity-server/capture_graph.ts`, gitignored fixtures). Still open here:
-> authz, current-encrypted-keys, graph diff/patch (`createPatch`) + `graphUpdatedAt`
-> `FOR UPDATE` locking, the graph-key scheme and encrypted-key/blob hard-delete
-> branches, and the group/team paths (`getAppUserGroupAssoc`,
-> `getAppBlockGroupAssoc`) plus `pubkeyRevocationRequests`, which need a teams
-> fixture and the authz port respectively.
+> (`scripts/parity-server/capture_graph.ts`, gitignored fixtures). The graph-key
+> scheme (`internal/graphkey`) and graph diff/patch (`internal/jsonpatch`,
+> golden-verified against `rfc6902` itself) are ported; authz is ported per
+> authorizer as actions need it (`hasOrgPermission`, `canCreateDeviceGrant`).
+> Still open here: current-encrypted-keys, `graphUpdatedAt` `FOR UPDATE` locking,
+> the encrypted-key/blob hard-delete branches, and the group/team paths
+> (`getAppUserGroupAssoc`, `getAppBlockGroupAssoc`) plus `pubkeyRevocationRequests`,
+> which need a teams fixture and further authorizers respectively.
 
 - [ ] 4.1 Port `core/lib/graph` authz/permissions/current-encrypted-keys + graph load/diff (rfc6902 `createPatch`) + `graphUpdatedAt` `FOR UPDATE` locking, plus the graph-key scheme (`graph_key.ts`) and the encrypted-key/blob hard-delete branches of the statement compiler (deferred from 1.4), and verify per-authorizer unit parity fixtures plus a concurrent-update conflict returning 400 "client graph outdated" with no partial commit
 - [ ] 4.2 Port the org and env-role RBAC actions and verify the org + rbac e2e subset passes
@@ -47,12 +49,8 @@
 > applies each sub-action, diffs the graphs into transaction items, refreshes the
 > org's derived counters and answers with the RFC 6902 diff of the caller's user
 > graph (`internal/jsonpatch`, verified against `rfc6902` itself). `CREATE_APP` is
-> the first action on it. A full jest run against the Go server reaches every
-> suite and is blocked on exactly one action type, `BULK_GRAPH_ACTION`; the next
-> sub-actions to port, in the order the suite needs them, are
-> `CREATE_DEVICE_GRANT`/`ACCEPT_DEVICE_GRANT` (every test's device approval), then
-> the env actions. `graphScopes` are not ported, so each graph action loads the
-> whole org graph.
+> the first action on it. `graphScopes` are not ported, so each graph action loads
+> the whole org graph.
 >
 > The device-grant round trip is ported on top of it: `CREATE_DEVICE_GRANT`
 > (expired-grant replacement, `deviceGrantPointer` row, email token embedding
@@ -63,6 +61,12 @@
 > `Response` hook lets a single action answer with a session or
 > `loadedDeviceGrant` instead of diffs; envs/changesets in those responses are
 > empty until 6.1.
+>
+> A full jest run against the Go server now gets past registration, login, app
+> creation and device approval; the unrouted-action inventory is
+> `FETCH_ENVS`, `GET_SESSION`, `SET_ORG_ALLOWED_IPS`, `CREATE_BLOCK`,
+> `UPDATE_ORG_SETTINGS`, `RENAME_ORG`, `FETCH_LOGS`, `FETCH_DELETED_GRAPH`,
+> `CLEAR_TOKEN` — the env cluster (6.1) first, then org actions (4.2).
 
 - [ ] 5.1 Port the app and block actions (connect/disconnect/reorder, permission intersection) and verify the apps + blocks e2e subset passes
 
