@@ -25,9 +25,11 @@ envk whoami
 ```
 
 Both names print `2.5.0`, and `whoami` prints the account and device that were
-already registered on the machine. The Go CLI also adopts a compatible 2.5.0
-core process that is already running, so a desktop-managed core does not need a
-restart.
+already registered on the machine. Commands that need the core process start one
+if none is running (adopting a compatible 2.5.0 core that is already running),
+just like the TypeScript CLI, so a desktop-managed core does not need a restart.
+The Linux gate for this is `scripts/parity/dropin_gate.sh`; see
+[drop-in-gate.md](drop-in-gate.md).
 
 ## Binary identity
 

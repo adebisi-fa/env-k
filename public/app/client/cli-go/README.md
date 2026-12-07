@@ -115,7 +115,10 @@ containing `<`, `>` or `&` survive `JSON.stringify` parity. Tables come from
 `core start|stop|status|restart` commands manage it exactly like the TS CLI
 (`core start` adopts a compatible running core, replaces one reporting an older
 version, otherwise spawns a detached `core serve` and polls `/alive` every
-200 ms). `/alive` on both ports and `/v1-alive` report `2.5.0`, the value
+200 ms). Commands that need the core auto-start it the same way, matching the TS
+CLI's `initCore` (`startCore`): with no core running, the first `envkey accounts
+list`-style command spawns it; an already-running compatible core is adopted.
+`/alive` on both ports and `/v1-alive` report `2.5.0`, the value
 `envk --version` prints for the desktop shell's version check.
 
 Implemented surface (`docs/core-process-api.md`, N=8 routes):

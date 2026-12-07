@@ -22,11 +22,17 @@ type session struct {
 	accountID string
 }
 
-// initCore mirrors lib/core.ts initCore for the read commands: connect to the
-// running core process, fetch state, optionally authenticate and load the org
-// graph. Core-process spawning is a later cluster; the parity harness and the
-// desktop shell own the core lifecycle.
+// initCore mirrors lib/core.ts initCore for the read commands: start the core
+// process if needed (adopt a compatible one, otherwise spawn), fetch state,
+// optionally authenticate and load the org graph. The TS CLI auto-starts the
+// core from initCore; the Go CLI does the same in production. Tests/embeddings
+// that inject CoreURL or ConfigDir own their core server, so they never spawn.
 func (a *app) initCore(requireAuth bool) (*session, error) {
+	if a.opts.CoreURL == "" && a.opts.ConfigDir == "" {
+		if _, err := a.ensureCoreStarted(); err != nil {
+			return nil, err
+		}
+	}
 	dir, err := state.Dir(a.opts.ConfigDir)
 	if err != nil {
 		return nil, err

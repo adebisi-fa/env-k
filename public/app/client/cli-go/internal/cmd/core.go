@@ -61,29 +61,54 @@ func (a *app) coreCommand() *cobra.Command {
 // process, replace one that reports an older version, otherwise spawn a
 // detached `core serve` and poll /alive every 200 ms.
 func (a *app) runCoreStart(inline bool) error {
-	if version, alive := coreproc.IsAlive(); alive {
-		if coreproc.VersionIsOlder(version, coreproc.CLIVersion) {
+	if inline {
+		// TS startCore(inline) still adopts a compatible running core first.
+		if version, alive := coreproc.IsAlive(); alive {
+			if !coreproc.VersionIsOlder(version, coreproc.CLIVersion) {
+				a.line("EnvKey core process is already running.")
+				return a.succeed()
+			}
 			if !coreproc.StopCore() {
 				return errors.New("Couldn't stop EnvKey core process that is running an outdated version.")
 			}
-		} else {
-			a.line("EnvKey core process is already running.")
-			return a.succeed()
 		}
-	}
-	if inline {
 		return a.runCoreServe()
+	}
+	started, err := a.ensureCoreStarted()
+	if err != nil {
+		return err
+	}
+	if started {
+		a.line("Started EnvKey core process.")
+	} else {
+		a.line("EnvKey core process is already running.")
+	}
+	return a.succeed()
+}
+
+// ensureCoreStarted is lib/core.ts startCore for command initialization: adopt
+// a compatible running core, replace one that reports an older version, or
+// spawn `core serve`. It stays silent when it adopts (startCore returns false)
+// and logs "Starting EnvKey core process..." only when it spawns, mirroring the
+// TS console.log in the spawn branch. The bool reports whether it spawned.
+func (a *app) ensureCoreStarted() (bool, error) {
+	if version, alive := coreproc.IsAlive(); alive {
+		if !coreproc.VersionIsOlder(version, coreproc.CLIVersion) {
+			return false, nil
+		}
+		if !coreproc.StopCore() {
+			return false, errors.New("Couldn't stop EnvKey core process that is running an outdated version.")
+		}
 	}
 
 	a.line("Starting EnvKey core process...")
 	if err := a.spawnCoreServe(); err != nil {
-		return err
+		return false, err
 	}
 	if _, ok := coreproc.WaitForAlive(coreproc.StartTimeout); !ok {
-		return errors.New("Starting EnvKey core process timed out.")
+		return false, errors.New("Starting EnvKey core process timed out.")
 	}
-	a.line("Started EnvKey core process.")
-	return a.succeed()
+	return true, nil
 }
 
 func (a *app) runCoreStop() error {

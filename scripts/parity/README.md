@@ -683,3 +683,31 @@ background refresh loop (not ported), so account additions/removals from that
 loop reach the open UI only after a reconnect; `envActionStatus`/`importStatus`
 are progress frames. The desktop session starts from the committed post-invite
 device state; no CLI sign-in runs.
+
+## Drop-in gate: TS-registered state → Go CLI (task 6.3)
+
+`dropin_gate.sh` is the release gate for the CLI swap: a device registered by
+the frozen TS CLI must accept the Go CLI with no re-login or re-registration.
+
+```
+scripts/parity/dropin_gate.sh [--artifact-dir DIR] [--key FILE] [--out DIR] [--keep]
+```
+
+It restores the seed snapshot, registers the sandbox device with the TS CLI
+(`accounts accept-invite`, the same state the corpus uses), stops the TS core,
+and installs the Go CLI with the 5.3 installer from a local signed-artifact
+mirror (`ENVKEY_CLI_BASE_URL`). The installer replaces the TS `envkey` wrapper;
+`minisign` must be installed in the container (the script apt-installs it).
+It then asserts the Go CLI's identity, reads, write + commit + read-back after
+a core restart, the `envkey` symlink, and that both config files are
+byte-identical before/after. The real host config is hashed before/after and
+never mounted; the container has its own network namespace.
+
+Without `--artifact-dir` the script builds and signs a linux/amd64 artifact
+from the checkout (`scripts/release/build_cli_artifacts.sh`), so it needs the
+fork minisign key (`--key`, `MINISIGN_SECRET_KEY_FILE`, or
+`~/.minisign-envk/envk-fork.sec`). `--artifact-dir dist` uses an existing
+signed build. The gate found and fixed a real gap: cold core-backed commands
+did not auto-start the core the way the TS CLI does (see
+`docs/drop-in-gate.md` for the checklist, evidence summary, and the
+PENDING-HOST macOS/Windows reasoning).
