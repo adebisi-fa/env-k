@@ -42,7 +42,8 @@ for target in $TARGETS; do
 
   if [ -n "$MINISIGN_SECRET_KEY" ]; then
     comment="envkey-server $VERSION $os/$arch"
-    if [ -n "${MINISIGN_PASSWORD:-}" ] && command -v script >/dev/null 2>&1; then
+    if [ -n "${MINISIGN_PASSWORD:-}" ] && command -v script >/dev/null 2>&1 &&
+       script -qec true /dev/null >/dev/null 2>&1; then
       # encrypted key: feed the passphrase through a pty (minisign reads /dev/tty)
       { sleep 0.5; printf '%s\n' "$MINISIGN_PASSWORD"; } | \
         script -qec "minisign -Sm \"$bin\" -s \"$MINISIGN_SECRET_KEY\" -t \"$comment\"" /dev/null >/dev/null
@@ -54,7 +55,17 @@ done
 
 (
   cd "$OUT_DIR"
-  sha256sum envkey-server-* > SHA256SUMS
+  bins=""
+  for target in $TARGETS; do
+    os="${target%/*}"; arch="${target#*/}"; ext=""
+    [ "$os" = "windows" ] && ext=".exe"
+    bins="$bins envkey-server-$os-$arch$ext"
+  done
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum $bins > SHA256SUMS
+  else
+    shasum -a 256 $bins > SHA256SUMS
+  fi
 )
 
 if [ -n "$MINISIGN_SECRET_KEY" ]; then

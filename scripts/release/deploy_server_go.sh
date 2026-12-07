@@ -12,7 +12,14 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ARTIFACT="${1:?usage: deploy_server_go.sh <artifact> [install-dir]}"
 INSTALL_DIR="${2:-/opt/envkey-server-go}"
 BIN_NAME="${BIN_NAME:-envkey-server-go}"
-PUBKEY="${MINISIGN_PUBKEY:-$(sed -n '2p' "$ROOT/minisign-server.pub")}"
+if [ -n "${MINISIGN_PUBKEY:-}" ]; then
+  PUBKEY="$MINISIGN_PUBKEY"
+elif [ -s "$ROOT/minisign-server.pub" ]; then
+  PUBKEY="$(sed -n '2p' "$ROOT/minisign-server.pub")"
+else
+  echo "error: $ROOT/minisign-server.pub missing; set MINISIGN_PUBKEY" >&2
+  exit 1
+fi
 PORT="${PORT:-3000}"
 SOCKET_PORT="${SOCKET_PORT:-3002}"
 
