@@ -119,8 +119,14 @@ func TestCreateDeviceGrantIntegration(t *testing.T) {
 			OrgPermissions: graph.NewCtx(g).OrgPermissions(orgRoleID)},
 		Action: &api.Action{Type: "envkey/api/BULK_GRAPH_ACTION"}}
 
-	graphUpdatedAt := int64(c.Auth.Org.Body["graphUpdatedAt"].(float64))
 	grant := func(grantee string) (any, db.ObjectTransactionItems, error) {
+		// the engine compares against the locked org row, so each attempt sends
+		// the graphUpdatedAt left by the previous one in this transaction
+		current, err := graph.GetOrgGraph(ctx, tx, orgID)
+		if err != nil {
+			return nil, db.ObjectTransactionItems{}, err
+		}
+		graphUpdatedAt := int64(current[orgID].Body["graphUpdatedAt"].(float64))
 		c.Action.Payload = json.RawMessage(fmt.Sprintf(
 			`[{"type":"envkey/api/CREATE_DEVICE_GRANT","payload":{"granteeId":%q,`+
 				`"identityHash":%q,"pubkey":%s,`+

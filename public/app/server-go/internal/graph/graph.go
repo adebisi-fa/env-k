@@ -37,3 +37,25 @@ func GetOrgGraph(ctx context.Context, tx db.DBTX, orgID string) (map[string]*db.
 	}
 	return g, nil
 }
+
+// GetLockedOrgGraphUpdatedAt is handler.ts's locking read of the org row before
+// a graph update: SELECT ... FOR UPDATE on g|org|, returning graphUpdatedAt.
+func GetLockedOrgGraphUpdatedAt(ctx context.Context, tx db.DBTX, orgID string) (int64, error) {
+	rows, err := db.Query(ctx, tx, db.QueryParams{
+		Pkey:     []string{orgID},
+		Scope:    []string{"g|org$"},
+		LockType: "FOR UPDATE",
+	})
+	if err != nil {
+		return 0, err
+	}
+	for i := range rows {
+		switch v := rows[i].Body["graphUpdatedAt"].(type) {
+		case float64:
+			return int64(v), nil
+		case int64:
+			return v, nil
+		}
+	}
+	return 0, nil
+}

@@ -39,7 +39,15 @@
 > (`getAppUserGroupAssoc`, `getAppBlockGroupAssoc`) plus `pubkeyRevocationRequests`,
 > which need a teams fixture and further authorizers respectively.
 
-- [ ] 4.1 Port `core/lib/graph` authz/permissions/current-encrypted-keys + graph load/diff (rfc6902 `createPatch`) + `graphUpdatedAt` `FOR UPDATE` locking, plus the graph-key scheme (`graph_key.ts`) and the encrypted-key/blob hard-delete branches of the statement compiler (deferred from 1.4), and verify per-authorizer unit parity fixtures plus a concurrent-update conflict returning 400 "client graph outdated" with no partial commit
+- [x] 4.1 Port `core/lib/graph` authz/permissions/current-encrypted-keys + graph load/diff (rfc6902 `createPatch`) + `graphUpdatedAt` `FOR UPDATE` locking, plus the graph-key scheme (`graph_key.ts`) and the encrypted-key/blob hard-delete branches of the statement compiler (deferred from 1.4), and verify per-authorizer unit parity fixtures plus a concurrent-update conflict returning 400 "client graph outdated" with no partial commit
+
+> Done: authz/permissions (`internal/graph`), `CurrentKeys`/`DiffKeys`, the
+> RFC 6902 user-graph diffs, the graph-key scheme and the hard-delete scopes are
+> ported; the engine now takes handler.ts's locking read (`SELECT ... FOR
+> UPDATE` on `g|org|`) before comparing `graphUpdatedAt`. New integration test
+> `TestConcurrentGraphUpdateConflict` holds the lock in one transaction and
+> proves the second blocks, then gets 400 "client graph outdated" with the
+> handler never run. graphScopes are still ignored (whole org graph loaded).
 - [ ] 4.2 Port the org and env-role RBAC actions and verify the org + rbac e2e subset passes
 
 ## 5. Apps and blocks (C4)

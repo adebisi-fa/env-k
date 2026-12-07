@@ -78,8 +78,13 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 	var handlerCtx map[string]any
 	var response func(c *api.Context, g map[string]*db.Object, hc map[string]any, userGraph map[string]map[string]any, graphUpdatedAt, now int64) any
 
-	// every graph action but the opted-out ones must be based on the caller's
-	// current view of the graph, otherwise the client would overwrite someone else
+	// lock the org row (handler.ts's locking read) and compare each sub-action's
+	// graphUpdatedAt against it: a concurrent writer either commits first (this
+	// caller then gets 400 and nothing is written) or waits here.
+	lockedUpdatedAt, err := graph.GetLockedOrgGraphUpdatedAt(c.Ctx, c.Tx, c.OrgID())
+	if err != nil {
+		return nil, items, err
+	}
 	for _, sub := range subs {
 		h, ok := routes[strings.TrimPrefix(sub.Type, actionPrefix)]
 		if !ok {
@@ -88,7 +93,7 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 		if h.SkipGraphUpdatedAtCheck {
 			continue
 		}
-		if sub.Meta.GraphUpdatedAt != graphUpdatedAt(c) {
+		if sub.Meta.GraphUpdatedAt != lockedUpdatedAt {
 			return nil, items, api.Err("client graph outdated", 400)
 		}
 	}
