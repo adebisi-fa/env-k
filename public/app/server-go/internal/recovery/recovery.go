@@ -46,7 +46,7 @@ var CreateRecoveryKey = graphaction.Handler{
 			} `json:"recoveryKey"`
 			SignedTrustedRoot     json.RawMessage `json:"signedTrustedRoot"`
 			Keys                  *blob.EnvKeys   `json:"keys"`
-			EncryptedByTrustChain bool            `json:"encryptedByTrustChain"`
+			EncryptedByTrustChain json.RawMessage `json:"encryptedByTrustChain"`
 		}
 		if err := json.Unmarshal(payload, &p); err != nil {
 			return res, api.Err("invalid payload", 400)

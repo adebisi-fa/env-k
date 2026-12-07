@@ -148,12 +148,24 @@ func KeyableParentItems(orgID, envkeyIDPart, keyableParentID, generatedEnvkeyID 
 			}
 		}
 		if envType == "inheritanceOverrides" {
+			// environmentId is the keyable parent's environment: the app env
+			// for the app path, the connected block env for the block path
+			// (TS getGeneratedEnvkeyEncryptedKeyTransactionItems).
+			envID := bodyStrOf(appEnv, "id")
+			if blockID != "" {
+				blockEnv := blockEnvironmentFor(g, bodyStrOf(kp, "appId"), blockID,
+					bodyStrOf(kp, "environmentId"))
+				if blockEnv == nil {
+					continue
+				}
+				envID = bodyStrOf(blockEnv, "id")
+			}
 			for inheritsID, d := range update.InheritanceOverrides {
 				inheritsEnv := g[inheritsID]
 				if inheritsEnv == nil || d == nil {
 					continue
 				}
-				add(envType, d.Data, bodyStrOf(inheritsEnv, "envParentId"), bodyStrOf(appEnv, "id"), inheritsID)
+				add(envType, d.Data, bodyStrOf(inheritsEnv, "envParentId"), envID, inheritsID)
 			}
 			continue
 		}

@@ -130,7 +130,7 @@ var GenerateKey = graphaction.Handler{
 		// env material encrypted for the envkey, then the same authorizeEnvsUpdate
 		// the TS runs against the updated graph
 		if p.Keys != nil && (len(p.Keys.KeyableParents) > 0 || len(p.Keys.BlockKeyableParents) > 0) {
-			ep := &blob.EnvParams{Keys: p.Keys, EncryptedByTrustChain: p.EncryptedByTrustChain != nil}
+			ep := &blob.EnvParams{Keys: p.Keys, EncryptedByTrustChain: p.EncryptedByTrustChain}
 			encByID := c.Auth.EncryptedByID()
 			a := &blob.EnvAuthInfo{OrgID: orgID, UserID: c.UserID(),
 				OrgPermissions: c.Auth.OrgPermissions, Action: "GENERATE_KEY", EncryptedByID: encByID}

@@ -128,7 +128,7 @@ type invitePayload struct {
 	EncryptedPrivkey      json.RawMessage     `json:"encryptedPrivkey"`
 	SignedTrustedRoot     json.RawMessage     `json:"signedTrustedRoot"`
 	Keys                  *blob.EnvKeys       `json:"keys"`
-	EncryptedByTrustChain bool                `json:"encryptedByTrustChain"`
+	EncryptedByTrustChain json.RawMessage     `json:"encryptedByTrustChain"`
 }
 
 // CreateInvite handles CREATE_INVITE: the invitee orgUser, the invite object

@@ -140,7 +140,7 @@ type EnvKeys struct {
 type EnvParams struct {
 	Keys                  *EnvKeys                   `json:"keys"`
 	Blobs                 map[string]*EnvParentBlobs `json:"blobs"`
-	EncryptedByTrustChain bool                       `json:"encryptedByTrustChain"`
+	EncryptedByTrustChain json.RawMessage            `json:"encryptedByTrustChain"`
 	UpgradeCrypto         bool                       `json:"upgradeCrypto"`
 }
 

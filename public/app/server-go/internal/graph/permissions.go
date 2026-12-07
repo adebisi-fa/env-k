@@ -60,7 +60,7 @@ func (c *Ctx) ConnectedBlocksForApp(appID string) []*db.Object {
 	connected := map[string]bool{}
 	for _, o := range c.G {
 		if bodyStr(o, "type") == "appBlock" && !isDeleted(o) &&
-			bodyStr(o, "envParentId") == appID {
+			bodyStr(o, "appId") == appID {
 			connected[bodyStr(o, "blockId")] = true
 		}
 	}

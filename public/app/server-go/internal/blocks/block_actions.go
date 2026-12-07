@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/envkey/envkey/public/app/server-go/internal/api"
+	"github.com/envkey/envkey/public/app/server-go/internal/blob"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
 	"github.com/envkey/envkey/public/app/server-go/internal/graph"
 	"github.com/envkey/envkey/public/app/server-go/internal/graphaction"
@@ -114,10 +115,13 @@ var ConnectBlock = graphaction.Handler{
 	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (graphaction.Result, error) {
 		var res graphaction.Result
 		var p struct {
-			AppId      string `json:"appId"`
-			BlockId    string `json:"blockId"`
-			OrderIndex any    `json:"orderIndex"`
-			ImportId   string `json:"importId"`
+			AppId                 string                          `json:"appId"`
+			BlockId               string                          `json:"blockId"`
+			OrderIndex            any                             `json:"orderIndex"`
+			ImportId              string                          `json:"importId"`
+			Keys                  *blob.EnvKeys                   `json:"keys"`
+			Blobs                 map[string]*blob.EnvParentBlobs `json:"blobs"`
+			EncryptedByTrustChain json.RawMessage                 `json:"encryptedByTrustChain"`
 		}
 		if err := json.Unmarshal(payload, &p); err != nil {
 			return res, api.Err("invalid payload", 400)
@@ -132,8 +136,34 @@ var ConnectBlock = graphaction.Handler{
 		}
 		graph.Put(g, graphkey.AppBlock(c.OrgID(), p.AppId, p.BlockId, id), body, now)
 		res.HandlerContext = map[string]any{"type": "CONNECT_BLOCK", "createdId": id}
+
+		// handler.ts runs getEnvParamsTransactionItems for every graph action
+		// that carries keys/blobs; connecting a block re-encrypts the block's
+		// envs to every user device and generated envkey.
+		if p.Keys != nil || p.Blobs != nil {
+			items, err := envParamsItems(c, g, "CONNECT_BLOCK", p.Keys, p.Blobs,
+				p.EncryptedByTrustChain, now)
+			if err != nil {
+				return res, err
+			}
+			res.Items = db.Merge(res.Items, items)
+		}
 		return res, nil
 	},
+}
+
+// envParamsItems adapts the shared action writer to the api context.
+func envParamsItems(c *api.Context, g map[string]*db.Object, action string,
+	keys *blob.EnvKeys, blobs map[string]*blob.EnvParentBlobs,
+	trustChain json.RawMessage, now int64) (db.ObjectTransactionItems, error) {
+	var pubkey json.RawMessage
+	if c.Auth.OrgUserDevice != nil {
+		pubkey, _ = c.Auth.OrgUserDevice.Body["pubkey"].(json.RawMessage)
+	}
+	a := &blob.EnvAuthInfo{OrgID: c.OrgID(), UserID: c.UserID(),
+		OrgPermissions: c.Auth.OrgPermissions, Action: action,
+		EncryptedByID: c.Auth.EncryptedByID()}
+	return blob.ActionEnvParamsItems(a, g, keys, blobs, trustChain, pubkey, now)
 }
 
 // DeleteBlock handles DELETE_BLOCK: soft-deletes the block and its associations

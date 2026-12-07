@@ -68,7 +68,7 @@ func AuthorizeEnvsUpdate(gc *graph.Ctx, a *EnvAuthInfo, p *EnvParams) error {
 		}
 
 		if len(p.Keys.KeyableParents) > 0 {
-			if !p.EncryptedByTrustChain {
+			if len(p.EncryptedByTrustChain) == 0 {
 				return api.Err("Unauthorized", 403)
 			}
 			for kpID, updates := range p.Keys.KeyableParents {
@@ -85,7 +85,7 @@ func AuthorizeEnvsUpdate(gc *graph.Ctx, a *EnvAuthInfo, p *EnvParams) error {
 		}
 
 		if len(p.Keys.BlockKeyableParents) > 0 {
-			if !p.EncryptedByTrustChain {
+			if len(p.EncryptedByTrustChain) == 0 {
 				return api.Err("Unauthorized", 403)
 			}
 			for blockID, kps := range p.Keys.BlockKeyableParents {
@@ -477,6 +477,62 @@ func EnvParamsItems(action, orgID, encryptedByID string, userEncryptedKeys map[s
 		}
 	}
 
+	return items, nil
+}
+
+// ActionEnvParamsItems writes the keys/blobs half of any graph action that
+// carries env params (handler.ts getEnvParamsTransactionItems): authorize, write
+// user-device and blob rows, write keyable-parent rows (app and block paths),
+// and mark the touched generated envkeys' blobsUpdatedAt.
+func ActionEnvParamsItems(a *EnvAuthInfo, g map[string]*db.Object, keys *EnvKeys,
+	blobs map[string]*EnvParentBlobs, trustChain, pubkey json.RawMessage,
+	now int64) (db.ObjectTransactionItems, error) {
+	var items db.ObjectTransactionItems
+	ep := &EnvParams{Keys: keys, Blobs: blobs, EncryptedByTrustChain: trustChain}
+	if err := AuthorizeEnvsUpdate(graph.NewCtx(g), a, ep); err != nil {
+		return items, err
+	}
+
+	var users map[string]map[string]map[string]*DeviceEnvParams
+	if keys != nil {
+		users = keys.Users
+	}
+	userItems, err := EnvParamsItems(a.Action, a.OrgID, a.EncryptedByID, users,
+		&EnvParams{Keys: keys, Blobs: blobs}, g, now)
+	if err != nil {
+		return items, err
+	}
+	items = db.Merge(items, userItems)
+
+	if keys == nil {
+		return items, nil
+	}
+	writeKeyable := func(blockID, kpID, genID string, update *GeneratedEnvkeyUpdate) {
+		gen := g[genID]
+		if gen == nil {
+			return
+		}
+		envkeyIDPart, _ := gen.Body["envkeyIdPart"].(string)
+		items = db.Merge(items, KeyableParentItems(a.OrgID, envkeyIDPart, kpID,
+			genID, update, g, a.EncryptedByID, pubkey, trustChain, now, blockID))
+		next := graph.Replace(g, genID)
+		next.Body["blobsUpdatedAt"] = now
+		next.Body["updatedAt"] = now
+		next.UpdatedAt = now
+		g[genID] = next
+	}
+	for kpID, updates := range keys.KeyableParents {
+		for genID, update := range updates {
+			writeKeyable("", kpID, genID, update)
+		}
+	}
+	for blockID, kps := range keys.BlockKeyableParents {
+		for kpID, updates := range kps {
+			for genID, update := range updates {
+				writeKeyable(blockID, kpID, genID, update)
+			}
+		}
+	}
 	return items, nil
 }
 

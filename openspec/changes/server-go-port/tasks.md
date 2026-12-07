@@ -77,7 +77,20 @@
 > `RENAME_APP`, `FETCH_LOGS`, `FETCH_DELETED_GRAPH`, `CREATE_SERVER`,
 > `CREATE_LOCAL_KEY`, plus `INVITE_USERS` arriving inside BULK.
 
-- [ ] 5.1 Port the app and block actions (connect/disconnect/reorder, permission intersection) and verify the apps + blocks e2e subset passes
+- [x] 5.1 Port the app and block actions (connect/disconnect/reorder, permission intersection) and verify the apps + blocks e2e subset passes
+
+> Done: apps (all, incl. delete + manage access) and blocks 5/5 e2e green.
+> The block-key gap was three bugs: `ConnectedBlocksForApp` keyed appBlock rows
+> on `envParentId` instead of `appId` (so FETCH_ENVS never widened an app's
+> scopes to its connected blocks); graph actions carrying `keys.keyableParents`
+> / `keys.blockKeyableParents` were dropped (only a few actions wrote them), now
+> `blob.ActionEnvParamsItems` writes user devices, blobs, keyable parents and
+> marks the touched generated envkeys' `blobsUpdatedAt` for UPDATE_ENVS and
+> CONNECT_BLOCK; and `KeyableParentItems` used the app environment id for a
+> block's inheritance overrides instead of the connected block environment, so
+> the key/blob composites never matched. `encryptedByTrustChain` is the
+> client's signed-data object, not a bool. `envkey-source`'s failover host
+> (`-2` suffix) needs an /etc/hosts entry in the parity VM.
 
 ## 6. Envs and encrypted-key machinery (C5)
 
@@ -136,9 +149,10 @@
 >
 > e2e gate progress (measured suite by suite): green are envs (21/21),
 > firewall (4/4), devices (2/2), keyable_parents (6/6), recovery_keys (1/1),
-> invites (3/3), apps (all, incl. delete + manage access) and orgs (6/6);
-> blocks 4/5 (block keyable parents), and cli_users/logs/import_export_archive
-> remain. No rbac suite exists in the vendored tests, so 4.2 stays open.
+> invites (3/3), apps (all, incl. delete + manage access), orgs (6/6),
+> blocks (5/5), devices (2/2) and cli_users (1/1); logs and
+> import_export_archive remain. No rbac suite exists in the vendored tests, so
+> 4.2 stays open.
 
 ## 7. Envkey fetch hot path (C6)
 
@@ -151,10 +165,9 @@
 > envs sub-environment test runs the real `envkey-source` binary against
 > `/fetch`. The block path is also ported (block skey prefix + orderIndex,
 > block authorization, block entries in fetchResult, keyable handling in
-> UPDATE_ENVS). The blocks "manage connections" e2e still shows empty envkey
-> fetches because the client sends no keyableParents in these commits — an
-> upstream client-state question. Still open: revoke and the trusted-root
-> update action.
+> UPDATE_ENVS and CONNECT_BLOCK); blocks 5/5 e2e green, including the
+> connected-block envkey fetch. Still open: device-grant accept's encrypted-key
+> hard-delete branch and the trusted-root update action.
 
 ## 8. Invites, device grants, and recovery keys (C7)
 

@@ -52,7 +52,13 @@ var UpdateEnvs = graphaction.Handler{
 		if !touched {
 			return res, nil
 		}
-		items, err := blob.EnvParamsItems("UPDATE_ENVS", c.OrgID(), encryptedByID, usersOf(&p), &p, g, now)
+		var pubkey json.RawMessage
+		if c.Auth.OrgUserDevice != nil {
+			pubkey, _ = c.Auth.OrgUserDevice.Body["pubkey"].(json.RawMessage)
+		}
+		a.EncryptedByID = encryptedByID
+		items, err := blob.ActionEnvParamsItems(a, g, p.Keys, p.Blobs,
+			p.EncryptedByTrustChain, pubkey, now)
 		if err != nil {
 			return res, err
 		}
