@@ -67,12 +67,34 @@
 > `FETCH_ENVS`, `GET_SESSION`, `SET_ORG_ALLOWED_IPS`, `CREATE_BLOCK`,
 > `UPDATE_ORG_SETTINGS`, `RENAME_ORG`, `FETCH_LOGS`, `FETCH_DELETED_GRAPH`,
 > `CLEAR_TOKEN` — the env cluster (6.1) first, then org actions (4.2).
+>
+> A later fix: `jsonpatch.CreatePatch` only recognized `map[string]any`, so the
+> typed user graphs degenerated every graphDiffs response into a single root
+> replace that the client's immer could not apply — every e2e app creation died
+> on it. With granular diffs the suite reaches the env write path; the unrouted
+> inventory is now `UPDATE_ENVS` (59 calls), `CREATE_BLOCK`, `SET_ORG_ALLOWED_IPS`,
+> `UPDATE_ORG_SETTINGS`, `DELETE_APP`, `UPDATE_APP_SETTINGS`, `RENAME_ORG`,
+> `RENAME_APP`, `FETCH_LOGS`, `FETCH_DELETED_GRAPH`, `CREATE_SERVER`,
+> `CREATE_LOCAL_KEY`, plus `INVITE_USERS` arriving inside BULK.
 
 - [ ] 5.1 Port the app and block actions (connect/disconnect/reorder, permission intersection) and verify the apps + blocks e2e subset passes
 
 ## 6. Envs and encrypted-key machinery (C5)
 
 - [ ] 6.1 Port the env actions + `blob_keys.ts` + `authorizeEnvsUpdate` + encrypted-key set diffs/reorder/changesets (mirroring upstream's disabled-reencryption path exactly) and verify the envs e2e subset + encrypted-key fixtures pass
+
+> Progress (read path done): `internal/blob` ports the scope→pkey/skey
+> construction, encrypted key/blob queries, orphan-key filter, composite
+> response indexing, the env blob permission filter (`read`/`read_meta`/
+> `read_inherits`, `authz.canReadLocals`) and changeset key/blob grouping with
+> the createdAfter filter — TS quirks included (env scopes also fetch changeset
+> keys; the changesets all-branch reuses the envs all-branch keys). `FETCH_ENVS`
+> is on the graph-action engine and `LOAD_DEVICE_GRANT` answers with the
+> all-branch envs/changesets. Still open here: the write path —
+> `UPDATE_ENVS`/`REENCRYPT_ENVS` (`setEnvsUpdatedFields`, `authorizeEnvsUpdate`
+> + its four sub-authorizers, `getEnvParamsTransactionItems`, the
+> `getCurrentEncryptedKeys` set-diff deletion and keyable-parent/generated-
+> envkey branches).
 
 ## 7. Envkey fetch hot path (C6)
 
