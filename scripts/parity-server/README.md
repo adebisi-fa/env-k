@@ -165,3 +165,22 @@ when present and skips otherwise (same pattern as `DB_INTEGRATION`).
 - In a git **worktree**, symlink the main checkout's deps first:
   `ln -s <main>/node_modules <worktree>/node_modules` (fixtures and `.auth.json` are gitignored).
 - `fixtures/`, `fixtures-replay/`, `.auth.json` are gitignored — regenerate, don't commit.
+
+
+## Payload capture proxy (`capture_proxy.py`)
+
+For a request the two servers answer differently, run the same jest test
+through the TLS proxy against each server and diff the logs:
+
+```bash
+TARGET=http://127.0.0.1:3014 LOG=/tmp/opencode/proxy-ts.log \
+  setsid python3 scripts/parity-server/capture_proxy.py &   # TS oracle
+DOMAIN=localdev-community.envkey.com:2997 ... jest ...       # client through :2997
+TARGET=http://127.0.0.1:3111 LOG=/tmp/opencode/proxy-go.log \
+  setsid python3 scripts/parity-server/capture_proxy.py &   # Go server
+```
+
+It logs `REQ <action> body=...` for env/invite/role actions (including
+`BULK_GRAPH_ACTION` sub-actions) and `RESP <action> ... envs.keys=N` summaries.
+Keep the forwarded `Host` header at the proxy's host:port — invite/device-grant
+tokens embed it, and a mismatch makes the client talk past the proxy.
