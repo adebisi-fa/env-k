@@ -1,15 +1,25 @@
 package server
 
 import (
+	"context"
+	"errors"
 	"net/http/httptest"
 	"strings"
 	"testing"
 )
 
+type okDB struct{}
+
+func (okDB) PingContext(context.Context) error { return nil }
+
+type errDB struct{}
+
+func (errDB) PingContext(context.Context) error { return errors.New("db down") }
+
 // C0 gate: the static + error-fallback surface must match the TS server's captured
 // fixtures (status, content-type presence/value, exact body).
 func TestC0Surface(t *testing.T) {
-	h := Handler()
+	h := Handler(okDB{})
 
 	const actionErr = `{"type":"error","error":{"name":"Error","message":"No handler matched the API action type","code":404}}`
 	const fetchErr = `{"type":"error","error":{"name":"Not found","message":"Not found","code":404}}`
@@ -63,11 +73,27 @@ func TestC0Surface(t *testing.T) {
 // The unknown-route fallback must also carry Express finalhandler's security headers.
 func TestNotFoundSecurityHeaders(t *testing.T) {
 	rec := httptest.NewRecorder()
-	Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/nope", nil))
+	Handler(okDB{}).ServeHTTP(rec, httptest.NewRequest("GET", "/nope", nil))
 	if got := rec.Header().Get("Content-Security-Policy"); got != "default-src 'none'" {
 		t.Errorf("csp = %q", got)
 	}
 	if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
 		t.Errorf("nosniff = %q", got)
+	}
+}
+
+// db-health: 200 success when the DB pings, 500 dbError shape when it fails.
+func TestDBHealth(t *testing.T) {
+	rec := httptest.NewRecorder()
+	Handler(okDB{}).ServeHTTP(rec, httptest.NewRequest("GET", "/db-health", nil))
+	if rec.Code != 200 || rec.Body.String() != `{"type":"success"}` {
+		t.Errorf("ok db: %d %q", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	Handler(errDB{}).ServeHTTP(rec, httptest.NewRequest("GET", "/db-health", nil))
+	want := `{"type":"error","error":true,"errorStatus":500,"errorReason":"dbError"}`
+	if rec.Code != 500 || rec.Body.String() != want {
+		t.Errorf("err db: %d %q, want 500 %q", rec.Code, rec.Body.String(), want)
 	}
 }

@@ -1,18 +1,25 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"html"
 	"io"
 	"net/http"
+	"time"
 )
+
+// DBPool is the health-check surface of the connection pool (*sql.DB satisfies it).
+type DBPool interface {
+	PingContext(ctx context.Context) error
+}
 
 // Handler builds the root HTTP handler. C0 scaffold: the static + error-fallback
 // surface only. Action handlers register into the dispatch map in later clusters.
-func Handler() http.Handler {
+func Handler(db DBPool) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", handleOK)
-	mux.HandleFunc("GET /db-health", handleOK)
+	mux.HandleFunc("GET /db-health", handleDBHealth(db))
 	mux.HandleFunc("GET /{$}", handleRoot)
 	mux.HandleFunc("/action", handleAction)
 	mux.HandleFunc("/fetch", handleFetch)
@@ -23,10 +30,38 @@ func Handler() http.Handler {
 	return mux
 }
 
-// handleOK serves the {"type":"success"} health endpoints. db-health does a real
-// DB ping in a later cluster; the C0 scaffold returns success.
+// handleOK serves the {"type":"success"} health endpoint.
 func handleOK(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"type": "success"})
+}
+
+const dbHealthTimeout = 3 * time.Second
+
+// dbErrorResult is the db-health failure shape (distinct from the action error
+// envelope): {type:"error",error:true,errorStatus,errorReason:"dbError"}.
+type dbErrorResult struct {
+	Type        string `json:"type"`
+	Error       bool   `json:"error"`
+	ErrorStatus int    `json:"errorStatus"`
+	ErrorReason string `json:"errorReason"`
+}
+
+// handleDBHealth pings the DB with a 3s timeout: 200 on success, 408 on timeout,
+// 500 on any other error — matching the TS dbHealth handler.
+func handleDBHealth(db DBPool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), dbHealthTimeout)
+		defer cancel()
+		if err := db.PingContext(ctx); err == nil {
+			writeJSON(w, http.StatusOK, map[string]string{"type": "success"})
+			return
+		}
+		status := http.StatusInternalServerError
+		if ctx.Err() == context.DeadlineExceeded {
+			status = http.StatusRequestTimeout
+		}
+		writeJSON(w, status, dbErrorResult{Type: "error", Error: true, ErrorStatus: status, ErrorReason: "dbError"})
+	}
 }
 
 // handleRoot serves the plain-text liveness body with no content-type (Express res.end).
