@@ -171,11 +171,13 @@ jobs:
           if-no-files-found: error
 
       # The parity workflow downloads an artifact whose ROOT is the executable.
+      # Name must differ from the signed-pair artifact above: upload-artifact
+      # artifacts are immutable, so reusing `envk-linux-amd64` fails this leg.
       - name: Upload linux candidate for the parity gate
         if: matrix.os == 'linux' && matrix.arch == 'amd64'
         uses: actions/upload-artifact@v4
         with:
-          name: envk-linux-amd64
+          name: envk-linux-amd64-parity
           path: proof/linux-amd64/envk
           if-no-files-found: error
 
@@ -187,4 +189,4 @@ jobs:
     needs: build
     uses: ./.github/workflows/cli-parity.yml
     with:
-      candidate_artifact: envk-linux-amd64
+      candidate_artifact: envk-linux-amd64-parity
