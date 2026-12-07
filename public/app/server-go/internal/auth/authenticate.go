@@ -435,7 +435,15 @@ func signingKeyOf(o *db.Object) string {
 	if o == nil {
 		return ""
 	}
-	pk, _ := o.Body["pubkey"].(map[string]any)
+	// pubkey may arrive as raw bytes (db.decodeBody keeps crypto material
+	// verbatim); decode it rather than assuming a decoded map.
+	var pk map[string]any
+	switch v := o.Body["pubkey"].(type) {
+	case map[string]any:
+		pk = v
+	case json.RawMessage:
+		json.Unmarshal(v, &pk)
+	}
 	keys, _ := pk["keys"].(map[string]any)
 	s, _ := keys["signingKey"].(string)
 	return s

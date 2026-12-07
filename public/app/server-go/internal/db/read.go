@@ -366,7 +366,8 @@ func scanGetRow(rows *sql.Rows) (*Object, error) {
 	if err := rows.Scan(cols...); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal([]byte(body), &o.Body); err != nil {
+	var err error
+	if o.Body, err = decodeBody(body); err != nil {
 		return nil, err
 	}
 	if dataCol.Valid {
@@ -392,7 +393,8 @@ func scanQueryRow(rows *sql.Rows, withData bool) (*Object, error) {
 	if err := rows.Scan(cols...); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal([]byte(body), &o.Body); err != nil {
+	var err error
+	if o.Body, err = decodeBody(body); err != nil {
 		return nil, err
 	}
 	if dataCol.Valid {
@@ -419,4 +421,28 @@ func applyNulls(o *Object, deletedAt, orderIndex sql.NullInt64, secondaryIndex, 
 		v := tertiaryIndex.String
 		o.TertiaryIndex = &v
 	}
+}
+
+// opaqueBodyKeys are body values the client hashes or verifies byte-for-byte
+// (identityHash hashes JSON.stringify(pubkey); the trusted root is signature
+// checked). The TS server round-trips the stored JSON string, so key order is
+// whatever the writer sent; decoding into a map would re-sort keys, so these
+// keys are kept as raw bytes and re-emitted verbatim.
+var opaqueBodyKeys = []string{"pubkey", "signedTrustedRoot", "encryptedPrivkey"}
+
+func decodeBody(body string) (map[string]any, error) {
+	var m map[string]any
+	if err := json.Unmarshal([]byte(body), &m); err != nil {
+		return nil, err
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(body), &raw); err != nil {
+		return nil, err
+	}
+	for _, k := range opaqueBodyKeys {
+		if v, ok := raw[k]; ok {
+			m[k] = json.RawMessage(v)
+		}
+	}
+	return m, nil
 }

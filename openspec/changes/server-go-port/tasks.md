@@ -53,6 +53,16 @@
 > `CREATE_DEVICE_GRANT`/`ACCEPT_DEVICE_GRANT` (every test's device approval), then
 > the env actions. `graphScopes` are not ported, so each graph action loads the
 > whole org graph.
+>
+> The device-grant round trip is ported on top of it: `CREATE_DEVICE_GRANT`
+> (expired-grant replacement, `deviceGrantPointer` row, email token embedding
+> base58 host), `LOAD_DEVICE_GRANT` and `ACCEPT_DEVICE_GRANT` (new device + auth
+> token, single-use grant), plus `authz.canCreateDeviceGrant` — whose TS
+> copy-paste bug (the grantee's app roles were read as the grantor's) was fixed
+> upstream first, with a failing test, then ported against the fix. A
+> `Response` hook lets a single action answer with a session or
+> `loadedDeviceGrant` instead of diffs; envs/changesets in those responses are
+> empty until 6.1.
 
 - [ ] 5.1 Port the app and block actions (connect/disconnect/reorder, permission intersection) and verify the apps + blocks e2e subset passes
 
