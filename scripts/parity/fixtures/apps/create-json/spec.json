@@ -1,0 +1,12 @@
+{
+  "group": "apps",
+  "id": "create-json",
+  "argv": [
+    "apps",
+    "create",
+    "parity-app-three",
+    "--dir",
+    "/sandbox/app-three",
+    "--json"
+  ]
+}

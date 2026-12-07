@@ -1,0 +1,13 @@
+App created.
+
+┌───────────────┬────────────────────────────────────────┐
+│ App Name      │ parity-app-two                         │
+├───────────────┼────────────────────────────────────────┤
+│ Your Role     │ Org Owner                              │
+├───────────────┼────────────────────────────────────────┤
+│ Environments  │ Development                            │
+│               │ Staging                                │
+│               │ Production                             │
+└───────────────┴────────────────────────────────────────┘
+
+Use envkey set to set config values or envkey apps grant to give users access.

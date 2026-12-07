@@ -1,0 +1,1 @@
+{"ok":true,"orgUsers":[{"id":"<uuid>","email":"parity-admin@parity.local","appRoleId":"<uuid>","appRoleName":"Org Owner"},{"id":"<uuid>","email":"parity-owner@parity.local","appRoleId":"<uuid>","appRoleName":"Org Owner"}]}

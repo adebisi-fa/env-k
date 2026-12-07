@@ -1,0 +1,9 @@
+{
+  "group": "accounts",
+  "id": "list-json",
+  "argv": [
+    "accounts",
+    "list",
+    "--json"
+  ]
+}

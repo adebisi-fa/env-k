@@ -1,0 +1,12 @@
+{
+  "group": "init",
+  "id": "attach-app",
+  "argv": [
+    "init",
+    "parity-app"
+  ],
+  "cwd": "/sandbox/work-init-attach-app",
+  "artifacts": [
+    "/sandbox/work-init-attach-app/.envkey"
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "group": "init",
+  "id": "attach-app-json",
+  "argv": [
+    "init",
+    "parity-app",
+    "--json"
+  ],
+  "cwd": "/sandbox/work-init-attach-app-json"
+}

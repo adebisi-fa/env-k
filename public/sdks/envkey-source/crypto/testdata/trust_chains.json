@@ -1,0 +1,683 @@
+{
+  "description": "TS trust-chain fixtures: the captured root chain signed by the recovery key, plus real-TS-signed root replacements (accept and reject variants). Synthetic sandbox key material only.",
+  "generator": "scripts/parity/record_recovery.sh",
+  "identities": {
+    "recoveryKey": {
+      "id": "b1881d07a8748e8698b03a1714c81a170cc5dda832488bc37112f1f0972ff4ff",
+      "pubkey": {
+        "keys": {
+          "signingKey": "K3l2cg6siewPx/kjVvvNyHIgLNGF+EcOTKOCpGJ3FK0=",
+          "encryptionKey": "wwgOX9ybNeEmEArhcceDlyJQI5eH2OK/HEfi21KEXyM="
+        },
+        "signature": "zWfZFHB/Y6nIuZ6trritEGl9X0EUYLphdgiuxzRld8PutTqmT1DoPNbnBC1nSUQviJGRD8maC57t9gfHi269CA=="
+      }
+    },
+    "deviceSigner": {
+      "id": "3ecc49cbeaf494e144fb26507ba0f1df4703263c8cfa25da8efaba1d4ac049e3",
+      "pubkey": {
+        "keys": {
+          "signingKey": "IUX0T8/7fdHVLZTy45jeiE6OTxMDUz2ypJkpK/NYm2g=",
+          "encryptionKey": "kntxTgASxxqaMEOXGKjXjeLxiC1Cy3HyThVWhaQ3pQc="
+        }
+      }
+    },
+    "oldRoot": {
+      "id": "e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97",
+      "pubkey": {
+        "keys": {
+          "signingKey": "LPl+luczztwG/sYgEOzKJLUSt8TSYMKUxdhqkXF3KGY=",
+          "encryptionKey": "6bJdqolh7LPIgEfS8hwYECxaCIl2ylEditFM71JE6Fc="
+        },
+        "signature": "qvxOyXG0O9V8+6R0NnM2wpTQG0eZesMRY7CBvERxmK/QWGmQlzjUWSEXjrSjZtMKuuwAY0IbHTVHewVSZiWRAA=="
+      }
+    },
+    "intermediate": {
+      "id": "82c207b011dfb80ee516d1d87abbd75742ab4f86140fffa1d15c24385073e832",
+      "pubkey": {
+        "keys": {
+          "signingKey": "XQXCwM/u2WbH81BGxgZI1/Ql0ixcqtvs3LKUiLsob5g=",
+          "encryptionKey": "7a3HW/OsIx3QGILHy3pbwfvk0H0emhU97bvWksWndjM="
+        },
+        "signature": "EJB7VD1u2JyJAp0DlQ4Lp7+M6rKJVV22RBW5scRvCRXkR0D/nOiTpZ1C5U0TmyFbIImehyYgZqVtnNubZEXdDQ=="
+      }
+    },
+    "newRoot": {
+      "id": "188947c9f7d24199725586a1bb0205b1378b00af964c6625e8670084def639fe",
+      "pubkey": {
+        "keys": {
+          "signingKey": "MUaGBAKaUuJnYYZtYGr0p9TEaMhBOJ6CEepU6pl5gT8=",
+          "encryptionKey": "SXLRhVgOdYC1dwPJmJU6xmVtFasBR4F4AAnKbAYId3Y="
+        },
+        "signature": "7JDCX3Ge1ZAHTULs7L3VeZKrSuoTD82hrs9Pm72upJSCCq552qMEPjplKPgTopNMKjZ2CoABa3SpQMiIc2SOBg=="
+      },
+      "privkey": {
+        "keys": {
+          "signingKey": "0jGUuZwe8oeblF//66b1BxvOaYiLHBC17/4qK+SDFBYxRoYEAppS4mdhhm1gavSn1MRoyEE4noIR6lTqmXmBPw==",
+          "encryptionKey": "1nLEsejkQYQ3Izjn9y7FKWCry/aOTTb/tn0j56HBQW0="
+        }
+      }
+    },
+    "anchoredRoot": {
+      "id": "4416ce04079b9c612d608a384991820ee266aa81607663c8b665757221dd468f",
+      "pubkey": {
+        "keys": {
+          "signingKey": "dzoTgmTNYd3PzaRdM5xChgyxHbWh0WfbxErFvY+Y3Eg=",
+          "encryptionKey": "LCB3Df6DCN+fKxuTjxbQCa0dFPxFo0U9qcYXhWJj3UA="
+        },
+        "signature": "/vwNyzp/LVodC6VhQQP4B9RPhJl6NIckDdVsyO41s8aqrmN3p0iUjqxsrT/z9nl6jgIh7zYqaPs7sDXf3PBLAw=="
+      },
+      "privkey": {
+        "keys": {
+          "signingKey": "RRCQEL+xz/vpFWZ571CNCMGPfjkbTP3GA8C1cu/72Ul3OhOCZM1h3c/NpF0znEKGDLEdtaHRZ9vESsW9j5jcSA==",
+          "encryptionKey": "qtyW7sBX5KomNvfsvO5tx/AMC3aORAupNCFUOS+XNEY="
+        }
+      }
+    },
+    "invite": {
+      "id": "75a91dc6095c3b188c7ee8c949ba675b76c60eab57a91a6eccab1a9d76146243",
+      "pubkey": {
+        "keys": {
+          "signingKey": "c5HL0DZbwrT2sYYtJe9d6Rre8iNtSjgTfepPb1MlqjY=",
+          "encryptionKey": "RV9UYrNke1Kc+jUczLQn0zItEhdtEpIclZ1vARLmQHU="
+        },
+        "signature": "cixTdSFNZDQrmLC0iJsfOSx5/UPxbkgWHAeW6nQweyKLpEygRYi1WhA8MBA/iB8Td7umEdn9NtVZqUAtkC/SCw=="
+      }
+    },
+    "inviteDevice": {
+      "id": "2592e5ae173dee9b78411b46069145c5f16ad2ce36fdcb871203abaea53c452b",
+      "pubkey": {
+        "keys": {
+          "signingKey": "ZWvLwQMVYwtY5R+y0b6qyiIMmkqswPhcysSmFmoaWxI=",
+          "encryptionKey": "TzBN5GoY0eoz27tMpio8xUUjP1sqkt3B/1WiztNYfV8="
+        },
+        "signature": "hO9Be9cW5LCBxjA27k6eMW3jmdf1FDLlAqNq9YKt+OfKKzEQIOoPBu8YoHucf+0pyr/YueV7Po+9WJCECVC5AQ=="
+      }
+    },
+    "forgedLeaf": {
+      "id": "256e95a1aa41056d6469f44af00df6aeae84157c24c4030c239d8370b9a3106e",
+      "pubkey": {
+        "keys": {
+          "signingKey": "RSNcSkgFHNUPhKylxYgZDyQEvHr+5WZ4+efX8atHKNk=",
+          "encryptionKey": "VRjP3NAPHDGPpLINxQBQtNmQaAq2S2qlB0q2lU55kQ8="
+        },
+        "signature": "9ospi7abVmPi48NYn1wR9RosoRkwblIa+n9fp3kV71rSOIbjmh+XEgw9MEa8HlLoVHV3rwAjvC9TRtSYiyKVCA=="
+      }
+    },
+    "fakeRoot": {
+      "id": "046ab576eb7bf21906c371ba9b09c47613b7130bc87c638100fdca8997eb0fab",
+      "pubkey": {
+        "keys": {
+          "signingKey": "TpxM7ntb3wPrAcaoqPcsG91QSU/Z0w6HOL+IBG/ZEOo=",
+          "encryptionKey": "PhTzYYu7dfRwhChdBurPaNncmpMXl/8nqiWhXHKF/yI="
+        }
+      }
+    }
+  },
+  "trustedRoot": {
+    "signed": {
+      "data": "m4n04qvNOSoMcrDXxVR8UXjpuR3gLjCWfB9VjFu2VIE0xEtIm7pyzzxpUDh7yzgWwdJzuB/ts9ocNJ6OhcESCXsiN2VlOGYxMjFkMmI3NGU1OTllMzdhZDlmYTU5NjU3NGFmYTcwYjg5N2Q2MzNmOWIyZTM0ODA1NTcwNTk3NmZmZSI6WyJyb290Iix7ImtleXMiOnsic2lnbmluZ0tleSI6Ilpna1FvYThMeERCeS85S2pqYWNPT1BCenBoWkJaOXBVNUZyQTI5aG5LZ0E9IiwiZW5jcnlwdGlvbktleSI6IkFpMWNVc1kwSEVWNkg1L0dNZUJuUVJzZnJYQWhScDltanNVZGNWbVNqeGc9In19XX0="
+    },
+    "signerPubkey": {
+      "keys": {
+        "signingKey": "K3l2cg6siewPx/kjVvvNyHIgLNGF+EcOTKOCpGJ3FK0=",
+        "encryptionKey": "wwgOX9ybNeEmEArhcceDlyJQI5eH2OK/HEfi21KEXyM="
+      },
+      "signature": "zWfZFHB/Y6nIuZ6trritEGl9X0EUYLphdgiuxzRld8PutTqmT1DoPNbnBC1nSUQviJGRD8maC57t9gfHi269CA=="
+    },
+    "message": "{\"7ee8f121d2b74e599e37ad9fa596574afa70b897d633f9b2e348055705976ffe\":[\"root\",{\"keys\":{\"signingKey\":\"ZgkQoa8LxDBy/9KjjacOOPBzphZBZ9pU5FrA29hnKgA=\",\"encryptionKey\":\"Ai1cUsY0HEV6H5/GMeBnQRsfrXAhRp9mjsUdcVmSjxg=\"}}]}",
+    "entries": [
+      {
+        "pubkeyId": "7ee8f121d2b74e599e37ad9fa596574afa70b897d633f9b2e348055705976ffe",
+        "trusted": [
+          "root",
+          {
+            "keys": {
+              "signingKey": "ZgkQoa8LxDBy/9KjjacOOPBzphZBZ9pU5FrA29hnKgA=",
+              "encryptionKey": "Ai1cUsY0HEV6H5/GMeBnQRsfrXAhRp9mjsUdcVmSjxg="
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "replacements": [
+    {
+      "name": "valid-replacement",
+      "expect": "accept",
+      "description": "New root N (signed by intermediate M) whose trust chain walks N -> M -> old root R.",
+      "trustedRoot": {
+        "e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97": [
+          "root",
+          {
+            "keys": {
+              "signingKey": "LPl+luczztwG/sYgEOzKJLUSt8TSYMKUxdhqkXF3KGY=",
+              "encryptionKey": "6bJdqolh7LPIgEfS8hwYECxaCIl2ylEditFM71JE6Fc="
+            },
+            "signature": "qvxOyXG0O9V8+6R0NnM2wpTQG0eZesMRY7CBvERxmK/QWGmQlzjUWSEXjrSjZtMKuuwAY0IbHTVHewVSZiWRAA=="
+          }
+        ]
+      },
+      "replacingPubkey": {
+        "keys": {
+          "signingKey": "MUaGBAKaUuJnYYZtYGr0p9TEaMhBOJ6CEepU6pl5gT8=",
+          "encryptionKey": "SXLRhVgOdYC1dwPJmJU6xmVtFasBR4F4AAnKbAYId3Y="
+        },
+        "signature": "7JDCX3Ge1ZAHTULs7L3VeZKrSuoTD82hrs9Pm72upJSCCq552qMEPjplKPgTopNMKjZ2CoABa3SpQMiIc2SOBg=="
+      },
+      "signedReplacingTrustChain": {
+        "data": "9tIEtHNrSdD6gyPFq6IVsPnUy9FSv9lX6w3UnMH4j6gqbCklA4oW64PfOsD/z8m/zs24dMUlGLmIGIsqNKH7CHsiMTg4OTQ3YzlmN2QyNDE5OTcyNTU4NmExYmIwMjA1YjEzNzhiMDBhZjk2NGM2NjI1ZTg2NzAwODRkZWY2MzlmZSI6WyJyZWNvdmVyeUtleSIseyJrZXlzIjp7InNpZ25pbmdLZXkiOiJNVWFHQkFLYVV1Sm5ZWVp0WUdyMHA5VEVhTWhCT0o2Q0VlcFU2cGw1Z1Q4PSIsImVuY3J5cHRpb25LZXkiOiJTWExSaFZnT2RZQzFkd1BKbUpVNnhtVnRGYXNCUjRGNEFBbktiQVlJZDNZPSJ9LCJzaWduYXR1cmUiOiI3SkRDWDNHZTFaQUhUVUxzN0wzVmVaS3JTdW9URDgyaHJzOVBtNzJ1cEpTQ0NxNTUycU1FUGpwbEtQZ1RvcE5NS2paMkNvQUJhM1NwUU1pSWMyU09CZz09In0sIjgyYzIwN2IwMTFkZmI4MGVlNTE2ZDFkODdhYmJkNzU3NDJhYjRmODYxNDBmZmZhMWQxNWMyNDM4NTA3M2U4MzIiXSwiODJjMjA3YjAxMWRmYjgwZWU1MTZkMWQ4N2FiYmQ3NTc0MmFiNGY4NjE0MGZmZmExZDE1YzI0Mzg1MDczZTgzMiI6WyJyZWNvdmVyeUtleSIseyJrZXlzIjp7InNpZ25pbmdLZXkiOiJYUVhDd00vdTJXYkg4MUJHeGdaSTEvUWwwaXhjcXR2czNMS1VpTHNvYjVnPSIsImVuY3J5cHRpb25LZXkiOiI3YTNIVy9Pc0l4M1FHSUxIeTNwYndmdmswSDBlbWhVOTdidldrc1duZGpNPSJ9LCJzaWduYXR1cmUiOiJFSkI3VkQxdTJKeUpBcDBEbFE0THA3K002cktKVlYyMlJCVzVzY1J2Q1JYa1IwRC9uT2lUcFoxQzVVMFRteUZiSUltZWh5WWdacVZ0bk51YlpFWGREUT09In0sImU1MDlkZTJjNzI2YTNjZGU1ZjFjZDVhNmVjMDk2NTEzMmU5MTA0NDVlZjU5YzE5NzVjNDFlNjgzYWJkNjdlOTciXX0="
+      },
+      "message": "{\"188947c9f7d24199725586a1bb0205b1378b00af964c6625e8670084def639fe\":[\"recoveryKey\",{\"keys\":{\"signingKey\":\"MUaGBAKaUuJnYYZtYGr0p9TEaMhBOJ6CEepU6pl5gT8=\",\"encryptionKey\":\"SXLRhVgOdYC1dwPJmJU6xmVtFasBR4F4AAnKbAYId3Y=\"},\"signature\":\"7JDCX3Ge1ZAHTULs7L3VeZKrSuoTD82hrs9Pm72upJSCCq552qMEPjplKPgTopNMKjZ2CoABa3SpQMiIc2SOBg==\"},\"82c207b011dfb80ee516d1d87abbd75742ab4f86140fffa1d15c24385073e832\"],\"82c207b011dfb80ee516d1d87abbd75742ab4f86140fffa1d15c24385073e832\":[\"recoveryKey\",{\"keys\":{\"signingKey\":\"XQXCwM/u2WbH81BGxgZI1/Ql0ixcqtvs3LKUiLsob5g=\",\"encryptionKey\":\"7a3HW/OsIx3QGILHy3pbwfvk0H0emhU97bvWksWndjM=\"},\"signature\":\"EJB7VD1u2JyJAp0DlQ4Lp7+M6rKJVV22RBW5scRvCRXkR0D/nOiTpZ1C5U0TmyFbIImehyYgZqVtnNubZEXdDQ==\"},\"e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97\"]}",
+      "entries": [
+        {
+          "pubkeyId": "188947c9f7d24199725586a1bb0205b1378b00af964c6625e8670084def639fe",
+          "trusted": [
+            "recoveryKey",
+            {
+              "keys": {
+                "signingKey": "MUaGBAKaUuJnYYZtYGr0p9TEaMhBOJ6CEepU6pl5gT8=",
+                "encryptionKey": "SXLRhVgOdYC1dwPJmJU6xmVtFasBR4F4AAnKbAYId3Y="
+              },
+              "signature": "7JDCX3Ge1ZAHTULs7L3VeZKrSuoTD82hrs9Pm72upJSCCq552qMEPjplKPgTopNMKjZ2CoABa3SpQMiIc2SOBg=="
+            },
+            "82c207b011dfb80ee516d1d87abbd75742ab4f86140fffa1d15c24385073e832"
+          ]
+        },
+        {
+          "pubkeyId": "82c207b011dfb80ee516d1d87abbd75742ab4f86140fffa1d15c24385073e832",
+          "trusted": [
+            "recoveryKey",
+            {
+              "keys": {
+                "signingKey": "XQXCwM/u2WbH81BGxgZI1/Ql0ixcqtvs3LKUiLsob5g=",
+                "encryptionKey": "7a3HW/OsIx3QGILHy3pbwfvk0H0emhU97bvWksWndjM="
+              },
+              "signature": "EJB7VD1u2JyJAp0DlQ4Lp7+M6rKJVV22RBW5scRvCRXkR0D/nOiTpZ1C5U0TmyFbIImehyYgZqVtnNubZEXdDQ=="
+            },
+            "e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "valid-replacement-anchored-at-captured-root",
+      "expect": "accept",
+      "description": "New root N signed by the captured sandbox device; the captured orgUserDevice entry (device -> invite -> captured creator root) anchors the walk at the real captured root.",
+      "trustedRoot": {
+        "7ee8f121d2b74e599e37ad9fa596574afa70b897d633f9b2e348055705976ffe": [
+          "root",
+          {
+            "keys": {
+              "signingKey": "ZgkQoa8LxDBy/9KjjacOOPBzphZBZ9pU5FrA29hnKgA=",
+              "encryptionKey": "Ai1cUsY0HEV6H5/GMeBnQRsfrXAhRp9mjsUdcVmSjxg="
+            }
+          }
+        ]
+      },
+      "replacingPubkey": {
+        "keys": {
+          "signingKey": "dzoTgmTNYd3PzaRdM5xChgyxHbWh0WfbxErFvY+Y3Eg=",
+          "encryptionKey": "LCB3Df6DCN+fKxuTjxbQCa0dFPxFo0U9qcYXhWJj3UA="
+        },
+        "signature": "/vwNyzp/LVodC6VhQQP4B9RPhJl6NIckDdVsyO41s8aqrmN3p0iUjqxsrT/z9nl6jgIh7zYqaPs7sDXf3PBLAw=="
+      },
+      "signedReplacingTrustChain": {
+        "data": "dCZGDtkbP6goy9N1V+UZNhMZ2t2iosBHOu55TWfPXdD9cnl9mOVEPaZmX8yd3ketrEvZASpp3EVdgrrXeRvaBnsiNDQxNmNlMDQwNzliOWM2MTJkNjA4YTM4NDk5MTgyMGVlMjY2YWE4MTYwNzY2M2M4YjY2NTc1NzIyMWRkNDY4ZiI6WyJyZWNvdmVyeUtleSIseyJrZXlzIjp7InNpZ25pbmdLZXkiOiJkem9UZ21UTllkM1B6YVJkTTV4Q2hneXhIYldoMFdmYnhFckZ2WStZM0VnPSIsImVuY3J5cHRpb25LZXkiOiJMQ0IzRGY2RENOK2ZLeHVUanhiUUNhMGRGUHhGbzBVOXFjWVhoV0pqM1VBPSJ9LCJzaWduYXR1cmUiOiIvdndOeXpwL0xWb2RDNlZoUVFQNEI5UlBoSmw2Tklja0RkVnN5TzQxczhhcXJtTjNwMGlVanF4c3JUL3o5bmw2amdJaDd6WXFhUHM3c0RYZjNQQkxBdz09In0sIjJlNGFmOGIxZjA0ZTZkNDNlZDE3ODgxYTUyMzIxNGUxYjQzNWVhMTlhYjBlOWMyZDU1NzVjOGY0MmVlMTZmNmEiXSwiMmU0YWY4YjFmMDRlNmQ0M2VkMTc4ODFhNTIzMjE0ZTFiNDM1ZWExOWFiMGU5YzJkNTU3NWM4ZjQyZWUxNmY2YSI6WyJvcmdVc2VyRGV2aWNlIix7ImtleXMiOnsic2lnbmluZ0tleSI6IklVWDBUOC83ZmRIVkxaVHk0NWplaUU2T1R4TURVejJ5cEprcEsvTlltMmc9IiwiZW5jcnlwdGlvbktleSI6ImtudHhUZ0FTeHhxYU1FT1hHS2pYamVMeGlDMUN5M0h5VGhWV2hhUTNwUWM9In0sInNpZ25hdHVyZSI6InYyZTZOWG01M2M0VUdBYW9rdHFvTFdPMHVHbEEwdUVEZFUrMmtXcm9tb1dpQ0dJNW02M1FTZ1IxYWQyMXFVTVRnVHkvZHVreGd6Z3ZpS2xpdUpJREFBPT0ifSx7ImtleXMiOnsic2lnbmluZ0tleSI6IkNVV2R4aE1ISWVMYUVocVdUREtHcFJWN3dtREQ1OEFCMVZneDJ1dGxkeFk9IiwiZW5jcnlwdGlvbktleSI6IkVRMkRWYnlHSTJuZWpDWmhxQy9qcHJ3THV3SFUxdWt6UytuNWFCM0pOaFU9In0sInNpZ25hdHVyZSI6IjZZUE5WVlVGK1J1ZlBkeEZJRzFrazlnQlFTcS9TcGV3am1NMnY3NkE4dWZtS1F3bU1FaG9abjJHUFdVNy9aZVJXRzlFSHFUOHNvQ3hVKzJxaUpUWUN3PT0ifSwiN2VlOGYxMjFkMmI3NGU1OTllMzdhZDlmYTU5NjU3NGFmYTcwYjg5N2Q2MzNmOWIyZTM0ODA1NTcwNTk3NmZmZSJdfQ=="
+      },
+      "message": "{\"4416ce04079b9c612d608a384991820ee266aa81607663c8b665757221dd468f\":[\"recoveryKey\",{\"keys\":{\"signingKey\":\"dzoTgmTNYd3PzaRdM5xChgyxHbWh0WfbxErFvY+Y3Eg=\",\"encryptionKey\":\"LCB3Df6DCN+fKxuTjxbQCa0dFPxFo0U9qcYXhWJj3UA=\"},\"signature\":\"/vwNyzp/LVodC6VhQQP4B9RPhJl6NIckDdVsyO41s8aqrmN3p0iUjqxsrT/z9nl6jgIh7zYqaPs7sDXf3PBLAw==\"},\"2e4af8b1f04e6d43ed17881a523214e1b435ea19ab0e9c2d5575c8f42ee16f6a\"],\"2e4af8b1f04e6d43ed17881a523214e1b435ea19ab0e9c2d5575c8f42ee16f6a\":[\"orgUserDevice\",{\"keys\":{\"signingKey\":\"IUX0T8/7fdHVLZTy45jeiE6OTxMDUz2ypJkpK/NYm2g=\",\"encryptionKey\":\"kntxTgASxxqaMEOXGKjXjeLxiC1Cy3HyThVWhaQ3pQc=\"},\"signature\":\"v2e6NXm53c4UGAaoktqoLWO0uGlA0uEDdU+2kWromoWiCGI5m63QSgR1ad21qUMTgTy/dukxgzgviKliuJIDAA==\"},{\"keys\":{\"signingKey\":\"CUWdxhMHIeLaEhqWTDKGpRV7wmDD58AB1Vgx2utldxY=\",\"encryptionKey\":\"EQ2DVbyGI2nejCZhqC/jprwLuwHU1ukzS+n5aB3JNhU=\"},\"signature\":\"6YPNVVUF+RufPdxFIG1kk9gBQSq/SpewjmM2v76A8ufmKQwmMEhoZn2GPWU7/ZeRWG9EHqT8soCxU+2qiJTYCw==\"},\"7ee8f121d2b74e599e37ad9fa596574afa70b897d633f9b2e348055705976ffe\"]}",
+      "entries": [
+        {
+          "pubkeyId": "4416ce04079b9c612d608a384991820ee266aa81607663c8b665757221dd468f",
+          "trusted": [
+            "recoveryKey",
+            {
+              "keys": {
+                "signingKey": "dzoTgmTNYd3PzaRdM5xChgyxHbWh0WfbxErFvY+Y3Eg=",
+                "encryptionKey": "LCB3Df6DCN+fKxuTjxbQCa0dFPxFo0U9qcYXhWJj3UA="
+              },
+              "signature": "/vwNyzp/LVodC6VhQQP4B9RPhJl6NIckDdVsyO41s8aqrmN3p0iUjqxsrT/z9nl6jgIh7zYqaPs7sDXf3PBLAw=="
+            },
+            "2e4af8b1f04e6d43ed17881a523214e1b435ea19ab0e9c2d5575c8f42ee16f6a"
+          ]
+        },
+        {
+          "pubkeyId": "2e4af8b1f04e6d43ed17881a523214e1b435ea19ab0e9c2d5575c8f42ee16f6a",
+          "trusted": [
+            "orgUserDevice",
+            {
+              "keys": {
+                "signingKey": "IUX0T8/7fdHVLZTy45jeiE6OTxMDUz2ypJkpK/NYm2g=",
+                "encryptionKey": "kntxTgASxxqaMEOXGKjXjeLxiC1Cy3HyThVWhaQ3pQc="
+              },
+              "signature": "v2e6NXm53c4UGAaoktqoLWO0uGlA0uEDdU+2kWromoWiCGI5m63QSgR1ad21qUMTgTy/dukxgzgviKliuJIDAA=="
+            },
+            {
+              "keys": {
+                "signingKey": "CUWdxhMHIeLaEhqWTDKGpRV7wmDD58AB1Vgx2utldxY=",
+                "encryptionKey": "EQ2DVbyGI2nejCZhqC/jprwLuwHU1ukzS+n5aB3JNhU="
+              },
+              "signature": "6YPNVVUF+RufPdxFIG1kk9gBQSq/SpewjmM2v76A8ufmKQwmMEhoZn2GPWU7/ZeRWG9EHqT8soCxU+2qiJTYCw=="
+            },
+            "7ee8f121d2b74e599e37ad9fa596574afa70b897d633f9b2e348055705976ffe"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "valid-invite-chain",
+      "expect": "accept",
+      "description": "orgUserDevice invite path: device D signed by invite I, invite I signed by root R.",
+      "trustedRoot": {
+        "e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97": [
+          "root",
+          {
+            "keys": {
+              "signingKey": "LPl+luczztwG/sYgEOzKJLUSt8TSYMKUxdhqkXF3KGY=",
+              "encryptionKey": "6bJdqolh7LPIgEfS8hwYECxaCIl2ylEditFM71JE6Fc="
+            },
+            "signature": "qvxOyXG0O9V8+6R0NnM2wpTQG0eZesMRY7CBvERxmK/QWGmQlzjUWSEXjrSjZtMKuuwAY0IbHTVHewVSZiWRAA=="
+          }
+        ]
+      },
+      "replacingPubkey": {
+        "keys": {
+          "signingKey": "ZWvLwQMVYwtY5R+y0b6qyiIMmkqswPhcysSmFmoaWxI=",
+          "encryptionKey": "TzBN5GoY0eoz27tMpio8xUUjP1sqkt3B/1WiztNYfV8="
+        },
+        "signature": "hO9Be9cW5LCBxjA27k6eMW3jmdf1FDLlAqNq9YKt+OfKKzEQIOoPBu8YoHucf+0pyr/YueV7Po+9WJCECVC5AQ=="
+      },
+      "signedReplacingTrustChain": {
+        "data": "wh6UGjR7ddVMK0ErH52izkxG6yh9PDVynGsX6UleSQeszKAAMN91NQB79otxJRp1yFBABVRc7hj0urehexskBnsiMjU5MmU1YWUxNzNkZWU5Yjc4NDExYjQ2MDY5MTQ1YzVmMTZhZDJjZTM2ZmRjYjg3MTIwM2FiYWVhNTNjNDUyYiI6WyJvcmdVc2VyRGV2aWNlIix7ImtleXMiOnsic2lnbmluZ0tleSI6IlpXdkx3UU1WWXd0WTVSK3kwYjZxeWlJTW1rcXN3UGhjeXNTbUZtb2FXeEk9IiwiZW5jcnlwdGlvbktleSI6IlR6Qk41R29ZMGVvejI3dE1waW84eFVValAxc3FrdDNCLzFXaXp0TllmVjg9In0sInNpZ25hdHVyZSI6ImhPOUJlOWNXNUxDQnhqQTI3azZlTVczam1kZjFGRExsQXFOcTlZS3QrT2ZLS3pFUUlPb1BCdThZb0h1Y2YrMHB5ci9ZdWVWN1BvKzlXSkNFQ1ZDNUFRPT0ifSx7ImtleXMiOnsic2lnbmluZ0tleSI6ImM1SEwwRFpid3JUMnNZWXRKZTlkNlJyZThpTnRTamdUZmVwUGIxTWxxalk9IiwiZW5jcnlwdGlvbktleSI6IlJWOVVZck5rZTFLYytqVWN6TFFuMHpJdEVoZHRFcEljbFoxdkFSTG1RSFU9In0sInNpZ25hdHVyZSI6ImNpeFRkU0ZOWkRRcm1MQzBpSnNmT1N4NS9VUHhia2dXSEFlVzZuUXdleUtMcEV5Z1JZaTFXaEE4TUJBL2lCOFRkN3VtRWRuOU50VlpxVUF0a0MvU0N3PT0ifSwiZTUwOWRlMmM3MjZhM2NkZTVmMWNkNWE2ZWMwOTY1MTMyZTkxMDQ0NWVmNTljMTk3NWM0MWU2ODNhYmQ2N2U5NyJdfQ=="
+      },
+      "message": "{\"2592e5ae173dee9b78411b46069145c5f16ad2ce36fdcb871203abaea53c452b\":[\"orgUserDevice\",{\"keys\":{\"signingKey\":\"ZWvLwQMVYwtY5R+y0b6qyiIMmkqswPhcysSmFmoaWxI=\",\"encryptionKey\":\"TzBN5GoY0eoz27tMpio8xUUjP1sqkt3B/1WiztNYfV8=\"},\"signature\":\"hO9Be9cW5LCBxjA27k6eMW3jmdf1FDLlAqNq9YKt+OfKKzEQIOoPBu8YoHucf+0pyr/YueV7Po+9WJCECVC5AQ==\"},{\"keys\":{\"signingKey\":\"c5HL0DZbwrT2sYYtJe9d6Rre8iNtSjgTfepPb1MlqjY=\",\"encryptionKey\":\"RV9UYrNke1Kc+jUczLQn0zItEhdtEpIclZ1vARLmQHU=\"},\"signature\":\"cixTdSFNZDQrmLC0iJsfOSx5/UPxbkgWHAeW6nQweyKLpEygRYi1WhA8MBA/iB8Td7umEdn9NtVZqUAtkC/SCw==\"},\"e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97\"]}",
+      "entries": [
+        {
+          "pubkeyId": "2592e5ae173dee9b78411b46069145c5f16ad2ce36fdcb871203abaea53c452b",
+          "trusted": [
+            "orgUserDevice",
+            {
+              "keys": {
+                "signingKey": "ZWvLwQMVYwtY5R+y0b6qyiIMmkqswPhcysSmFmoaWxI=",
+                "encryptionKey": "TzBN5GoY0eoz27tMpio8xUUjP1sqkt3B/1WiztNYfV8="
+              },
+              "signature": "hO9Be9cW5LCBxjA27k6eMW3jmdf1FDLlAqNq9YKt+OfKKzEQIOoPBu8YoHucf+0pyr/YueV7Po+9WJCECVC5AQ=="
+            },
+            {
+              "keys": {
+                "signingKey": "c5HL0DZbwrT2sYYtJe9d6Rre8iNtSjgTfepPb1MlqjY=",
+                "encryptionKey": "RV9UYrNke1Kc+jUczLQn0zItEhdtEpIclZ1vARLmQHU="
+              },
+              "signature": "cixTdSFNZDQrmLC0iJsfOSx5/UPxbkgWHAeW6nQweyKLpEygRYi1WhA8MBA/iB8Td7umEdn9NtVZqUAtkC/SCw=="
+            },
+            "e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "forged-root-tuple",
+      "expect": "reject",
+      "description": "Attacker chain leaf -> fake root with a \"root\" tuple inside the user chain. TS would accept; Go must reject root tuples in user chains.",
+      "trustedRoot": {
+        "e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97": [
+          "root",
+          {
+            "keys": {
+              "signingKey": "LPl+luczztwG/sYgEOzKJLUSt8TSYMKUxdhqkXF3KGY=",
+              "encryptionKey": "6bJdqolh7LPIgEfS8hwYECxaCIl2ylEditFM71JE6Fc="
+            },
+            "signature": "qvxOyXG0O9V8+6R0NnM2wpTQG0eZesMRY7CBvERxmK/QWGmQlzjUWSEXjrSjZtMKuuwAY0IbHTVHewVSZiWRAA=="
+          }
+        ]
+      },
+      "replacingPubkey": {
+        "keys": {
+          "signingKey": "RSNcSkgFHNUPhKylxYgZDyQEvHr+5WZ4+efX8atHKNk=",
+          "encryptionKey": "VRjP3NAPHDGPpLINxQBQtNmQaAq2S2qlB0q2lU55kQ8="
+        },
+        "signature": "9ospi7abVmPi48NYn1wR9RosoRkwblIa+n9fp3kV71rSOIbjmh+XEgw9MEa8HlLoVHV3rwAjvC9TRtSYiyKVCA=="
+      },
+      "signedReplacingTrustChain": {
+        "data": "htD7k1vjeF79prU84vqDt8jWS/tDIhanzkUNb7aw8x7eED1rBie8q0scVVM0bXz/aeiKAL1drlMrzC7Qm6+bCnsiMjU2ZTk1YTFhYTQxMDU2ZDY0NjlmNDRhZjAwZGY2YWVhZTg0MTU3YzI0YzQwMzBjMjM5ZDgzNzBiOWEzMTA2ZSI6WyJyZWNvdmVyeUtleSIseyJrZXlzIjp7InNpZ25pbmdLZXkiOiJSU05jU2tnRkhOVVBoS3lseFlnWkR5UUV2SHIrNVdaNCtlZlg4YXRIS05rPSIsImVuY3J5cHRpb25LZXkiOiJWUmpQM05BUEhER1BwTElOeFFCUXRObVFhQXEyUzJxbEIwcTJsVTU1a1E4PSJ9LCJzaWduYXR1cmUiOiI5b3NwaTdhYlZtUGk0OE5ZbjF3UjlSb3NvUmt3YmxJYStuOWZwM2tWNzFyU09JYmptaCtYRWd3OU1FYThIbExvVkhWM3J3QWp2QzlUUnRTWWl5S1ZDQT09In0sIjA0NmFiNTc2ZWI3YmYyMTkwNmMzNzFiYTliMDljNDc2MTNiNzEzMGJjODdjNjM4MTAwZmRjYTg5OTdlYjBmYWIiXSwiMDQ2YWI1NzZlYjdiZjIxOTA2YzM3MWJhOWIwOWM0NzYxM2I3MTMwYmM4N2M2MzgxMDBmZGNhODk5N2ViMGZhYiI6WyJyb290Iix7ImtleXMiOnsic2lnbmluZ0tleSI6IlRweE03bnRiM3dQckFjYW9xUGNzRzkxUVNVL1owdzZIT0wrSUJHL1pFT289IiwiZW5jcnlwdGlvbktleSI6IlBoVHpZWXU3ZGZSd2hDaGRCdXJQYU5uY21wTVhsLzhucWlXaFhIS0YveUk9In19XX0="
+      },
+      "message": "{\"256e95a1aa41056d6469f44af00df6aeae84157c24c4030c239d8370b9a3106e\":[\"recoveryKey\",{\"keys\":{\"signingKey\":\"RSNcSkgFHNUPhKylxYgZDyQEvHr+5WZ4+efX8atHKNk=\",\"encryptionKey\":\"VRjP3NAPHDGPpLINxQBQtNmQaAq2S2qlB0q2lU55kQ8=\"},\"signature\":\"9ospi7abVmPi48NYn1wR9RosoRkwblIa+n9fp3kV71rSOIbjmh+XEgw9MEa8HlLoVHV3rwAjvC9TRtSYiyKVCA==\"},\"046ab576eb7bf21906c371ba9b09c47613b7130bc87c638100fdca8997eb0fab\"],\"046ab576eb7bf21906c371ba9b09c47613b7130bc87c638100fdca8997eb0fab\":[\"root\",{\"keys\":{\"signingKey\":\"TpxM7ntb3wPrAcaoqPcsG91QSU/Z0w6HOL+IBG/ZEOo=\",\"encryptionKey\":\"PhTzYYu7dfRwhChdBurPaNncmpMXl/8nqiWhXHKF/yI=\"}}]}"
+    },
+    {
+      "name": "shadowed-root-entry",
+      "expect": "reject",
+      "description": "Forged user-chain entry keyed by the real root id. The hash check must reject it before it can shadow the real trusted-root entry.",
+      "trustedRoot": {
+        "e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97": [
+          "root",
+          {
+            "keys": {
+              "signingKey": "LPl+luczztwG/sYgEOzKJLUSt8TSYMKUxdhqkXF3KGY=",
+              "encryptionKey": "6bJdqolh7LPIgEfS8hwYECxaCIl2ylEditFM71JE6Fc="
+            },
+            "signature": "qvxOyXG0O9V8+6R0NnM2wpTQG0eZesMRY7CBvERxmK/QWGmQlzjUWSEXjrSjZtMKuuwAY0IbHTVHewVSZiWRAA=="
+          }
+        ]
+      },
+      "replacingPubkey": {
+        "keys": {
+          "signingKey": "RSNcSkgFHNUPhKylxYgZDyQEvHr+5WZ4+efX8atHKNk=",
+          "encryptionKey": "VRjP3NAPHDGPpLINxQBQtNmQaAq2S2qlB0q2lU55kQ8="
+        },
+        "signature": "9ospi7abVmPi48NYn1wR9RosoRkwblIa+n9fp3kV71rSOIbjmh+XEgw9MEa8HlLoVHV3rwAjvC9TRtSYiyKVCA=="
+      },
+      "signedReplacingTrustChain": {
+        "data": "g++YL+E/GOZ+PIPvh8hMidCQEH8QDUnKXaI+Am1bdoWKhK+0TAX7ctKhjfmASxR1IxorXSCF6fn40OXNHUWOAHsiMjU2ZTk1YTFhYTQxMDU2ZDY0NjlmNDRhZjAwZGY2YWVhZTg0MTU3YzI0YzQwMzBjMjM5ZDgzNzBiOWEzMTA2ZSI6WyJyZWNvdmVyeUtleSIseyJrZXlzIjp7InNpZ25pbmdLZXkiOiJSU05jU2tnRkhOVVBoS3lseFlnWkR5UUV2SHIrNVdaNCtlZlg4YXRIS05rPSIsImVuY3J5cHRpb25LZXkiOiJWUmpQM05BUEhER1BwTElOeFFCUXRObVFhQXEyUzJxbEIwcTJsVTU1a1E4PSJ9LCJzaWduYXR1cmUiOiI5b3NwaTdhYlZtUGk0OE5ZbjF3UjlSb3NvUmt3YmxJYStuOWZwM2tWNzFyU09JYmptaCtYRWd3OU1FYThIbExvVkhWM3J3QWp2QzlUUnRTWWl5S1ZDQT09In0sImU1MDlkZTJjNzI2YTNjZGU1ZjFjZDVhNmVjMDk2NTEzMmU5MTA0NDVlZjU5YzE5NzVjNDFlNjgzYWJkNjdlOTciXSwiZTUwOWRlMmM3MjZhM2NkZTVmMWNkNWE2ZWMwOTY1MTMyZTkxMDQ0NWVmNTljMTk3NWM0MWU2ODNhYmQ2N2U5NyI6WyJyZWNvdmVyeUtleSIseyJrZXlzIjp7InNpZ25pbmdLZXkiOiJUcHhNN250YjN3UHJBY2FvcVBjc0c5MVFTVS9aMHc2SE9MK0lCRy9aRU9vPSIsImVuY3J5cHRpb25LZXkiOiJQaFR6WVl1N2RmUndoQ2hkQnVyUGFObmNtcE1YbC84bnFpV2hYSEtGL3lJPSJ9fSwiZTUwOWRlMmM3MjZhM2NkZTVmMWNkNWE2ZWMwOTY1MTMyZTkxMDQ0NWVmNTljMTk3NWM0MWU2ODNhYmQ2N2U5NyJdfQ=="
+      },
+      "message": "{\"256e95a1aa41056d6469f44af00df6aeae84157c24c4030c239d8370b9a3106e\":[\"recoveryKey\",{\"keys\":{\"signingKey\":\"RSNcSkgFHNUPhKylxYgZDyQEvHr+5WZ4+efX8atHKNk=\",\"encryptionKey\":\"VRjP3NAPHDGPpLINxQBQtNmQaAq2S2qlB0q2lU55kQ8=\"},\"signature\":\"9ospi7abVmPi48NYn1wR9RosoRkwblIa+n9fp3kV71rSOIbjmh+XEgw9MEa8HlLoVHV3rwAjvC9TRtSYiyKVCA==\"},\"e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97\"],\"e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97\":[\"recoveryKey\",{\"keys\":{\"signingKey\":\"TpxM7ntb3wPrAcaoqPcsG91QSU/Z0w6HOL+IBG/ZEOo=\",\"encryptionKey\":\"PhTzYYu7dfRwhChdBurPaNncmpMXl/8nqiWhXHKF/yI=\"}},\"e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97\"]}"
+    },
+    {
+      "name": "invite-chain-bad-device-signature",
+      "expect": "reject",
+      "description": "Device pubkey signature tampered; device -> invite fails.",
+      "trustedRoot": {
+        "e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97": [
+          "root",
+          {
+            "keys": {
+              "signingKey": "LPl+luczztwG/sYgEOzKJLUSt8TSYMKUxdhqkXF3KGY=",
+              "encryptionKey": "6bJdqolh7LPIgEfS8hwYECxaCIl2ylEditFM71JE6Fc="
+            },
+            "signature": "qvxOyXG0O9V8+6R0NnM2wpTQG0eZesMRY7CBvERxmK/QWGmQlzjUWSEXjrSjZtMKuuwAY0IbHTVHewVSZiWRAA=="
+          }
+        ]
+      },
+      "replacingPubkey": {
+        "keys": {
+          "signingKey": "ZWvLwQMVYwtY5R+y0b6qyiIMmkqswPhcysSmFmoaWxI=",
+          "encryptionKey": "TzBN5GoY0eoz27tMpio8xUUjP1sqkt3B/1WiztNYfV8="
+        },
+        "signature": "e+9Be9cW5LCBxjA27k6eMW3jmdf1FDLlAqNq9YKt+OfKKzEQIOoPBu8YoHucf+0pyr/YueV7Po+9WJCECVC5AQ=="
+      },
+      "signedReplacingTrustChain": {
+        "data": "mVJIlLPychLiFPwh+d8I1+aee0t4jQi+ziIahORJqkSQdDK3PH+gPY+toQfbAZ7y76G7a9Wpr/DCXzEWFvYgB3siZTdlYjBjMTRkYTViMGFlMGVhYTdlNGIwN2IxNzZkZDJmYjcxMjJiYjZiZDJlNzBlYjRlNzc2MDI3ZmQ5Zjc4NSI6WyJvcmdVc2VyRGV2aWNlIix7ImtleXMiOnsic2lnbmluZ0tleSI6IlpXdkx3UU1WWXd0WTVSK3kwYjZxeWlJTW1rcXN3UGhjeXNTbUZtb2FXeEk9IiwiZW5jcnlwdGlvbktleSI6IlR6Qk41R29ZMGVvejI3dE1waW84eFVValAxc3FrdDNCLzFXaXp0TllmVjg9In0sInNpZ25hdHVyZSI6ImUrOUJlOWNXNUxDQnhqQTI3azZlTVczam1kZjFGRExsQXFOcTlZS3QrT2ZLS3pFUUlPb1BCdThZb0h1Y2YrMHB5ci9ZdWVWN1BvKzlXSkNFQ1ZDNUFRPT0ifSx7ImtleXMiOnsic2lnbmluZ0tleSI6ImM1SEwwRFpid3JUMnNZWXRKZTlkNlJyZThpTnRTamdUZmVwUGIxTWxxalk9IiwiZW5jcnlwdGlvbktleSI6IlJWOVVZck5rZTFLYytqVWN6TFFuMHpJdEVoZHRFcEljbFoxdkFSTG1RSFU9In0sInNpZ25hdHVyZSI6ImNpeFRkU0ZOWkRRcm1MQzBpSnNmT1N4NS9VUHhia2dXSEFlVzZuUXdleUtMcEV5Z1JZaTFXaEE4TUJBL2lCOFRkN3VtRWRuOU50VlpxVUF0a0MvU0N3PT0ifSwiZTUwOWRlMmM3MjZhM2NkZTVmMWNkNWE2ZWMwOTY1MTMyZTkxMDQ0NWVmNTljMTk3NWM0MWU2ODNhYmQ2N2U5NyJdfQ=="
+      },
+      "message": "{\"e7eb0c14da5b0ae0eaa7e4b07b176dd2fb7122bb6bd2e70eb4e776027fd9f785\":[\"orgUserDevice\",{\"keys\":{\"signingKey\":\"ZWvLwQMVYwtY5R+y0b6qyiIMmkqswPhcysSmFmoaWxI=\",\"encryptionKey\":\"TzBN5GoY0eoz27tMpio8xUUjP1sqkt3B/1WiztNYfV8=\"},\"signature\":\"e+9Be9cW5LCBxjA27k6eMW3jmdf1FDLlAqNq9YKt+OfKKzEQIOoPBu8YoHucf+0pyr/YueV7Po+9WJCECVC5AQ==\"},{\"keys\":{\"signingKey\":\"c5HL0DZbwrT2sYYtJe9d6Rre8iNtSjgTfepPb1MlqjY=\",\"encryptionKey\":\"RV9UYrNke1Kc+jUczLQn0zItEhdtEpIclZ1vARLmQHU=\"},\"signature\":\"cixTdSFNZDQrmLC0iJsfOSx5/UPxbkgWHAeW6nQweyKLpEygRYi1WhA8MBA/iB8Td7umEdn9NtVZqUAtkC/SCw==\"},\"e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97\"]}"
+    },
+    {
+      "name": "invite-chain-bad-invite-signature",
+      "expect": "reject",
+      "description": "Invite pubkey signature tampered; invite -> root fails.",
+      "trustedRoot": {
+        "e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97": [
+          "root",
+          {
+            "keys": {
+              "signingKey": "LPl+luczztwG/sYgEOzKJLUSt8TSYMKUxdhqkXF3KGY=",
+              "encryptionKey": "6bJdqolh7LPIgEfS8hwYECxaCIl2ylEditFM71JE6Fc="
+            },
+            "signature": "qvxOyXG0O9V8+6R0NnM2wpTQG0eZesMRY7CBvERxmK/QWGmQlzjUWSEXjrSjZtMKuuwAY0IbHTVHewVSZiWRAA=="
+          }
+        ]
+      },
+      "replacingPubkey": {
+        "keys": {
+          "signingKey": "ZWvLwQMVYwtY5R+y0b6qyiIMmkqswPhcysSmFmoaWxI=",
+          "encryptionKey": "TzBN5GoY0eoz27tMpio8xUUjP1sqkt3B/1WiztNYfV8="
+        },
+        "signature": "hO9Be9cW5LCBxjA27k6eMW3jmdf1FDLlAqNq9YKt+OfKKzEQIOoPBu8YoHucf+0pyr/YueV7Po+9WJCECVC5AQ=="
+      },
+      "signedReplacingTrustChain": {
+        "data": "1VzxceAEN9nfwDGaiEK0zUEbixXnkjrEg9gKUpvr8jmx6ubMRfZLKw354jO9dd/WXeHcUcinw/u6KUAWGBwiAnsiMjU5MmU1YWUxNzNkZWU5Yjc4NDExYjQ2MDY5MTQ1YzVmMTZhZDJjZTM2ZmRjYjg3MTIwM2FiYWVhNTNjNDUyYiI6WyJvcmdVc2VyRGV2aWNlIix7ImtleXMiOnsic2lnbmluZ0tleSI6IlpXdkx3UU1WWXd0WTVSK3kwYjZxeWlJTW1rcXN3UGhjeXNTbUZtb2FXeEk9IiwiZW5jcnlwdGlvbktleSI6IlR6Qk41R29ZMGVvejI3dE1waW84eFVValAxc3FrdDNCLzFXaXp0TllmVjg9In0sInNpZ25hdHVyZSI6ImhPOUJlOWNXNUxDQnhqQTI3azZlTVczam1kZjFGRExsQXFOcTlZS3QrT2ZLS3pFUUlPb1BCdThZb0h1Y2YrMHB5ci9ZdWVWN1BvKzlXSkNFQ1ZDNUFRPT0ifSx7ImtleXMiOnsic2lnbmluZ0tleSI6ImM1SEwwRFpid3JUMnNZWXRKZTlkNlJyZThpTnRTamdUZmVwUGIxTWxxalk9IiwiZW5jcnlwdGlvbktleSI6IlJWOVVZck5rZTFLYytqVWN6TFFuMHpJdEVoZHRFcEljbFoxdkFSTG1RSFU9In0sInNpZ25hdHVyZSI6ImpTeFRkU0ZOWkRRcm1MQzBpSnNmT1N4NS9VUHhia2dXSEFlVzZuUXdleUtMcEV5Z1JZaTFXaEE4TUJBL2lCOFRkN3VtRWRuOU50VlpxVUF0a0MvU0N3PT0ifSwiZTUwOWRlMmM3MjZhM2NkZTVmMWNkNWE2ZWMwOTY1MTMyZTkxMDQ0NWVmNTljMTk3NWM0MWU2ODNhYmQ2N2U5NyJdfQ=="
+      },
+      "message": "{\"2592e5ae173dee9b78411b46069145c5f16ad2ce36fdcb871203abaea53c452b\":[\"orgUserDevice\",{\"keys\":{\"signingKey\":\"ZWvLwQMVYwtY5R+y0b6qyiIMmkqswPhcysSmFmoaWxI=\",\"encryptionKey\":\"TzBN5GoY0eoz27tMpio8xUUjP1sqkt3B/1WiztNYfV8=\"},\"signature\":\"hO9Be9cW5LCBxjA27k6eMW3jmdf1FDLlAqNq9YKt+OfKKzEQIOoPBu8YoHucf+0pyr/YueV7Po+9WJCECVC5AQ==\"},{\"keys\":{\"signingKey\":\"c5HL0DZbwrT2sYYtJe9d6Rre8iNtSjgTfepPb1MlqjY=\",\"encryptionKey\":\"RV9UYrNke1Kc+jUczLQn0zItEhdtEpIclZ1vARLmQHU=\"},\"signature\":\"jSxTdSFNZDQrmLC0iJsfOSx5/UPxbkgWHAeW6nQweyKLpEygRYi1WhA8MBA/iB8Td7umEdn9NtVZqUAtkC/SCw==\"},\"e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97\"]}"
+    },
+    {
+      "name": "wrong-signer",
+      "expect": "reject",
+      "description": "Valid chain signed by R (old root) instead of the replacing key N.",
+      "trustedRoot": {
+        "e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97": [
+          "root",
+          {
+            "keys": {
+              "signingKey": "LPl+luczztwG/sYgEOzKJLUSt8TSYMKUxdhqkXF3KGY=",
+              "encryptionKey": "6bJdqolh7LPIgEfS8hwYECxaCIl2ylEditFM71JE6Fc="
+            },
+            "signature": "qvxOyXG0O9V8+6R0NnM2wpTQG0eZesMRY7CBvERxmK/QWGmQlzjUWSEXjrSjZtMKuuwAY0IbHTVHewVSZiWRAA=="
+          }
+        ]
+      },
+      "replacingPubkey": {
+        "keys": {
+          "signingKey": "MUaGBAKaUuJnYYZtYGr0p9TEaMhBOJ6CEepU6pl5gT8=",
+          "encryptionKey": "SXLRhVgOdYC1dwPJmJU6xmVtFasBR4F4AAnKbAYId3Y="
+        },
+        "signature": "7JDCX3Ge1ZAHTULs7L3VeZKrSuoTD82hrs9Pm72upJSCCq552qMEPjplKPgTopNMKjZ2CoABa3SpQMiIc2SOBg=="
+      },
+      "signedReplacingTrustChain": {
+        "data": "AFkQyvyGn0V/kCcR22F3F+aj5tHTd8YYggLkuM14x91A/dNDhQuWAK6KtBDxYiHrFZ93JfCjXrXSB+IxfK8gDXsiMTg4OTQ3YzlmN2QyNDE5OTcyNTU4NmExYmIwMjA1YjEzNzhiMDBhZjk2NGM2NjI1ZTg2NzAwODRkZWY2MzlmZSI6WyJyZWNvdmVyeUtleSIseyJrZXlzIjp7InNpZ25pbmdLZXkiOiJNVWFHQkFLYVV1Sm5ZWVp0WUdyMHA5VEVhTWhCT0o2Q0VlcFU2cGw1Z1Q4PSIsImVuY3J5cHRpb25LZXkiOiJTWExSaFZnT2RZQzFkd1BKbUpVNnhtVnRGYXNCUjRGNEFBbktiQVlJZDNZPSJ9LCJzaWduYXR1cmUiOiI3SkRDWDNHZTFaQUhUVUxzN0wzVmVaS3JTdW9URDgyaHJzOVBtNzJ1cEpTQ0NxNTUycU1FUGpwbEtQZ1RvcE5NS2paMkNvQUJhM1NwUU1pSWMyU09CZz09In0sIjgyYzIwN2IwMTFkZmI4MGVlNTE2ZDFkODdhYmJkNzU3NDJhYjRmODYxNDBmZmZhMWQxNWMyNDM4NTA3M2U4MzIiXSwiODJjMjA3YjAxMWRmYjgwZWU1MTZkMWQ4N2FiYmQ3NTc0MmFiNGY4NjE0MGZmZmExZDE1YzI0Mzg1MDczZTgzMiI6WyJyZWNvdmVyeUtleSIseyJrZXlzIjp7InNpZ25pbmdLZXkiOiJYUVhDd00vdTJXYkg4MUJHeGdaSTEvUWwwaXhjcXR2czNMS1VpTHNvYjVnPSIsImVuY3J5cHRpb25LZXkiOiI3YTNIVy9Pc0l4M1FHSUxIeTNwYndmdmswSDBlbWhVOTdidldrc1duZGpNPSJ9LCJzaWduYXR1cmUiOiJFSkI3VkQxdTJKeUpBcDBEbFE0THA3K002cktKVlYyMlJCVzVzY1J2Q1JYa1IwRC9uT2lUcFoxQzVVMFRteUZiSUltZWh5WWdacVZ0bk51YlpFWGREUT09In0sImU1MDlkZTJjNzI2YTNjZGU1ZjFjZDVhNmVjMDk2NTEzMmU5MTA0NDVlZjU5YzE5NzVjNDFlNjgzYWJkNjdlOTciXX0="
+      },
+      "message": "{\"188947c9f7d24199725586a1bb0205b1378b00af964c6625e8670084def639fe\":[\"recoveryKey\",{\"keys\":{\"signingKey\":\"MUaGBAKaUuJnYYZtYGr0p9TEaMhBOJ6CEepU6pl5gT8=\",\"encryptionKey\":\"SXLRhVgOdYC1dwPJmJU6xmVtFasBR4F4AAnKbAYId3Y=\"},\"signature\":\"7JDCX3Ge1ZAHTULs7L3VeZKrSuoTD82hrs9Pm72upJSCCq552qMEPjplKPgTopNMKjZ2CoABa3SpQMiIc2SOBg==\"},\"82c207b011dfb80ee516d1d87abbd75742ab4f86140fffa1d15c24385073e832\"],\"82c207b011dfb80ee516d1d87abbd75742ab4f86140fffa1d15c24385073e832\":[\"recoveryKey\",{\"keys\":{\"signingKey\":\"XQXCwM/u2WbH81BGxgZI1/Ql0ixcqtvs3LKUiLsob5g=\",\"encryptionKey\":\"7a3HW/OsIx3QGILHy3pbwfvk0H0emhU97bvWksWndjM=\"},\"signature\":\"EJB7VD1u2JyJAp0DlQ4Lp7+M6rKJVV22RBW5scRvCRXkR0D/nOiTpZ1C5U0TmyFbIImehyYgZqVtnNubZEXdDQ==\"},\"e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97\"]}",
+      "entries": [
+        {
+          "pubkeyId": "188947c9f7d24199725586a1bb0205b1378b00af964c6625e8670084def639fe",
+          "trusted": [
+            "recoveryKey",
+            {
+              "keys": {
+                "signingKey": "MUaGBAKaUuJnYYZtYGr0p9TEaMhBOJ6CEepU6pl5gT8=",
+                "encryptionKey": "SXLRhVgOdYC1dwPJmJU6xmVtFasBR4F4AAnKbAYId3Y="
+              },
+              "signature": "7JDCX3Ge1ZAHTULs7L3VeZKrSuoTD82hrs9Pm72upJSCCq552qMEPjplKPgTopNMKjZ2CoABa3SpQMiIc2SOBg=="
+            },
+            "82c207b011dfb80ee516d1d87abbd75742ab4f86140fffa1d15c24385073e832"
+          ]
+        },
+        {
+          "pubkeyId": "82c207b011dfb80ee516d1d87abbd75742ab4f86140fffa1d15c24385073e832",
+          "trusted": [
+            "recoveryKey",
+            {
+              "keys": {
+                "signingKey": "XQXCwM/u2WbH81BGxgZI1/Ql0ixcqtvs3LKUiLsob5g=",
+                "encryptionKey": "7a3HW/OsIx3QGILHy3pbwfvk0H0emhU97bvWksWndjM="
+              },
+              "signature": "EJB7VD1u2JyJAp0DlQ4Lp7+M6rKJVV22RBW5scRvCRXkR0D/nOiTpZ1C5U0TmyFbIImehyYgZqVtnNubZEXdDQ=="
+            },
+            "e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "broken-chain-missing-intermediate",
+      "expect": "reject",
+      "description": "Chain skips M; N's signer is not in the trusted root or chain.",
+      "trustedRoot": {
+        "e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97": [
+          "root",
+          {
+            "keys": {
+              "signingKey": "LPl+luczztwG/sYgEOzKJLUSt8TSYMKUxdhqkXF3KGY=",
+              "encryptionKey": "6bJdqolh7LPIgEfS8hwYECxaCIl2ylEditFM71JE6Fc="
+            },
+            "signature": "qvxOyXG0O9V8+6R0NnM2wpTQG0eZesMRY7CBvERxmK/QWGmQlzjUWSEXjrSjZtMKuuwAY0IbHTVHewVSZiWRAA=="
+          }
+        ]
+      },
+      "replacingPubkey": {
+        "keys": {
+          "signingKey": "MUaGBAKaUuJnYYZtYGr0p9TEaMhBOJ6CEepU6pl5gT8=",
+          "encryptionKey": "SXLRhVgOdYC1dwPJmJU6xmVtFasBR4F4AAnKbAYId3Y="
+        },
+        "signature": "7JDCX3Ge1ZAHTULs7L3VeZKrSuoTD82hrs9Pm72upJSCCq552qMEPjplKPgTopNMKjZ2CoABa3SpQMiIc2SOBg=="
+      },
+      "signedReplacingTrustChain": {
+        "data": "+krkNOwwEXL5mD/rrishuQ+nnzv0YhEV1rEhB8R/vqBKkDvshXauCzherVHEs/haQma7fIwN2i3gD0ZKgBn4DnsiMTg4OTQ3YzlmN2QyNDE5OTcyNTU4NmExYmIwMjA1YjEzNzhiMDBhZjk2NGM2NjI1ZTg2NzAwODRkZWY2MzlmZSI6WyJyZWNvdmVyeUtleSIseyJrZXlzIjp7InNpZ25pbmdLZXkiOiJNVWFHQkFLYVV1Sm5ZWVp0WUdyMHA5VEVhTWhCT0o2Q0VlcFU2cGw1Z1Q4PSIsImVuY3J5cHRpb25LZXkiOiJTWExSaFZnT2RZQzFkd1BKbUpVNnhtVnRGYXNCUjRGNEFBbktiQVlJZDNZPSJ9LCJzaWduYXR1cmUiOiI3SkRDWDNHZTFaQUhUVUxzN0wzVmVaS3JTdW9URDgyaHJzOVBtNzJ1cEpTQ0NxNTUycU1FUGpwbEtQZ1RvcE5NS2paMkNvQUJhM1NwUU1pSWMyU09CZz09In0sIjgyYzIwN2IwMTFkZmI4MGVlNTE2ZDFkODdhYmJkNzU3NDJhYjRmODYxNDBmZmZhMWQxNWMyNDM4NTA3M2U4MzIiXX0="
+      },
+      "message": "{\"188947c9f7d24199725586a1bb0205b1378b00af964c6625e8670084def639fe\":[\"recoveryKey\",{\"keys\":{\"signingKey\":\"MUaGBAKaUuJnYYZtYGr0p9TEaMhBOJ6CEepU6pl5gT8=\",\"encryptionKey\":\"SXLRhVgOdYC1dwPJmJU6xmVtFasBR4F4AAnKbAYId3Y=\"},\"signature\":\"7JDCX3Ge1ZAHTULs7L3VeZKrSuoTD82hrs9Pm72upJSCCq552qMEPjplKPgTopNMKjZ2CoABa3SpQMiIc2SOBg==\"},\"82c207b011dfb80ee516d1d87abbd75742ab4f86140fffa1d15c24385073e832\"]}"
+    },
+    {
+      "name": "unknown-signer",
+      "expect": "reject",
+      "description": "Chain entry points N at a signing key that exists nowhere (correctly signed, so only the walk can reject it).",
+      "trustedRoot": {
+        "e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97": [
+          "root",
+          {
+            "keys": {
+              "signingKey": "LPl+luczztwG/sYgEOzKJLUSt8TSYMKUxdhqkXF3KGY=",
+              "encryptionKey": "6bJdqolh7LPIgEfS8hwYECxaCIl2ylEditFM71JE6Fc="
+            },
+            "signature": "qvxOyXG0O9V8+6R0NnM2wpTQG0eZesMRY7CBvERxmK/QWGmQlzjUWSEXjrSjZtMKuuwAY0IbHTVHewVSZiWRAA=="
+          }
+        ]
+      },
+      "replacingPubkey": {
+        "keys": {
+          "signingKey": "MUaGBAKaUuJnYYZtYGr0p9TEaMhBOJ6CEepU6pl5gT8=",
+          "encryptionKey": "SXLRhVgOdYC1dwPJmJU6xmVtFasBR4F4AAnKbAYId3Y="
+        },
+        "signature": "7JDCX3Ge1ZAHTULs7L3VeZKrSuoTD82hrs9Pm72upJSCCq552qMEPjplKPgTopNMKjZ2CoABa3SpQMiIc2SOBg=="
+      },
+      "signedReplacingTrustChain": {
+        "data": "HXQKfkiY8qtY5ckFQToGfI5bZa8+e3vYJymSc6wD7PYOkc6FHp84tDiml+H7CjW9YLgzIclNe81/+/Q1jf3YD3siMTg4OTQ3YzlmN2QyNDE5OTcyNTU4NmExYmIwMjA1YjEzNzhiMDBhZjk2NGM2NjI1ZTg2NzAwODRkZWY2MzlmZSI6WyJyZWNvdmVyeUtleSIseyJrZXlzIjp7InNpZ25pbmdLZXkiOiJNVWFHQkFLYVV1Sm5ZWVp0WUdyMHA5VEVhTWhCT0o2Q0VlcFU2cGw1Z1Q4PSIsImVuY3J5cHRpb25LZXkiOiJTWExSaFZnT2RZQzFkd1BKbUpVNnhtVnRGYXNCUjRGNEFBbktiQVlJZDNZPSJ9LCJzaWduYXR1cmUiOiI3SkRDWDNHZTFaQUhUVUxzN0wzVmVaS3JTdW9URDgyaHJzOVBtNzJ1cEpTQ0NxNTUycU1FUGpwbEtQZ1RvcE5NS2paMkNvQUJhM1NwUU1pSWMyU09CZz09In0sImVkM2E1YmNiMmMxYmEwZjAwNzFkZWRkY2U4ZTVkN2Q5MTAzNDk5N2E0YTQzZWQ3NzY4OTNhZTJmZGM2NTg1MzYiXX0="
+      },
+      "message": "{\"188947c9f7d24199725586a1bb0205b1378b00af964c6625e8670084def639fe\":[\"recoveryKey\",{\"keys\":{\"signingKey\":\"MUaGBAKaUuJnYYZtYGr0p9TEaMhBOJ6CEepU6pl5gT8=\",\"encryptionKey\":\"SXLRhVgOdYC1dwPJmJU6xmVtFasBR4F4AAnKbAYId3Y=\"},\"signature\":\"7JDCX3Ge1ZAHTULs7L3VeZKrSuoTD82hrs9Pm72upJSCCq552qMEPjplKPgTopNMKjZ2CoABa3SpQMiIc2SOBg==\"},\"ed3a5bcb2c1ba0f0071deddce8e5d7d91034997a4a43ed776893ae2fdc658536\"]}"
+    },
+    {
+      "name": "unsigned-replacing-pubkey",
+      "expect": "reject",
+      "description": "Replacing pubkey missing M's signature; the correctly-signed chain still cannot vouch for it.",
+      "trustedRoot": {
+        "e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97": [
+          "root",
+          {
+            "keys": {
+              "signingKey": "LPl+luczztwG/sYgEOzKJLUSt8TSYMKUxdhqkXF3KGY=",
+              "encryptionKey": "6bJdqolh7LPIgEfS8hwYECxaCIl2ylEditFM71JE6Fc="
+            },
+            "signature": "qvxOyXG0O9V8+6R0NnM2wpTQG0eZesMRY7CBvERxmK/QWGmQlzjUWSEXjrSjZtMKuuwAY0IbHTVHewVSZiWRAA=="
+          }
+        ]
+      },
+      "replacingPubkey": {
+        "keys": {
+          "signingKey": "MUaGBAKaUuJnYYZtYGr0p9TEaMhBOJ6CEepU6pl5gT8=",
+          "encryptionKey": "SXLRhVgOdYC1dwPJmJU6xmVtFasBR4F4AAnKbAYId3Y="
+        }
+      },
+      "signedReplacingTrustChain": {
+        "data": "9tIEtHNrSdD6gyPFq6IVsPnUy9FSv9lX6w3UnMH4j6gqbCklA4oW64PfOsD/z8m/zs24dMUlGLmIGIsqNKH7CHsiMTg4OTQ3YzlmN2QyNDE5OTcyNTU4NmExYmIwMjA1YjEzNzhiMDBhZjk2NGM2NjI1ZTg2NzAwODRkZWY2MzlmZSI6WyJyZWNvdmVyeUtleSIseyJrZXlzIjp7InNpZ25pbmdLZXkiOiJNVWFHQkFLYVV1Sm5ZWVp0WUdyMHA5VEVhTWhCT0o2Q0VlcFU2cGw1Z1Q4PSIsImVuY3J5cHRpb25LZXkiOiJTWExSaFZnT2RZQzFkd1BKbUpVNnhtVnRGYXNCUjRGNEFBbktiQVlJZDNZPSJ9LCJzaWduYXR1cmUiOiI3SkRDWDNHZTFaQUhUVUxzN0wzVmVaS3JTdW9URDgyaHJzOVBtNzJ1cEpTQ0NxNTUycU1FUGpwbEtQZ1RvcE5NS2paMkNvQUJhM1NwUU1pSWMyU09CZz09In0sIjgyYzIwN2IwMTFkZmI4MGVlNTE2ZDFkODdhYmJkNzU3NDJhYjRmODYxNDBmZmZhMWQxNWMyNDM4NTA3M2U4MzIiXSwiODJjMjA3YjAxMWRmYjgwZWU1MTZkMWQ4N2FiYmQ3NTc0MmFiNGY4NjE0MGZmZmExZDE1YzI0Mzg1MDczZTgzMiI6WyJyZWNvdmVyeUtleSIseyJrZXlzIjp7InNpZ25pbmdLZXkiOiJYUVhDd00vdTJXYkg4MUJHeGdaSTEvUWwwaXhjcXR2czNMS1VpTHNvYjVnPSIsImVuY3J5cHRpb25LZXkiOiI3YTNIVy9Pc0l4M1FHSUxIeTNwYndmdmswSDBlbWhVOTdidldrc1duZGpNPSJ9LCJzaWduYXR1cmUiOiJFSkI3VkQxdTJKeUpBcDBEbFE0THA3K002cktKVlYyMlJCVzVzY1J2Q1JYa1IwRC9uT2lUcFoxQzVVMFRteUZiSUltZWh5WWdacVZ0bk51YlpFWGREUT09In0sImU1MDlkZTJjNzI2YTNjZGU1ZjFjZDVhNmVjMDk2NTEzMmU5MTA0NDVlZjU5YzE5NzVjNDFlNjgzYWJkNjdlOTciXX0="
+      },
+      "message": "{\"188947c9f7d24199725586a1bb0205b1378b00af964c6625e8670084def639fe\":[\"recoveryKey\",{\"keys\":{\"signingKey\":\"MUaGBAKaUuJnYYZtYGr0p9TEaMhBOJ6CEepU6pl5gT8=\",\"encryptionKey\":\"SXLRhVgOdYC1dwPJmJU6xmVtFasBR4F4AAnKbAYId3Y=\"},\"signature\":\"7JDCX3Ge1ZAHTULs7L3VeZKrSuoTD82hrs9Pm72upJSCCq552qMEPjplKPgTopNMKjZ2CoABa3SpQMiIc2SOBg==\"},\"82c207b011dfb80ee516d1d87abbd75742ab4f86140fffa1d15c24385073e832\"],\"82c207b011dfb80ee516d1d87abbd75742ab4f86140fffa1d15c24385073e832\":[\"recoveryKey\",{\"keys\":{\"signingKey\":\"XQXCwM/u2WbH81BGxgZI1/Ql0ixcqtvs3LKUiLsob5g=\",\"encryptionKey\":\"7a3HW/OsIx3QGILHy3pbwfvk0H0emhU97bvWksWndjM=\"},\"signature\":\"EJB7VD1u2JyJAp0DlQ4Lp7+M6rKJVV22RBW5scRvCRXkR0D/nOiTpZ1C5U0TmyFbIImehyYgZqVtnNubZEXdDQ==\"},\"e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97\"]}"
+    },
+    {
+      "name": "tampered-signature",
+      "expect": "reject",
+      "description": "One signature byte flipped in the valid replacement.",
+      "trustedRoot": {
+        "e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97": [
+          "root",
+          {
+            "keys": {
+              "signingKey": "LPl+luczztwG/sYgEOzKJLUSt8TSYMKUxdhqkXF3KGY=",
+              "encryptionKey": "6bJdqolh7LPIgEfS8hwYECxaCIl2ylEditFM71JE6Fc="
+            },
+            "signature": "qvxOyXG0O9V8+6R0NnM2wpTQG0eZesMRY7CBvERxmK/QWGmQlzjUWSEXjrSjZtMKuuwAY0IbHTVHewVSZiWRAA=="
+          }
+        ]
+      },
+      "replacingPubkey": {
+        "keys": {
+          "signingKey": "MUaGBAKaUuJnYYZtYGr0p9TEaMhBOJ6CEepU6pl5gT8=",
+          "encryptionKey": "SXLRhVgOdYC1dwPJmJU6xmVtFasBR4F4AAnKbAYId3Y="
+        },
+        "signature": "7JDCX3Ge1ZAHTULs7L3VeZKrSuoTD82hrs9Pm72upJSCCq552qMEPjplKPgTopNMKjZ2CoABa3SpQMiIc2SOBg=="
+      },
+      "signedReplacingTrustChain": {
+        "data": "CdIEtHNrSdD6gyPFq6IVsPnUy9FSv9lX6w3UnMH4j6gqbCklA4oW64PfOsD/z8m/zs24dMUlGLmIGIsqNKH7CHsiMTg4OTQ3YzlmN2QyNDE5OTcyNTU4NmExYmIwMjA1YjEzNzhiMDBhZjk2NGM2NjI1ZTg2NzAwODRkZWY2MzlmZSI6WyJyZWNvdmVyeUtleSIseyJrZXlzIjp7InNpZ25pbmdLZXkiOiJNVWFHQkFLYVV1Sm5ZWVp0WUdyMHA5VEVhTWhCT0o2Q0VlcFU2cGw1Z1Q4PSIsImVuY3J5cHRpb25LZXkiOiJTWExSaFZnT2RZQzFkd1BKbUpVNnhtVnRGYXNCUjRGNEFBbktiQVlJZDNZPSJ9LCJzaWduYXR1cmUiOiI3SkRDWDNHZTFaQUhUVUxzN0wzVmVaS3JTdW9URDgyaHJzOVBtNzJ1cEpTQ0NxNTUycU1FUGpwbEtQZ1RvcE5NS2paMkNvQUJhM1NwUU1pSWMyU09CZz09In0sIjgyYzIwN2IwMTFkZmI4MGVlNTE2ZDFkODdhYmJkNzU3NDJhYjRmODYxNDBmZmZhMWQxNWMyNDM4NTA3M2U4MzIiXSwiODJjMjA3YjAxMWRmYjgwZWU1MTZkMWQ4N2FiYmQ3NTc0MmFiNGY4NjE0MGZmZmExZDE1YzI0Mzg1MDczZTgzMiI6WyJyZWNvdmVyeUtleSIseyJrZXlzIjp7InNpZ25pbmdLZXkiOiJYUVhDd00vdTJXYkg4MUJHeGdaSTEvUWwwaXhjcXR2czNMS1VpTHNvYjVnPSIsImVuY3J5cHRpb25LZXkiOiI3YTNIVy9Pc0l4M1FHSUxIeTNwYndmdmswSDBlbWhVOTdidldrc1duZGpNPSJ9LCJzaWduYXR1cmUiOiJFSkI3VkQxdTJKeUpBcDBEbFE0THA3K002cktKVlYyMlJCVzVzY1J2Q1JYa1IwRC9uT2lUcFoxQzVVMFRteUZiSUltZWh5WWdacVZ0bk51YlpFWGREUT09In0sImU1MDlkZTJjNzI2YTNjZGU1ZjFjZDVhNmVjMDk2NTEzMmU5MTA0NDVlZjU5YzE5NzVjNDFlNjgzYWJkNjdlOTciXX0="
+      },
+      "message": "{\"188947c9f7d24199725586a1bb0205b1378b00af964c6625e8670084def639fe\":[\"recoveryKey\",{\"keys\":{\"signingKey\":\"MUaGBAKaUuJnYYZtYGr0p9TEaMhBOJ6CEepU6pl5gT8=\",\"encryptionKey\":\"SXLRhVgOdYC1dwPJmJU6xmVtFasBR4F4AAnKbAYId3Y=\"},\"signature\":\"7JDCX3Ge1ZAHTULs7L3VeZKrSuoTD82hrs9Pm72upJSCCq552qMEPjplKPgTopNMKjZ2CoABa3SpQMiIc2SOBg==\"},\"82c207b011dfb80ee516d1d87abbd75742ab4f86140fffa1d15c24385073e832\"],\"82c207b011dfb80ee516d1d87abbd75742ab4f86140fffa1d15c24385073e832\":[\"recoveryKey\",{\"keys\":{\"signingKey\":\"XQXCwM/u2WbH81BGxgZI1/Ql0ixcqtvs3LKUiLsob5g=\",\"encryptionKey\":\"7a3HW/OsIx3QGILHy3pbwfvk0H0emhU97bvWksWndjM=\"},\"signature\":\"EJB7VD1u2JyJAp0DlQ4Lp7+M6rKJVV22RBW5scRvCRXkR0D/nOiTpZ1C5U0TmyFbIImehyYgZqVtnNubZEXdDQ==\"},\"e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97\"]}"
+    },
+    {
+      "name": "order-mutated-json",
+      "expect": "reject",
+      "description": "The same two chain entries in reversed object order, keeping the original signature: JSON bytes are the signed contract.",
+      "trustedRoot": {
+        "e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97": [
+          "root",
+          {
+            "keys": {
+              "signingKey": "LPl+luczztwG/sYgEOzKJLUSt8TSYMKUxdhqkXF3KGY=",
+              "encryptionKey": "6bJdqolh7LPIgEfS8hwYECxaCIl2ylEditFM71JE6Fc="
+            },
+            "signature": "qvxOyXG0O9V8+6R0NnM2wpTQG0eZesMRY7CBvERxmK/QWGmQlzjUWSEXjrSjZtMKuuwAY0IbHTVHewVSZiWRAA=="
+          }
+        ]
+      },
+      "replacingPubkey": {
+        "keys": {
+          "signingKey": "MUaGBAKaUuJnYYZtYGr0p9TEaMhBOJ6CEepU6pl5gT8=",
+          "encryptionKey": "SXLRhVgOdYC1dwPJmJU6xmVtFasBR4F4AAnKbAYId3Y="
+        },
+        "signature": "7JDCX3Ge1ZAHTULs7L3VeZKrSuoTD82hrs9Pm72upJSCCq552qMEPjplKPgTopNMKjZ2CoABa3SpQMiIc2SOBg=="
+      },
+      "signedReplacingTrustChain": {
+        "data": "9tIEtHNrSdD6gyPFq6IVsPnUy9FSv9lX6w3UnMH4j6gqbCklA4oW64PfOsD/z8m/zs24dMUlGLmIGIsqNKH7CHsiODJjMjA3YjAxMWRmYjgwZWU1MTZkMWQ4N2FiYmQ3NTc0MmFiNGY4NjE0MGZmZmExZDE1YzI0Mzg1MDczZTgzMiI6WyJyZWNvdmVyeUtleSIseyJrZXlzIjp7InNpZ25pbmdLZXkiOiJYUVhDd00vdTJXYkg4MUJHeGdaSTEvUWwwaXhjcXR2czNMS1VpTHNvYjVnPSIsImVuY3J5cHRpb25LZXkiOiI3YTNIVy9Pc0l4M1FHSUxIeTNwYndmdmswSDBlbWhVOTdidldrc1duZGpNPSJ9LCJzaWduYXR1cmUiOiJFSkI3VkQxdTJKeUpBcDBEbFE0THA3K002cktKVlYyMlJCVzVzY1J2Q1JYa1IwRC9uT2lUcFoxQzVVMFRteUZiSUltZWh5WWdacVZ0bk51YlpFWGREUT09In0sImU1MDlkZTJjNzI2YTNjZGU1ZjFjZDVhNmVjMDk2NTEzMmU5MTA0NDVlZjU5YzE5NzVjNDFlNjgzYWJkNjdlOTciXSwiMTg4OTQ3YzlmN2QyNDE5OTcyNTU4NmExYmIwMjA1YjEzNzhiMDBhZjk2NGM2NjI1ZTg2NzAwODRkZWY2MzlmZSI6WyJyZWNvdmVyeUtleSIseyJrZXlzIjp7InNpZ25pbmdLZXkiOiJNVWFHQkFLYVV1Sm5ZWVp0WUdyMHA5VEVhTWhCT0o2Q0VlcFU2cGw1Z1Q4PSIsImVuY3J5cHRpb25LZXkiOiJTWExSaFZnT2RZQzFkd1BKbUpVNnhtVnRGYXNCUjRGNEFBbktiQVlJZDNZPSJ9LCJzaWduYXR1cmUiOiI3SkRDWDNHZTFaQUhUVUxzN0wzVmVaS3JTdW9URDgyaHJzOVBtNzJ1cEpTQ0NxNTUycU1FUGpwbEtQZ1RvcE5NS2paMkNvQUJhM1NwUU1pSWMyU09CZz09In0sIjgyYzIwN2IwMTFkZmI4MGVlNTE2ZDFkODdhYmJkNzU3NDJhYjRmODYxNDBmZmZhMWQxNWMyNDM4NTA3M2U4MzIiXX0="
+      },
+      "message": "{\"82c207b011dfb80ee516d1d87abbd75742ab4f86140fffa1d15c24385073e832\":[\"recoveryKey\",{\"keys\":{\"signingKey\":\"XQXCwM/u2WbH81BGxgZI1/Ql0ixcqtvs3LKUiLsob5g=\",\"encryptionKey\":\"7a3HW/OsIx3QGILHy3pbwfvk0H0emhU97bvWksWndjM=\"},\"signature\":\"EJB7VD1u2JyJAp0DlQ4Lp7+M6rKJVV22RBW5scRvCRXkR0D/nOiTpZ1C5U0TmyFbIImehyYgZqVtnNubZEXdDQ==\"},\"e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97\"],\"188947c9f7d24199725586a1bb0205b1378b00af964c6625e8670084def639fe\":[\"recoveryKey\",{\"keys\":{\"signingKey\":\"MUaGBAKaUuJnYYZtYGr0p9TEaMhBOJ6CEepU6pl5gT8=\",\"encryptionKey\":\"SXLRhVgOdYC1dwPJmJU6xmVtFasBR4F4AAnKbAYId3Y=\"},\"signature\":\"7JDCX3Ge1ZAHTULs7L3VeZKrSuoTD82hrs9Pm72upJSCCq552qMEPjplKPgTopNMKjZ2CoABa3SpQMiIc2SOBg==\"},\"82c207b011dfb80ee516d1d87abbd75742ab4f86140fffa1d15c24385073e832\"]}"
+    },
+    {
+      "name": "malformed-entry-shape",
+      "expect": "reject",
+      "description": "Correctly signed chain whose recoveryKey tuple has 2 elements instead of 3: signature is valid, the wire shape is not.",
+      "trustedRoot": {
+        "e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97": [
+          "root",
+          {
+            "keys": {
+              "signingKey": "LPl+luczztwG/sYgEOzKJLUSt8TSYMKUxdhqkXF3KGY=",
+              "encryptionKey": "6bJdqolh7LPIgEfS8hwYECxaCIl2ylEditFM71JE6Fc="
+            },
+            "signature": "qvxOyXG0O9V8+6R0NnM2wpTQG0eZesMRY7CBvERxmK/QWGmQlzjUWSEXjrSjZtMKuuwAY0IbHTVHewVSZiWRAA=="
+          }
+        ]
+      },
+      "replacingPubkey": {
+        "keys": {
+          "signingKey": "MUaGBAKaUuJnYYZtYGr0p9TEaMhBOJ6CEepU6pl5gT8=",
+          "encryptionKey": "SXLRhVgOdYC1dwPJmJU6xmVtFasBR4F4AAnKbAYId3Y="
+        },
+        "signature": "7JDCX3Ge1ZAHTULs7L3VeZKrSuoTD82hrs9Pm72upJSCCq552qMEPjplKPgTopNMKjZ2CoABa3SpQMiIc2SOBg=="
+      },
+      "signedReplacingTrustChain": {
+        "data": "JQhL60BKyxSApXqctDsT3hIsCR2ewUPZPY1+OtjMDB2lFXUieoN8rbwLXJn4khiTYeaItXdKyVEGiKYYYyc2AnsiMTg4OTQ3YzlmN2QyNDE5OTcyNTU4NmExYmIwMjA1YjEzNzhiMDBhZjk2NGM2NjI1ZTg2NzAwODRkZWY2MzlmZSI6WyJyZWNvdmVyeUtleSIseyJrZXlzIjp7InNpZ25pbmdLZXkiOiJNVWFHQkFLYVV1Sm5ZWVp0WUdyMHA5VEVhTWhCT0o2Q0VlcFU2cGw1Z1Q4PSIsImVuY3J5cHRpb25LZXkiOiJTWExSaFZnT2RZQzFkd1BKbUpVNnhtVnRGYXNCUjRGNEFBbktiQVlJZDNZPSJ9LCJzaWduYXR1cmUiOiI3SkRDWDNHZTFaQUhUVUxzN0wzVmVaS3JTdW9URDgyaHJzOVBtNzJ1cEpTQ0NxNTUycU1FUGpwbEtQZ1RvcE5NS2paMkNvQUJhM1NwUU1pSWMyU09CZz09In1dfQ=="
+      },
+      "message": "{\"188947c9f7d24199725586a1bb0205b1378b00af964c6625e8670084def639fe\":[\"recoveryKey\",{\"keys\":{\"signingKey\":\"MUaGBAKaUuJnYYZtYGr0p9TEaMhBOJ6CEepU6pl5gT8=\",\"encryptionKey\":\"SXLRhVgOdYC1dwPJmJU6xmVtFasBR4F4AAnKbAYId3Y=\"},\"signature\":\"7JDCX3Ge1ZAHTULs7L3VeZKrSuoTD82hrs9Pm72upJSCCq552qMEPjplKPgTopNMKjZ2CoABa3SpQMiIc2SOBg==\"}]}"
+    },
+    {
+      "name": "cyclic-chain",
+      "expect": "reject",
+      "description": "Validly cross-signed cycle A -> B -> A. Go must terminate and reject.",
+      "trustedRoot": {
+        "e509de2c726a3cde5f1cd5a6ec0965132e910445ef59c1975c41e683abd67e97": [
+          "root",
+          {
+            "keys": {
+              "signingKey": "LPl+luczztwG/sYgEOzKJLUSt8TSYMKUxdhqkXF3KGY=",
+              "encryptionKey": "6bJdqolh7LPIgEfS8hwYECxaCIl2ylEditFM71JE6Fc="
+            },
+            "signature": "qvxOyXG0O9V8+6R0NnM2wpTQG0eZesMRY7CBvERxmK/QWGmQlzjUWSEXjrSjZtMKuuwAY0IbHTVHewVSZiWRAA=="
+          }
+        ]
+      },
+      "replacingPubkey": {
+        "keys": {
+          "signingKey": "BjF0Tqi4IJaOmoO3QWB9gyWoeYLWCwiHd4x/acn/2KA=",
+          "encryptionKey": "xBB9X9cwf3msyJRFJfMHNjq/0pdPsVFhpRoFV1eFt0I="
+        },
+        "signature": "BMa9HpZnh34IyO/KixA8Vx8iigBb7k41y7+SPsNLyWE2Unyca1gA5DpTm3cLoJg2yldou7BBW3duUEsHNynyBg=="
+      },
+      "signedReplacingTrustChain": {
+        "data": "u+dAVXe8vnoiVf0fZnx+Vk+D3wOifAIZBeV8hoOMX0oNGuJDSE6bdH5kp0YTD0o5JgFBnPs6VVvqQAv+GiVeDnsiZDAxYzMxNzNjN2I3MDJmMGIyNmU1MTgwOTk1MGIwY2RlZjAwMjEzZjM2MGVkNDU1NTgzMjE4YzMyZmY2MTRkMiI6WyJyZWNvdmVyeUtleSIseyJrZXlzIjp7InNpZ25pbmdLZXkiOiJCakYwVHFpNElKYU9tb08zUVdCOWd5V29lWUxXQ3dpSGQ0eC9hY24vMktBPSIsImVuY3J5cHRpb25LZXkiOiJ4QkI5WDljd2YzbXN5SlJGSmZNSE5qcS8wcGRQc1ZGaHBSb0ZWMWVGdDBJPSJ9LCJzaWduYXR1cmUiOiJCTWE5SHBabmgzNEl5Ty9LaXhBOFZ4OGlpZ0JiN2s0MXk3K1NQc05MeVdFMlVueWNhMWdBNURwVG0zY0xvSmcyeWxkb3U3QkJXM2R1VUVzSE55bnlCZz09In0sIjUxNzUxNWM1NzAyMTI2N2EwYTg0NzQ4ZjYwMjk4ZDA1YWE5YzRlZDJiMWU0MTQ5NmFlNTUzMWQxYzNiNGU2YzQiXSwiNTE3NTE1YzU3MDIxMjY3YTBhODQ3NDhmNjAyOThkMDVhYTljNGVkMmIxZTQxNDk2YWU1NTMxZDFjM2I0ZTZjNCI6WyJyZWNvdmVyeUtleSIseyJrZXlzIjp7InNpZ25pbmdLZXkiOiJveUkvNitUZVNNUkpGOTYvM3pWWVI0VW9sRS9pYVRlTFBkTjllYkZFeXhrPSIsImVuY3J5cHRpb25LZXkiOiJETENkTkxCZTVPdGNDbCttOGlZR1JqcEZQT3pkNDFST2FjbEtrRGQ4dUVrPSJ9LCJzaWduYXR1cmUiOiJDTWVUK0I1ZE9JbDI5MEsxWFl2OURkdzczODQzRE5FUzFNVktydFAwRE9IQkVvU2QrKzVOdDRTQURZdjVMVTkyVmVuTXlqaXB0RlJyd3l1MjJDZ2NDQT09In0sImQwMWMzMTczYzdiNzAyZjBiMjZlNTE4MDk5NTBiMGNkZWYwMDIxM2YzNjBlZDQ1NTU4MzIxOGMzMmZmNjE0ZDIiXX0="
+      },
+      "message": "{\"d01c3173c7b702f0b26e51809950b0cdef00213f360ed455583218c32ff614d2\":[\"recoveryKey\",{\"keys\":{\"signingKey\":\"BjF0Tqi4IJaOmoO3QWB9gyWoeYLWCwiHd4x/acn/2KA=\",\"encryptionKey\":\"xBB9X9cwf3msyJRFJfMHNjq/0pdPsVFhpRoFV1eFt0I=\"},\"signature\":\"BMa9HpZnh34IyO/KixA8Vx8iigBb7k41y7+SPsNLyWE2Unyca1gA5DpTm3cLoJg2yldou7BBW3duUEsHNynyBg==\"},\"517515c57021267a0a84748f60298d05aa9c4ed2b1e41496ae5531d1c3b4e6c4\"],\"517515c57021267a0a84748f60298d05aa9c4ed2b1e41496ae5531d1c3b4e6c4\":[\"recoveryKey\",{\"keys\":{\"signingKey\":\"oyI/6+TeSMRJF96/3zVYR4UolE/iaTeLPdN9ebFEyxk=\",\"encryptionKey\":\"DLCdNLBe5OtcCl+m8iYGRjpFPOzd41ROaclKkDd8uEk=\"},\"signature\":\"CMeT+B5dOIl290K1XYv9Ddw73843DNES1MVKrtP0DOHBEoSd++5Nt4SADYv5LU92VenMyjiptFRrwyu22CgcCA==\"},\"d01c3173c7b702f0b26e51809950b0cdef00213f360ed455583218c32ff614d2\"]}"
+    }
+  ]
+}

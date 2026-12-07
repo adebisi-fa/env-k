@@ -1,0 +1,10 @@
+{
+  "group": "logs",
+  "id": "host-logs",
+  "argv": [
+    "logs",
+    "--host"
+  ],
+  "note": "community API rejects the CLI payload: error text is not a cross-implementation contract",
+  "skipStderr": true
+}

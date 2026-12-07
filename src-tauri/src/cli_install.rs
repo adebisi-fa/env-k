@@ -353,33 +353,53 @@ fn target_triple() -> Option<&'static str> {
     }
 }
 
+/// Bundled sidecar file names for a tool, in resolution order. Tauri strips
+/// the target triple from `externalBin` files when it packages them, so a
+/// packaged build ships the bare `envkey-cli[.exe]`; `tauri dev` and the
+/// `binaries/` staging dir keep the triple-suffixed name.
+fn sidecar_names(tool: Tool, triple: &str) -> [String; 2] {
+    let ext = if cfg!(windows) { ".exe" } else { "" };
+    [
+        format!("{}{ext}", sidecar_stem(tool)),
+        format!("{}-{triple}{ext}", sidecar_stem(tool)),
+    ]
+}
+
 /// Bundled sidecar source for a tool, resolved in order:
-/// 1. next to the running exe — packaged builds (Tauri `externalBin`
-///    sidecars are bundled beside the main binary) and `tauri dev` (the
-///    CLI copies them into `target/debug`);
+/// 1. next to the running exe, packaged bare name then dev triple name —
+///    packaged builds (Tauri `externalBin` sidecars are bundled beside the
+///    main binary, triple stripped) and `tauri dev` (the CLI copies the
+///    triple-named file into `target/debug`);
 /// 2. `src-tauri/binaries/` via compile-time `CARGO_MANIFEST_DIR` — plain
-///    `cargo test` / `cargo run` from the source tree.
+///    `cargo test` / `cargo run` from the source tree (triple name, and the
+///    bare name if someone staged one).
 /// `None` when the host triple is unsupported or the file is absent.
 pub fn sidecar_path(tool: Tool) -> Option<PathBuf> {
     let triple = target_triple()?;
-    let name = format!(
-        "{}-{triple}{}",
-        sidecar_stem(tool),
-        if cfg!(windows) { ".exe" } else { "" }
-    );
-    if let Some(exe_dir) = std::env::current_exe()
+    let exe_dir = std::env::current_exe()
         .ok()
-        .and_then(|exe| exe.parent().map(Path::to_path_buf))
-    {
-        let packaged = exe_dir.join(&name);
-        if packaged.exists() {
-            return Some(packaged);
+        .and_then(|exe| exe.parent().map(Path::to_path_buf));
+    let dev_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries");
+    sidecar_path_in(exe_dir.as_deref(), &dev_dir, tool, triple)
+}
+
+/// Injectible core of [`sidecar_path`] (hermetic tests).
+fn sidecar_path_in(
+    exe_dir: Option<&Path>,
+    dev_dir: &Path,
+    tool: Tool,
+    triple: &str,
+) -> Option<PathBuf> {
+    let names = sidecar_names(tool, triple);
+    for dir in exe_dir.into_iter().chain(std::iter::once(dev_dir)) {
+        for name in &names {
+            let candidate = dir.join(name);
+            if candidate.exists() {
+                return Some(candidate);
+            }
         }
     }
-    let dev = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("binaries")
-        .join(&name);
-    dev.exists().then_some(dev)
+    None
 }
 
 /// Install target dir — `~/bin` on all platforms (controller ruling: the
@@ -1974,6 +1994,74 @@ mod tests {
         )
         .unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), b"fake-new-cli");
+    }
+
+    /// Unique scratch dir for sidecar-resolution tests.
+    fn scratch_dir(tag: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "envk-cli-install-{}-{}-{tag}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn cli_file_name(name: &str) -> String {
+        if cfg!(windows) {
+            format!("{name}.exe")
+        } else {
+            name.to_string()
+        }
+    }
+
+    /// The packaged bundle ships the bare name (Tauri strips the triple);
+    /// `tauri dev` / the binaries dir keep the triple name. Both must resolve,
+    /// and packaging resolves the bare name first.
+    #[test]
+    fn sidecar_path_resolves_packaged_bare_and_dev_triple_names() {
+        let triple = "x86_64-unknown-linux-gnu";
+        let exe_dir = scratch_dir("exe");
+        let dev_dir = scratch_dir("dev");
+
+        // Packaged: bare name only beside the exe (the bug being fixed).
+        let bare = exe_dir.join(cli_file_name("envkey-cli"));
+        std::fs::write(&bare, b"bare").unwrap();
+        assert_eq!(
+            sidecar_path_in(Some(&exe_dir), &dev_dir, Tool::Cli, triple),
+            Some(bare.clone())
+        );
+
+        // Dev: triple name beside the exe.
+        std::fs::remove_file(&bare).unwrap();
+        let triple_name = exe_dir.join(cli_file_name(&format!("envkey-cli-{triple}")));
+        std::fs::write(&triple_name, b"triple").unwrap();
+        assert_eq!(
+            sidecar_path_in(Some(&exe_dir), &dev_dir, Tool::Cli, triple),
+            Some(triple_name.clone())
+        );
+
+        // cargo run/test: the binaries staging dir (triple name).
+        std::fs::remove_file(&triple_name).unwrap();
+        let staged = dev_dir.join(cli_file_name(&format!("envkey-cli-{triple}")));
+        std::fs::write(&staged, b"staged").unwrap();
+        assert_eq!(
+            sidecar_path_in(Some(&exe_dir), &dev_dir, Tool::Cli, triple),
+            Some(staged)
+        );
+
+        // Both present: the packaged bare name wins.
+        std::fs::write(&bare, b"bare").unwrap();
+        assert_eq!(
+            sidecar_path_in(Some(&exe_dir), &dev_dir, Tool::Cli, triple),
+            Some(bare)
+        );
+
+        let _ = std::fs::remove_dir_all(&exe_dir);
+        let _ = std::fs::remove_dir_all(&dev_dir);
     }
 
     /// Optional smoke (brief): the real `http_fetch` (reqwest) against a

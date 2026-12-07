@@ -1,0 +1,14 @@
+{
+  "group": "envs",
+  "id": "export",
+  "argv": [
+    "envs",
+    "export",
+    "parity-app",
+    "development",
+    "/sandbox/export.json"
+  ],
+  "artifacts": [
+    "/sandbox/export.json"
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "group": "accounts",
+  "id": "list",
+  "argv": [
+    "accounts",
+    "list"
+  ]
+}

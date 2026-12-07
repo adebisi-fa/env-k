@@ -1,0 +1,8 @@
+{
+  "group": "completion",
+  "id": "check",
+  "argv": [
+    "completion",
+    "check"
+  ]
+}

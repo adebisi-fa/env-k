@@ -1,0 +1,1 @@
+EnvKey core process is running.

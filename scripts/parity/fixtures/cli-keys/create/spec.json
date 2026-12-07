@@ -1,0 +1,12 @@
+{
+  "group": "cli-keys",
+  "id": "create",
+  "argv": [
+    "cli-keys",
+    "create",
+    "parity-cli-key",
+    "Basic User"
+  ],
+  "note": "2.5.0 -1 device-limit error path: exit code + stdout are the oracle",
+  "skipStderr": true
+}

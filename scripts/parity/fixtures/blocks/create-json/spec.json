@@ -1,0 +1,10 @@
+{
+  "group": "blocks",
+  "id": "create-json",
+  "argv": [
+    "blocks",
+    "create",
+    "parity-block-three",
+    "--json"
+  ]
+}

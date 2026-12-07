@@ -1,0 +1,8 @@
+{
+  "group": "accounts",
+  "id": "device-settings",
+  "argv": [
+    "accounts",
+    "device-settings"
+  ]
+}

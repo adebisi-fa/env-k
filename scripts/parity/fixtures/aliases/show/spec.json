@@ -1,0 +1,9 @@
+{
+  "group": "aliases",
+  "id": "show",
+  "argv": [
+    "show",
+    "parity-app",
+    "development"
+  ]
+}

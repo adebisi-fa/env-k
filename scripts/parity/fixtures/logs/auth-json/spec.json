@@ -1,0 +1,10 @@
+{
+  "group": "logs",
+  "id": "auth-json",
+  "argv": [
+    "logs",
+    "--auth",
+    "--json"
+  ],
+  "note": "org-scope read with loggableTypes filter (community API schema requires it); --json sets pageSize 100"
+}

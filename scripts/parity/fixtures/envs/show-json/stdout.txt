@@ -1,0 +1,1 @@
+{"ok":true,"envs":{"<uuid>":{"variables":{"PARITY_KEY1":{"val":"parity-value-1"},"PARITY_KEY2":{"val":"parity-value-2"},"PARITY_KEY3":{"val":"parity-value-3"}},"inherits":{}}},"pending":null}

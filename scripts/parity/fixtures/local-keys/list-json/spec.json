@@ -1,0 +1,10 @@
+{
+  "group": "local-keys",
+  "id": "list-json",
+  "argv": [
+    "local-keys",
+    "list",
+    "parity-app",
+    "--json"
+  ]
+}

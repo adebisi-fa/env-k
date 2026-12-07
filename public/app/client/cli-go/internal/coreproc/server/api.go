@@ -1,0 +1,146 @@
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/envkey/envkey/public/sdks/envkey-source/crypto"
+)
+
+const defaultAPIHost = "api-v2.envkey.com"
+
+// apiPoster is the remote API seam. Production uses apiClient; tests inject
+// canned API responses.
+type apiPoster interface {
+	postAPIAction(store *stateStore, accountID string, actionType string, payload any, client any, loggableTypes []string, graphUpdatedAt any, extraMeta map[string]any) (map[string]any, error)
+}
+
+// apiClient posts EnvKey API actions from the core process, mirroring
+// core_process/src/lib/actions/index.ts + handler.ts auth meta construction.
+type apiClient struct {
+	http *http.Client
+}
+
+func newAPIClient() *apiClient {
+	return &apiClient{http: &http.Client{Timeout: 2 * time.Minute}}
+}
+
+type apiError struct {
+	Message string
+	Code    int
+	Body    map[string]any
+}
+
+func (e *apiError) Error() string {
+	return e.Message
+}
+
+func (s *stateStore) signedAuthParams(accountID string) (map[string]any, error) {
+	token, userID, orgID, deviceID, _ := s.authIDs(accountID)
+	if token == "" {
+		return nil, errors.New("Action requires authentication.")
+	}
+	privkey, err := s.accountPrivkey(accountID)
+	if err != nil {
+		return nil, err
+	}
+	signature, err := crypto.SignJsonDetached([]string{token, userID, orgID, deviceID}, privkey)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"type":      "tokenAuthParams",
+		"token":     token,
+		"userId":    userID,
+		"orgId":     orgID,
+		"deviceId":  deviceID,
+		"signature": signature,
+	}, nil
+}
+
+func (s *stateStore) hostURL(accountID string) string {
+	_, _, _, _, host := s.authIDs(accountID)
+	if host == "" {
+		host = defaultAPIHost
+	}
+	return "https://" + host
+}
+
+// postAPIAction sends one API request with the TS meta shape. graphUpdatedAt
+// is only included for graphAction requests (the API rejects stale graphs by
+// comparing it).
+func (a *apiClient) postAPIAction(
+	store *stateStore,
+	accountID string,
+	actionType string,
+	payload any,
+	client any,
+	loggableTypes []string,
+	graphUpdatedAt any,
+	extraMeta map[string]any,
+) (map[string]any, error) {
+	auth, err := store.signedAuthParams(accountID)
+	if err != nil {
+		return nil, err
+	}
+	meta := map[string]any{
+		"auth":   auth,
+		"client": client,
+	}
+	for i, key := range []string{"loggableType", "loggableType2", "loggableType3", "loggableType4"} {
+		if i < len(loggableTypes) && loggableTypes[i] != "" {
+			meta[key] = loggableTypes[i]
+		}
+	}
+	if graphUpdatedAt != nil {
+		meta["graphUpdatedAt"] = graphUpdatedAt
+	}
+	for k, v := range extraMeta {
+		meta[k] = v
+	}
+	body := map[string]any{
+		"type":    actionType,
+		"payload": payload,
+		"meta":    meta,
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequest(http.MethodPost, store.hostURL(accountID)+"/action", bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := a.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	respBody, err := io.ReadAll(res.Body)
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode == http.StatusNotModified {
+		return map[string]any{"type": "notModified", "status": json.Number("304")}, nil
+	}
+	parsed, err := decodeJSONMap(respBody)
+	if err != nil {
+		return nil, fmt.Errorf("API %s: invalid JSON response: %w", actionType, err)
+	}
+	if res.StatusCode >= 400 {
+		msg := fmt.Sprintf("API %s failed with status %d", actionType, res.StatusCode)
+		if e, ok := parsed["error"].(map[string]any); ok {
+			if m, ok := e["message"].(string); ok && m != "" {
+				msg = m
+			}
+		}
+		return nil, &apiError{Message: msg, Code: res.StatusCode, Body: parsed}
+	}
+	return parsed, nil
+}

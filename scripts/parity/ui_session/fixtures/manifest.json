@@ -1,0 +1,111 @@
+{
+  "description": "Recorded desktop UI (Tauri) session against the frozen TS core process, replayed against the Go core process.",
+  "recorder": "public/app/client/core_process/src/lib/ui_trace.ts (ENVK_UI_TRACE_FILE)",
+  "recordedWith": {
+    "coreProcess": "TS CLI 2.5.0 (frozen oracle)",
+    "desktop": "envk 3.0.0 (Tauri debug build, task 4.1 shell)"
+  },
+  "fixtureState": {
+    "db": "state/db-after-invite.sql",
+    "deviceState": [
+      "state/envkey-file-store.json",
+      "state/envkey-keystore-fallback.json"
+    ],
+    "defaults": "state/default-state.json",
+    "configKeyHashes": "fixtures/config-key-hashes.json"
+  },
+  "steps": [
+    {
+      "step": 1,
+      "phase": "read-state",
+      "request": "GET /state?clientId=fbd35a71-b7c8-4e9e-8463-5489e036ec58",
+      "status": 200
+    },
+    {
+      "step": 2,
+      "phase": "read-state",
+      "request": "GET /state?clientId=d4b8c91e-7721-414e-9ead-b0195297f02e",
+      "status": 200
+    },
+    {
+      "step": 3,
+      "phase": "select",
+      "request": "POST /action",
+      "status": 200
+    },
+    {
+      "step": 4,
+      "phase": "login-bootstrap",
+      "request": "POST /action",
+      "status": 200
+    },
+    {
+      "step": 5,
+      "phase": "read-state",
+      "request": "GET /state?clientId=d4b8c91e-7721-414e-9ead-b0195297f02e&accountIdOrCliKey=531f8de8-8fa6-4fa3-8df0-de4e06714ef6",
+      "status": 200
+    },
+    {
+      "step": 6,
+      "phase": "read-vars",
+      "request": "POST /action",
+      "status": 200
+    },
+    {
+      "step": 7,
+      "phase": "select",
+      "request": "POST /action",
+      "status": 200
+    },
+    {
+      "step": 8,
+      "phase": "write-var",
+      "request": "POST /action",
+      "status": 200
+    },
+    {
+      "step": 9,
+      "phase": "commit",
+      "request": "POST /action",
+      "status": 200
+    }
+  ],
+  "actionSteps": [
+    {
+      "step": 3,
+      "action": "envkey/client/SET_UI_LAST_SELECTED_URL",
+      "phase": "select"
+    },
+    {
+      "step": 4,
+      "action": "envkey/client/REFRESH_SESSION",
+      "phase": "login-bootstrap"
+    },
+    {
+      "step": 6,
+      "action": "envkey/client/FETCH_ENVS",
+      "phase": "read-vars"
+    },
+    {
+      "step": 7,
+      "action": "envkey/client/SET_UI_LAST_SELECTED_URL",
+      "phase": "select"
+    },
+    {
+      "step": 8,
+      "action": "envkey/client/UPDATE_ENTRY_VAL",
+      "phase": "write-var"
+    },
+    {
+      "step": 9,
+      "action": "envkey/client/COMMIT_ENVS",
+      "phase": "commit"
+    }
+  ],
+  "websocket": {
+    "file": "fixtures/ws-messages.jsonl",
+    "count": 13,
+    "replayed": false,
+    "note": "WS messages are recorded for completeness. The recorded UI steps converge through HTTP responses (the UI applies action diffs); WS state push remains task 4.3."
+  }
+}

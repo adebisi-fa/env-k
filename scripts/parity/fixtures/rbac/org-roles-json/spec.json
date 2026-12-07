@@ -1,0 +1,9 @@
+{
+  "group": "rbac",
+  "id": "org-roles-json",
+  "argv": [
+    "rbac",
+    "org-roles",
+    "--json"
+  ]
+}

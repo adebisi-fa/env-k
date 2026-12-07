@@ -1,0 +1,1 @@
+{"ok":true,"apps":[{"id":"<uuid>","name":"parity-app","appRole":{"id":"<uuid>","name":"Org Owner"}}]}

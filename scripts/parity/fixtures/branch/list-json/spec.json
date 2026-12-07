@@ -1,0 +1,11 @@
+{
+  "group": "branch",
+  "id": "list-json",
+  "argv": [
+    "branch",
+    "list",
+    "parity-app",
+    "development",
+    "--json"
+  ]
+}

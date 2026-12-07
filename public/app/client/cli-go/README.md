@@ -1,0 +1,589 @@
+# cli-go — Go port of the EnvKey CLI
+
+The CLI this repository releases. User-facing install and usage live in the
+[repo README](../../../../README.md); TypeScript-CLI users should read
+[docs/cli-migration.md](../../../../docs/cli-migration.md). This document is the
+port's engineering record.
+
+The port landed in `openspec/changes/port-cli-to-go`: task 3.1 provides the
+cobra scaffold, readers for the frozen TS CLI 2.5.0 on-disk/keyring state, the
+shared `--json` (auto-mode) output plumbing, and `envk whoami`. Task 3.2 adds
+the read-oriented command clusters behind the parity fixtures; task 3.3 adds the
+write-oriented clusters; task 3.4 completes the corpus-gated command surface and
+passes the FULL corpus gate on the Go binary. Tasks 4.x–6.x add the Go core
+process, desktop sidecar, signed releases, and this documentation cutover. No
+`cli-v*` release has been published yet.
+
+`whoami` has **no TS CLI counterpart** (grepped `public/app/client/cli/src`);
+it is a plan-mandated fork addition. Its compatibility proof is a state
+snapshot created by the TS CLI and read by Go, not a differential stdout
+capture.
+
+## Commands ported (tasks 3.2 – 3.4)
+
+| group | commands | parity fixtures |
+|-------|----------|-----------------|
+| accounts | `accounts list` (aliases `accounts`, `account`), `accounts device-settings` | `accounts/{list,list-json,device-settings}` |
+| org | `org settings` | `org/settings` |
+| apps | `apps list`, `apps collaborators` (alias `people`), `apps create [name] --dir`, `apps grant-access [app] [person-or-team] [app-role]` | `apps/{list,list-json,create,create-json,collaborators,collaborators-json,grant-access-json}` |
+| blocks | `blocks create [name]`; `blocks list` matches the oracle's crash contract (see gaps) | `blocks/{list,create,create-json}` |
+| branch | `branch list [app-or-block] [parent-environment]`, `branch create [app-or-block] [parent-environment] [name]` (aliases `branches`) | `branch/{list,list-json,create}` |
+| envs writes | `envs set`, `envs commit`, `envs export`, `envs import` | `envs/{set,commit,export,import,import-json}` |
+| envs reads | `envs list`, `envs show` | `envs/{ls,ls-json,show,show-json}` |
+| teams | `teams list` (aliases `teams`, `team`), `teams create` (no community-API handler; gap) | `teams/{list,list-json}` |
+| users | `users list` (aliases `users`, `user`, `people`, `person`) | `users/{list,list-json}` |
+| devices | `devices list [person] --mine` (aliases `devices`, `device`) | `devices/{list,list-json}` |
+| rbac | `rbac org-roles`, `rbac app-roles`, `rbac environment-roles` | `rbac/{org-roles,org-roles-json,app-roles,environment-roles}` |
+| logs | `logs` (`--auth`, `--host`, page/filter flags) | `logs/{auth-json,host-logs}` |
+| archives | `archives export` | `archives/{export,export-json}` |
+| aliases | top-level `show` (same handler as `envs show`), plus `set`/`commit`/`export`/`import` for the ported env commands | `aliases/{show,show-json}` |
+| cli-keys | `cli-keys list` (aliases `cli-keys`, `cli-key`), `cli-keys create [name] [role]` | `cli-keys/{list,list-json,create}` |
+| completion | `completion check` | `completion/check` |
+| core | `core start`, `core stop`, `core status`, `core restart`, `core token` (fork addition) | `core/status` |
+| hosts | `hosts resync-failover` (alias `host`) | `hosts/resync-failover` |
+| init | `init [app]` (attach existing app) | `init/{attach-app,attach-app-json}` |
+| local-keys | `local-keys list [app]`, `local-keys create [app] [environment] [key-name]` (alias `local-key`) | `local-keys/{list,list-json,create}` |
+| servers | `servers list [app]`, `servers create [app] [environment] [server-name]` (alias `server`) | `servers/{list,list-json,create}` |
+| versions | `versions list [app-or-block] [environment]` | `versions/{list,list-json}` |
+
+`accounts accept-invite` is still unported; parity setup runs it with the TS
+oracle (the oracle is not shipped).
+
+## Unported in this release
+
+The corpus-gated surface is complete, but the Go CLI is not yet a full
+replacement. Explicitly unported:
+
+- `completion install` / `uninstall` (yargs' generated script rewrites shell rc
+  files; only the read-only `check` is ported);
+- `core report-error` (external log upload; the lifecycle commands are ported);
+- `hosts destroy` (only `hosts resync-failover`);
+- the interactive `init` create-new-app / choose-app flow (only attaching an
+  existing app);
+- `versions show` / `revert` / `diffs` / `commit-diffs` (only `versions
+  list`);
+- the top-level aliases that map to unported commands: `sign-in`, `sign-out`,
+  `accept-invite`, `lock`, `unlock`, `pending`, `reset`, `checkout`,
+  `invite`, `authorize-device` (`show`, `set`, `commit`, `export`, `import`
+  are registered);
+- other members of the gated groups not listed above (for example `apps
+  delete`, `blocks connect`, `branch delete`, `teams add-member`, `users
+  invite`, `devices authorize`) remain later clusters;
+- local-override/override-user paths (`envs show/set/commit`, `versions list`)
+  are rejected explicitly until locals are ported; prompts are
+  non-interactive (missing positionals fail with the TS auto-mode prompt
+  error);
+- CLI-key authentication (`--cli-envkey` / `CLI_ENVKEY`): the flags exist for
+  parity but fail before any work — "CLI-key authentication is not supported in
+  this build; use a user account";
+- write-path crypto beyond the recorded session: the 2.x envelope,
+  signed-payload, key-rotation, signed-grant and recovery primitives are
+  library-proven, but the core's write paths only wire the recorded session
+  (env fetch/edit/commit). Creating new environments and granting keys are not
+  end-to-end proven; a follow-up entry in `tasks.md` tracks wiring the
+  envelope/signed payloads into the core write paths.
+
+## Core-process architecture
+
+The Go CLI does **not** reimplement client state. It speaks the documented
+core-process HTTP protocol (`docs/core-process-api.md`) exactly like the TS CLI:
+
+- `GET /alive` on 19049 then 19047 to find the running core process;
+- `GET /state?clientId=<uuid>[&accountIdOrCliKey=<id>]` for client/account state;
+- `POST /action {action, context:{client:{clientName:"cli",clientVersion:"2.5.0"},
+  accountIdOrCliKey, clientId}}` for `REFRESH_SESSION`, `FETCH_ENVS`,
+  `FETCH_LOGS`, `EXPORT_ORG`, and the write actions
+  (`CREATE_APP`, `CREATE_BLOCK`, `CREATE_ENVIRONMENT` as
+  `envkey/api/CREATE_ENVIRONMENT`, `UPDATE_ENTRY_VAL`, `IMPORT_ENVIRONMENT`,
+  `COMMIT_ENVS`, `EXPORT_ENVIRONMENT`, `GRANT_APPS_ACCESS`, `CREATE_GROUP`).
+
+Auth is the UA token: `EnvKey-Client|Node|<base64(JSON{nonce,data})>`, where
+`{nonce,data}` is NaCl secretbox of `Client.CORE_PROC_AUTH_TOKEN` under
+`sha256(deviceKey.auth)` from the TS keystore; the JSON plaintext is space
+padded to a multiple of 3 so the value contains no `=`
+(`internal/coreproc/token.go`; cross-checked against
+`src-tauri/tests/fixtures/node-token.txt`). Group 4 replaced the TS core
+process bundle with the Go server below; the HTTP client remains protocol
+compatible.
+
+After a successful dispatch the Go client re-fetches `/state` instead of
+applying the RFC-6902 `diffs` patch. The server's state is the same canonical
+merge the TS CLI reaches (this also preserves the logs page-accumulation
+behavior), and it avoids reimplementing the patch engine in the read layer.
+
+Human output is suppressed in auto mode (`--json`, `--json-pretty`,
+`--cli-envkey`, `CLI_ENVKEY`), matching `console_io.ts`. `cliout` emits compact
+JSON without HTML escaping and preserves field insertion order, so state strings
+containing `<`, `>` or `&` survive `JSON.stringify` parity. Tables come from
+`internal/clitable`, a cli-table3@0.6.0-compatible renderer for the non-TTY,
+`NO_COLOR` capture environment.
+
+## Go core process (task 4.1)
+
+`internal/coreproc/server` is the process behind `envk core serve`; the visible
+`core start|stop|status|restart` commands manage it exactly like the TS CLI
+(`core start` adopts a compatible running core, replaces one reporting an older
+version, otherwise spawns a detached `core serve` and polls `/alive` every
+200 ms). Commands that need the core auto-start it the same way, matching the TS
+CLI's `initCore` (`startCore`): with no core running, the first `envkey accounts
+list`-style command spawns it; an already-running compatible core is adopted.
+`/alive` on both ports and `/v1-alive` report `2.5.0`, the value
+`envk --version` prints for the desktop shell's version check.
+
+Implemented surface (`docs/core-process-api.md`, N=8 routes plus the seam):
+
+| listener | routes | status |
+|----------|--------|--------|
+| main 19047 | `GET /alive`, `GET /stop` | done |
+| main 19047 | `GET /state`, `POST /action` | authenticated; the recorded UI-session subset (state merge, refresh, fetch, entry edit, commit) — task 4.2 |
+| main 19047 | `POST /log`, `POST /report-error` | authenticated browser-UI support routes (task 4.5) |
+| status 19049 | `GET /alive`, `GET /v1-alive`, `GET /v1-upgrade-status` | done (`/v1-upgrade-status` is `{}` until the v1 upgrade flow exists) |
+| websocket 19048 | push channel | authenticated; final `diffs` for `cli`/`v1` actions, `closing` on shutdown — task 4.3 |
+
+All three listeners bind **127.0.0.1 only** (ledger ruling; deliberate
+fail-closed improvement over the TS server, which binds all interfaces and
+leaves `/alive`/`/stop` exposed).
+
+**Auth modes (task 4.4).** `ENVK_CORE_AUTH_MODE` selects `ua` (default, the
+2.5.0 `EnvKey-Client|envk|<token>` User-Agent contract, exact parity) or
+`token` (opt-in seam). One middleware serves both: in `ua` mode `/alive` and
+`/stop` stay open and everything else requires the UA token; in `token` mode
+every route on every listener except `/alive` requires
+`Authorization: Bearer <token>`, `/stop` included, and the WebSocket handshake
+takes `?token=<token>` (or the same header). `envk core token` prints that
+keyring-backed pairing token; the device key is never printed. Missing,
+malformed or wrong credentials get `401 {"error":"Unauthorized"}`. Padded and
+unpadded token base64 are accepted, and the platform tag is ignored. Token mode
+is not a supported deployment until the follow-on `web-access-core` change adds
+Origin/CORS/PNA hardening.
+
+**State persistence.** After every successful `/action` the core persists the
+TS `STATE_PERSISTENCE_KEYS` proc subset plus each account state reduced to
+`pendingEnvUpdates`/`pendingEnvsUpdatedAt`/`pendingInvites`, encrypted with the
+device key in the same conf file-store envelope, through a coalescing
+background queue (shutdown flushes synchronously). `lastActiveAt` and
+`lastAuthAt` are written with it, so a TS CLI swap cannot resurrect a stale
+pending edit or a stale auth timestamp. `TestPersistedStateReadableByTSReader`
+proves a Go-written store decrypts with tweetnacl + sha256, exactly like
+`file_store.ts`.
+
+Sandbox runs can move the ports with `ENVK_CORE_PROC_MAIN_PORT`,
+`ENVK_CORE_PROC_WS_PORT`, `ENVK_CORE_PROC_STATUS_PORT` (defaults
+19047/19048/19049); the clients in this module honor the same overrides. The
+daemon logs to `~/.envkey/logs/core.log`.
+
+## Desktop sidecar (task 4.3)
+
+The Tauri shell spawns the bundled sidecar (`app.sidecar("envkey-cli")`, dev
+path `<exe dir>/envkey-cli`) as `core start`. To run the real desktop app
+against this Go binary in dev:
+
+```
+# 1. build the debug shell (includes the HOME-preserving spawn)
+cd src-tauri && PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig cargo build
+
+# 2. run the full acceptance session (parity stack must be up)
+scripts/parity/desktop_go_session.sh /tmp/opencode/envk-desktop-go-<name>
+```
+
+The script builds this module `CGO_ENABLED=0`, copies the build over
+`src-tauri/target/debug/envkey-cli` (backup restored in every exit path), runs
+the app in a `/tmp/opencode` sandbox HOME, drives sign-in/bootstrap → select
+app/env → read → edit → commit, then proves the WS push with a second-client
+write while the UI is open. It also moves the TS `envkey-cli.js`/`envkey-core.js`
+bundles aside for the run (restored afterwards) and asserts no TS CLI process
+starts. See `scripts/parity/README.md` for the exact steps and safety rules.
+
+**HOME/XDG carry.** The shell spawns the sidecar with `env_clear()` (parity with
+the TS `env` replacement), then re-sets `HOME`, `USERPROFILE`, `APPDATA`,
+`XDG_CONFIG_HOME` and `XDG_DATA_HOME` from the launching process.
+`USERPROFILE`/`APPDATA` cover normal Windows launches (no HOME), and the spawn
+**fails closed when neither HOME nor USERPROFILE is present**. Values never come
+from a passwd lookup.
+
+The fail-closed rule exists because with HOME absent, Node's `os.homedir()`
+(the TS core) falls back to the account's passwd home, and the CGO-free Go
+binary does the same (`os/user` on darwin calls libc `getpwuid_r` via
+`cgo_import_dynamic`, so OpenDirectory works; on Linux it reads `/etc/passwd`
+and misses NSS users such as LDAP/sssd). Either way an uncarried home resolves
+the **real** account home — the task 4.2 incident when a respawned sidecar ran
+with a cleared environment. The CLI (non-desktop) keeps the `os/user` fallback.
+Debug builds also carry `SSL_CERT_FILE`/`SSL_CERT_DIR` for the local mkcert
+parity stack; release builds keep the TS's empty environment.
+
+State persistence is implemented (see "State persistence" above), so the
+desktop cut-over no longer loses pending edits across a core restart. Known
+remaining gaps: fresh-device bootstrap (`sign-in`/`accept-invite`
+are still TS-only); and the WS frames the Go core does not emit — `update` is a
+full-state refetch trigger emitted by the TS background refresh loop (not
+ported, so account additions/removals from that loop reach the UI only after a
+reconnect), while `envActionStatus`/`importStatus` are progress frames. The
+acting UI's own async actions get their `diffs` from the HTTP response and are
+not pushed back; only `cli`/`v1` actions push final diffs.
+
+## Desktop release sidecar (task 5.2)
+
+The desktop bundle's `envkey-cli` externalBin is now this Go module, not the
+upstream 2.5.0 pkg tarball:
+
+```
+scripts/release/build_sidecar.sh x86_64-unknown-linux-gnu
+# -> src-tauri/binaries/envkey-cli-x86_64-unknown-linux-gnu
+```
+
+The script builds `CGO_ENABLED=0` for the triple (same five triples
+`fetch_sidecars.sh` accepts), stamps `coreproc.CLIVersion` through `-ldflags`,
+and stages the result under the target-triple name Tauri's externalBin
+requires. `--version` still prints `2.5.0`, so the desktop's bundled-version
+check and stale-core upgrade path are unchanged. Native targets are executed
+with `--version`; cross targets are checked statically from `go version -m`
+(GOOS/GOARCH/CGO) and their runtime is PENDING-HOST.
+
+`envkey-source` is **not** part of this switch: it stays the upstream 2.4.3 Go
+binary, fetched and sha256/minisign-verified by
+`scripts/release/fetch_sidecars.sh --source-only` (the mode added in 5.2).
+`fetch_sidecars.sh` without `--source-only` still fetches the frozen TS CLI
+2.5.0 as a **local fallback**; no CI path uses it (task 6.1,
+`docs/ci-cli-producers.md`).
+
+`.github/workflows/desktop-release.yml` runs the build per matrix leg after
+`actions/setup-go`. The old `sidecar_pinned` matrix flag was renamed
+`envkey_source_pinned`: the Go CLI needs no pin, but the upstream
+`envkey-source` artifact still does (and the upstream S3 bucket is dead until
+the fork mirror exists), so the windows/macOS legs remain `continue-on-error`
+wiring only. The Linux deb was built, installed, and exercised end to end with
+the bundled core process (task-5.2 report).
+
+## Layout
+
+```
+public/app/client/cli-go/
+  main.go                     entrypoint (binary name: envk)
+  internal/cmd/root.go        cobra root, global flags, auto-mode wiring
+  internal/cmd/session.go     initCore: /state, account selection, REFRESH_SESSION
+  internal/cmd/{accounts,apps,blocks,branch,envs,teams_users,devices,rbac}.go
+  internal/cmd/{envs_write,envparse,pending_envs}.go   write actions + pending diffs
+  internal/cmd/{aliases,keys,localkeys,servers}.go      aliases + key material commands
+  internal/cmd/{completion,core,hosts,init,versions}.go remaining groups
+  internal/cmd/whoami.go      identity command (human + --json)
+  internal/coreproc/          UA token, /state, /action, lifecycle, graph/env helpers
+  internal/coreproc/server/   Go core process: listeners, auth, health, stop, 501 scope
+  internal/clitable/          cli-table3-compatible table renderer
+  internal/cliout/            TS console_io.ts auto-mode convention
+  internal/state/             TS config dir, keyring/conf device key, local state
+  testdata/state/             committed TS-CLI-created state snapshot (synthetic)
+```
+
+The module imports `public/sdks/envkey-source/crypto` for the shared
+secretbox write/read crypto (same `sha256(key)` + NaCl secretbox the TS CLI
+uses). `go.mod` has a `replace` to `../../../sdks/envkey-source`.
+
+## Build / run / test
+
+This host has a Go GOROOT quirk; set it explicitly:
+
+```
+cd public/app/client/cli-go
+GOROOT=/home/adebisi-fa/.local/go /home/adebisi-fa/.local/go/bin/go build -o envk .
+GOROOT=/home/adebisi-fa/.local/go /home/adebisi-fa/.local/go/bin/go test ./...
+GOROOT=/home/adebisi-fa/.local/go /home/adebisi-fa/.local/go/bin/go vet ./...
+```
+
+Run against the committed state fixture without touching real state:
+
+```
+tmp=$(mktemp -d)
+mkdir -p "$tmp/envkey"
+cp testdata/state/envkey-*.json "$tmp/envkey/"
+XDG_CONFIG_HOME="$tmp" DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/no-bus ./envk whoami
+XDG_CONFIG_HOME="$tmp" DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/no-bus ./envk whoami --json
+rm -rf "$tmp"
+```
+
+(`DBUS_SESSION_BUS_ADDRESS` points at a nonexistent bus so the OS keyring is
+skipped and the TS conf fallback path is used; never point tests at the real
+`~/.config/envkey` or keyring.)
+
+Sandboxed core-process run (the daemon inherits the sandbox environment):
+
+```
+tmp=$(mktemp -d)
+mkdir -p "$tmp/envkey"
+cp testdata/state/envkey-*.json "$tmp/envkey/"
+XDG_CONFIG_HOME="$tmp" HOME="$tmp" ./envk core start
+curl -s http://127.0.0.1:19049/alive          # {"cliVersion":"2.5.0"}
+XDG_CONFIG_HOME="$tmp" HOME="$tmp" ./envk core status
+XDG_CONFIG_HOME="$tmp" HOME="$tmp" ./envk core stop
+rm -rf "$tmp"
+```
+
+Parity gate for the read clusters (stack must be up: `scripts/parity/up.sh`,
+`setup.sh`; run from the repo root):
+
+```
+scripts/parity/replay.sh --cli-exec public/app/client/cli-go/envk \
+  --cases accounts/list,accounts/list-json,accounts/device-settings,\
+org/settings,apps/list,apps/list-json,apps/collaborators,apps/collaborators-json,\
+envs/ls,envs/ls-json,envs/show,envs/show-json,logs/auth-json,logs/host-logs,\
+archives/export,archives/export-json \
+  --setup-cases branch/create,aliases/show
+```
+
+FULL-corpus Go gate (no filter: 58 cases / 235 files, zero diff; the headline
+task 3.4 gate):
+
+```
+scripts/parity/replay.sh --cli-exec public/app/client/cli-go/envk
+```
+
+Focused guards (faster while editing one cluster): `--groups`/`--cases` narrow
+the compared set and `--setup-cases` runs TS-oracle state prerequisites without
+comparing them, e.g. the write-cluster gate:
+
+```
+scripts/parity/replay.sh --cli-exec public/app/client/cli-go/envk \
+  --groups apps,blocks,branch,envs,teams,users,devices,rbac \
+  --setup-cases aliases/show
+```
+
+`branch/create` is a TS-oracle state prerequisite for a read-only selection
+(the seeded envs fixtures were captured after the branch case); in the full or
+write selection `branch/create` is itself a compared case, so it runs in
+manifest order instead of as a setup case. The default
+`scripts/parity/replay.sh` runs the full 58-case TS corpus (the oracle
+self-check). The CI workflow accepts the same full-corpus Go invocation via
+`candidate: public/app/client/cli-go/envk` after a build step, or
+`candidate_artifact` from a caller job.
+
+Scoped parity gaps and decisions:
+
+- **Spinner frames.** The one captured spinner frame
+  (`- Fetching and decrypting...`) is reproduced for the env/changeset fetch
+  paths; auto mode suppresses it. Other TS spinners are not rendered.
+- **`blocks list`** crashes in the frozen 2.5.0 webpack bundle
+  (`TypeError: ... reading 'sortBy'`) before any output, including `--json`
+  (the crash precedes the auto-mode writer). Every form is exit 1 with empty
+  stdout; the fixture also skips stderr, and Go reports the oracle failure
+  instead of emitting a JS stack. Implementing the intended listing would
+  diverge from the fixture. `blocks create` is fully implemented.
+- **`teams create`** dispatches the faithful `envkey/api/CREATE_GROUP` action
+  (`{objectType:"orgUser", name}`), but the community API has no handler
+  (task 1.2 genuine gap), so it cannot be fixture-captured. Its action/payload
+  and failure rendering are unit-tested; the success path is unreachable
+  against the parity API.
+- **`envs import`** takes a file path (it does not read stdin in TS 2.5.0).
+  The fixture imports `/sandbox/export.json` written by the preceding
+  `envs/export` case, so it is stateful in capture/replay order and its
+  selection must include `envs/export`. A `/dev/stdin` attempt failed in the
+  capture container (ENXIO), so no fabricated stdin fixture was added.
+- **Prompts.** Commands that would prompt for a missing positional in the TS
+  CLI fail with `Missing required arguments or flags`. In auto mode this
+  matches yargs `failFn`: TS's `console.log` is suppressed by auto mode, so
+  Go exits 1 with **empty stdout** as well; text mode writes the error to
+  stderr. Explicit errors that skip the prompt (`envs export/import` with an
+  unknown app argument, permission failures, duplicate names) still use the
+  normal auto-mode error object. `envs set/commit --local-override` and
+  `--override-user`/`--override-for-user` — including every alias spelling
+  (`-l`, `--local-overrides`, `-u`, `--overrides-for-user`) — are bound to the
+  same flags and rejected explicitly before the core process is touched, until
+  locals are ported. `envs show --local-override` and
+  `--override-for-user` behave the same way; `--branches` and `--vars` are
+  implemented.
+- **`--json` table/list quirks.** `rbac app-roles --json` mirrors the TS array
+  spread (`{"ok":true,"0":{...},"1":{...}}`); no fixture covers that form.
+
+## Release artifacts (task 5.1)
+
+`scripts/release/build_cli_artifacts.sh` builds, signs and verifies the four
+release targets: `windows/amd64`, `darwin/amd64`, `darwin/arm64`,
+`linux/amd64`. Every build sets `CGO_ENABLED=0`; each archive contains only the
+static binary `envk` (`envk.exe` on Windows) at its root:
+
+```
+envk_<ver>_<os>_<arch>.tar.gz
+envk_<ver>_<os>_<arch>.tar.gz.minisig
+```
+
+**Version.** `<ver>` is `coreproc.CLIVersion` in
+`internal/coreproc/client.go` (2.5.0, frozen for TS-oracle parity; the
+fork-line bump is a separate, deferred decision). That literal is the single
+source: the script parses it and stamps it with
+`-ldflags -X .../internal/coreproc.CLIVersion=<ver>`, and the release workflow
+refuses a `cli-v<ver>` tag that disagrees with it.
+
+**Build/sign locally** (fork key at `~/.minisign-envk/envk-fork.sec`, mode
+0600, empty passphrase — never commit or copy it into the repo):
+
+```
+MINISIGN_SECRET_KEY_FILE=~/.minisign-envk/envk-fork.sec \
+  scripts/release/build_cli_artifacts.sh        # all four -> dist/
+# one target:
+MINISIGN_SECRET_KEY_FILE=~/.minisign-envk/envk-fork.sec \
+  scripts/release/build_cli_artifacts.sh --target linux/amd64 --out /tmp/envk-release
+```
+
+Signing is mandatory and fails closed: without a key the script exits before
+building, and a failed signature verification leaves nothing in `--out`.
+
+**Verify a download** against the committed fork public key:
+
+```
+minisign -V -p minisign-fork.pub -m envk_2.5.0_linux_amd64.tar.gz
+tar -xzf envk_2.5.0_linux_amd64.tar.gz envk
+./envk --version        # 2.5.0
+```
+
+**CI** — `.github/workflows/cli-release.yml`: tag push `cli-v<ver>` or manual
+dispatch. Required repository secret `MINISIGN_SECRET_KEY` = the fork secret
+key file content; when absent the build leg fails before building (a red run,
+never an unsigned artifact). All four targets cross-compile on `ubuntu-latest`;
+only linux is executed (`--version` plus the full-corpus parity gate).
+Windows/macOS execution is PENDING-HOST and proven statically instead (archive
+layout, `file` format, `go version -m` GOOS/GOARCH/`CGO_ENABLED=0`).
+
+## TS state compatibility (exact)
+
+TS sources: `public/app/core/src/lib/client_store/{file_store,key_store,index}.ts`,
+`public/app/core/src/types/client/{state,persistence}.ts`.
+
+### Config directory
+
+npm `conf` 7.1.2 (`public/app/package.json: "conf": "^7.1.2"`) with
+`projectName: "envkey"`, `projectSuffix: ""`:
+
+| OS | directory |
+|----|-----------|
+| Linux/BSD | `$XDG_CONFIG_HOME/envkey` or `~/.config/envkey` |
+| macOS | `~/Library/Preferences/envkey` |
+| Windows | `%APPDATA%\envkey\Config` |
+
+### File store (`envkey-file-store.json`)
+
+`file_store.ts` stores one key, `local-state`
+(`client_store/index.ts`), whose value is `Crypto.EncryptedData`
+`{nonce,data}`: NaCl secretbox over `JSON.stringify(persistedState)` with key
+`sha256(deviceKey.key)`. `STATE_PERSISTENCE_KEYS` keeps
+`orgUserAccounts`, `defaultAccountId`, `defaultDeviceName`, locks, and other
+non-UI state; each `accountStates` entry is persisted reduced to
+`pendingEnvUpdates`, `pendingEnvsUpdatedAt` and `pendingInvites`, while
+`clientStates` is not persisted.
+
+`whoami` reads only `orgUserAccounts[<id>]` (`email`, `deviceName`, `userId`,
+`orgId`, `orgName`, `hostUrl`, `token` presence), `defaultAccountId`, and
+`defaultDeviceName`. Unknown fields are ignored.
+
+### Device key (`root-device-key`)
+
+`key_store.ts` stores `DeviceKey = {auth, key?, encryptedKey?}` as JSON:
+
+- `auth`, `key`: 22 alphanumeric characters.
+- `encryptedKey`: `{salt,data,nonce}` passphrase-sealed key (device locked;
+  the file store is unreadable until it is unlocked).
+
+Storage order matches `key_store.ts`:
+
+1. On macOS/Windows, the OS credential store, service
+   `com.envkey.local-server.root-device-key`, account `root-device-key`
+   (keytar). macOS reads keytar's keychain service/account attributes through
+   go-keyring. Windows uses `danieljoos/wincred` with keytar's credential
+   target `service + "/" + account`; go-keyring's Windows backend joins with
+   `":"` and cannot see TS-created entries.
+2. On Linux, TS never uses keytar: `key_store.ts` writes the conf fallback
+   `envkey-keystore-fallback.json` with a fixed integrity encryption key
+   `7d359d90209b490b9771c3658543a06d`. The Go reader falls back to this file
+   whenever the keyring is unavailable or has no entry.
+
+The fallback file is conf 7 encrypted: `iv(16) || ':' || AES-256-CBC(PKCS7)`,
+password `PBKDF2-HMAC-SHA512(key, utf8-iv.toString(), 10000, 32)`. Node's
+`Buffer#toString("utf8")` is a WHATWG lossy decode; Go's
+`strings.ToValidUTF8` collapses invalid runs and changes the PBKDF2 salt for
+some IVs, so `internal/state/utf8_lossy.go` implements the WHATWG replacement
+granularity. `TestUTF8LossyMatchesNode` pins the tricky sequences.
+
+### Core-proc auth token
+
+`getCoreProcAuthToken()` in `key_store.ts`: base64 of
+`{"nonce","data"}` where `{data,nonce}` is secretbox of
+`CORE_PROC_AUTH_TOKEN` (`core/src/types/client/index.ts`) under
+`sha256(deviceKey.auth)`. The desktop port's `src-tauri/src/ua_auth.rs` and its
+tests are the cross-implementation reference. Task 3.2 uses this in
+`internal/coreproc` for every `/state` and `/action` request.
+
+## whoami
+
+Human output (stdout, exit 0):
+
+```
+Org: Parity Org
+Email: parity-admin@parity.local
+Device: parity-device
+Host: localdev-community.envkey.com:2999
+Status: signed in
+```
+
+`--json` / `--json-pretty` output, one object, insertion order exact:
+
+```json
+{"ok":true,"userId":"...","orgId":"...","orgName":"Parity Org","email":"parity-admin@parity.local","deviceId":"...","deviceName":"parity-device","hostUrl":"localdev-community.envkey.com:2999","signedIn":true}
+```
+
+Account selection mirrors the TS `authenticate()` order where it is
+non-interactive: `--account <email|userId>` (email match is case-insensitive)
+with `--org` disambiguating a duplicate email across orgs, then
+`defaultAccountId`, then the only signed-in account, then the only stored
+account. More than one candidate without a discriminator is an error in auto
+mode instead of a prompt.
+
+Errors: exit 1. Human mode writes the error to stderr. Auto mode writes
+`{"ok":false,"error":"..."}` to stdout and nothing to stderr. A locked device
+key returns the TS wording (`EnvKey is locked. Please run \`envkey unlock\`
+then try again.`); `envkey unlock` itself is a later cluster.
+
+## `--json` plumbing (auto mode)
+
+Mirrors `public/app/client/cli/src/lib/console_io.ts`:
+
+- enabled by `--json`, `--json-pretty`, `--cli-envkey`, or `CLI_ENVKEY`
+  (a bare `--json-path` does not enable it);
+- at most one write; a second write is a contract error;
+- success object is `{"ok":true, ...fields}` with field order preserved
+  (`cliout.Object`), compact by default, 2-space indent with `--json-pretty`;
+- `--json-path <lodash-style path>` filters the success object
+  (`apps[0].name`); a string result prints raw, other values print JSON;
+- error object is `{"ok":false,"error":"..."}`.
+
+## Fixture provenance
+
+`testdata/state/` is a synthetic snapshot created by the frozen TS CLI 2.5.0
+inside the parity sandbox:
+
+```
+scripts/parity/capture_cli_go_state.sh
+```
+
+The script restores the seeded DB, starts the TS core process in a throwaway
+container with `HOME=/sandbox`, runs:
+
+```
+envkey-cli.js accounts accept-invite --invite-token <seed> \
+  --encryption-token <seed> --name parity-device
+```
+
+then copies out:
+
+- `envkey-file-store.json` — `{"local-state":{"nonce","data"}}`;
+- `envkey-keystore-fallback.json` — conf-encrypted `root-device-key`;
+- `expected.json` — the TS CLI's own `accounts list --json` view
+  (only `userId`, `orgId`, `orgName`, `hostUrl`; no secrets).
+
+All identifiers, tokens, and keys are synthetic parity data from the local
+community API; the real user config/keyring is never mounted or read.
+Regenerating the fixture changes the random device key/ciphertext by design.
+
+## Keyring on this host
+
+`ENVK_KEYRING_SELFTEST=1 go test ./internal/state -run
+TestKeyringBackendSelfTest -v` passed on this machine (D-Bus session present,
+secret-service available, `libsecret` installed). The self-test uses a unique
+`com.envkey.cli-go.selftest.<pid>` service and a random value, then deletes it,
+so EnvKey's real keyring entries are never read or written.

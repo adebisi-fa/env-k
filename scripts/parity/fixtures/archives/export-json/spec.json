@@ -1,0 +1,10 @@
+{
+  "group": "archives",
+  "id": "export-json",
+  "argv": [
+    "archives",
+    "export",
+    "/sandbox",
+    "--json"
+  ]
+}

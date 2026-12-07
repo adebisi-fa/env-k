@@ -32,7 +32,7 @@ var adminInviteKeys = crypto.EncryptionAndSigningKeys{
 }
 var adminInviteJson, _ = json.Marshal(adminInviteKeys)
 var adminInviteSig = ed25519.Sign(ownerSigningPrivkey[:], adminInviteJson)
-var adminInvitePubkey = &crypto.Pubkey{adminInviteKeys, base64.StdEncoding.EncodeToString(adminInviteSig)}
+var adminInvitePubkey = &crypto.Pubkey{Keys: adminInviteKeys, Signature: base64.StdEncoding.EncodeToString(adminInviteSig)}
 
 var adminSigningPubkey, adminSigningPrivkey, _ = sign.GenerateKey(rand.Reader)
 var adminKeys = crypto.EncryptionAndSigningKeys{
@@ -41,7 +41,7 @@ var adminKeys = crypto.EncryptionAndSigningKeys{
 }
 var adminJson, _ = json.Marshal(adminKeys)
 var adminSig = ed25519.Sign(adminInviteSigningPrivkey[:], adminJson)
-var adminPubkey = &crypto.Pubkey{adminKeys, base64.StdEncoding.EncodeToString(adminSig)}
+var adminPubkey = &crypto.Pubkey{Keys: adminKeys, Signature: base64.StdEncoding.EncodeToString(adminSig)}
 
 var devId = "dev-id"
 var devInviteSigningPubkey, devInviteSigningPrivkey, _ = sign.GenerateKey(rand.Reader)
@@ -51,7 +51,7 @@ var devInviteKeys = crypto.EncryptionAndSigningKeys{
 }
 var devInviteJson, _ = json.Marshal(devInviteKeys)
 var devInviteSig = ed25519.Sign(adminSigningPrivkey[:], devInviteJson)
-var devInvitePubkey = &crypto.Pubkey{devInviteKeys, base64.StdEncoding.EncodeToString(devInviteSig)}
+var devInvitePubkey = &crypto.Pubkey{Keys: devInviteKeys, Signature: base64.StdEncoding.EncodeToString(devInviteSig)}
 
 var devSigningPubkey, devSigningPrivkey, _ = sign.GenerateKey(rand.Reader)
 var devKeys = crypto.EncryptionAndSigningKeys{
@@ -60,7 +60,7 @@ var devKeys = crypto.EncryptionAndSigningKeys{
 }
 var devJson, _ = json.Marshal(devKeys)
 var devSig = ed25519.Sign(devInviteSigningPrivkey[:], devJson)
-var devPubkey = &crypto.Pubkey{devKeys, base64.StdEncoding.EncodeToString(devSig)}
+var devPubkey = &crypto.Pubkey{Keys: devKeys, Signature: base64.StdEncoding.EncodeToString(devSig)}
 
 var _, invalidOwnerSigningPrivkey, _ = sign.GenerateKey(rand.Reader)
 var invalidInviteSigningPubkey, invalidInviteSigningPrivkey, _ = sign.GenerateKey(rand.Reader)
@@ -70,7 +70,7 @@ var invalidInviteKeys = crypto.EncryptionAndSigningKeys{
 }
 var invalidInviteJson, _ = json.Marshal(invalidInviteKeys)
 var invalidInviteSig = ed25519.Sign(invalidOwnerSigningPrivkey[:], invalidInviteJson)
-var invalidInvitePubkey = &crypto.Pubkey{invalidInviteKeys, base64.StdEncoding.EncodeToString(invalidInviteSig)}
+var invalidInvitePubkey = &crypto.Pubkey{Keys: invalidInviteKeys, Signature: base64.StdEncoding.EncodeToString(invalidInviteSig)}
 
 var invalidSigningPubkey, invalidSigningPrivkey, _ = sign.GenerateKey(rand.Reader)
 var invalidKeys = crypto.EncryptionAndSigningKeys{
@@ -79,12 +79,12 @@ var invalidKeys = crypto.EncryptionAndSigningKeys{
 }
 var invalidJson, _ = json.Marshal(invalidKeys)
 var invalidSig = ed25519.Sign(invalidInviteSigningPrivkey[:], invalidJson)
-var invalidPubkey = &crypto.Pubkey{invalidKeys, base64.StdEncoding.EncodeToString(invalidSig)}
+var invalidPubkey = &crypto.Pubkey{Keys: invalidKeys, Signature: base64.StdEncoding.EncodeToString(invalidSig)}
 
-var owner = trust.TrustedKeyable{ownerPubkey, nil, ""}
-var admin = trust.TrustedKeyable{adminPubkey, adminInvitePubkey, ownerId}
-var dev = trust.TrustedKeyable{devPubkey, devInvitePubkey, adminId}
-var invalidAdmin = trust.TrustedKeyable{invalidPubkey, invalidInvitePubkey, adminId}
+var owner = trust.TrustedKeyable{Pubkey: ownerPubkey, InvitePubkey: nil, SignerId: ""}
+var admin = trust.TrustedKeyable{Pubkey: adminPubkey, InvitePubkey: adminInvitePubkey, SignerId: ownerId}
+var dev = trust.TrustedKeyable{Pubkey: devPubkey, InvitePubkey: devInvitePubkey, SignerId: adminId}
+var invalidAdmin = trust.TrustedKeyable{Pubkey: invalidPubkey, InvitePubkey: invalidInvitePubkey, SignerId: adminId}
 var trustedRoot = trust.TrustedKeyablesMap{"owner-id": owner}
 var envTrustedKeyables = trust.TrustedKeyablesChain{
 	TrustedRoot: trustedRoot,
@@ -94,9 +94,9 @@ var inheritanceTrustedKeyables = trust.TrustedKeyablesChain{
 	TrustedRoot: trustedRoot,
 	TrustChain:  trust.TrustedKeyablesMap{"admin-id": admin, "dev-id": dev},
 }
-var devInheritanceSigner = &trust.Signer{"dev-id", devPubkey}
-var adminSigner = &trust.Signer{"admin-id", adminPubkey}
-var invalidSigner = &trust.Signer{"invalid-admin-id", invalidPubkey}
+var devInheritanceSigner = &trust.Signer{Id: "dev-id", Pubkey: devPubkey}
+var adminSigner = &trust.Signer{Id: "admin-id", Pubkey: adminPubkey}
+var invalidSigner = &trust.Signer{Id: "invalid-admin-id", Pubkey: invalidPubkey}
 
 func TestVerifyInviter(t *testing.T) {
 	var err error
@@ -104,7 +104,7 @@ func TestVerifyInviter(t *testing.T) {
 	err = admin.VerifyInviterOrSigner(&owner)
 	assert.Nil(t, err, "Should not return an error.")
 
-	invalidInviter := trust.TrustedKeyable{devPubkey, nil, ""}
+	invalidInviter := trust.TrustedKeyable{Pubkey: devPubkey, InvitePubkey: nil, SignerId: ""}
 	err = admin.VerifyInviterOrSigner(&invalidInviter)
 	assert.NotNil(t, err, "Should return an error.")
 }
@@ -139,7 +139,7 @@ func TestTrustedKeyablesChainSignerTrustedKeyable(t *testing.T) {
 	assert.Equal(t, keyable, &dev, "Should return the trusted keyable.")
 
 	// Invalid shallow
-	missingSigner := &trust.Signer{"missing-id", devPubkey}
+	missingSigner := &trust.Signer{Id: "missing-id", Pubkey: devPubkey}
 	_, err = envTrustedKeyables.SignerTrustedKeyable(missingSigner)
 	assert.NotNil(t, err, "Should return an error.")
 

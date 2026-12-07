@@ -1,0 +1,2 @@
+Your org has reached its limit of -1 devices.
+To generate more CLI keys, upgrade your org's license.

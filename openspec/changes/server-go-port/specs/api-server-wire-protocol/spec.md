@@ -1,0 +1,102 @@
+# Spec Delta
+
+## Purpose
+
+Defines the API server's frozen wire contract — action dispatch, REST surface, auth/crypto verification, WebSocket messages, response bodies, and error shapes — that existing clients depend on and the Go port must reproduce.
+
+## ADDED Requirements
+
+### Requirement: Action dispatch by namespaced type
+The API server SHALL route every `POST /action` request to the handler registered for the request's namespaced action type (`envkey/api/<NAME>`), independent of HTTP method and path.
+
+#### Scenario: Registered action is handled
+- **WHEN** a `POST /action` carries a registered action type
+- **THEN** the server runs that action's handler and returns its response
+
+#### Scenario: Dispatch keys on type not path
+- **WHEN** two different action types arrive on the same `POST /action` path
+- **THEN** each is routed to its own handler, not the first match
+
+### Requirement: Unregistered action types are refused
+The API server SHALL return the same 404 "No handler matched the API action type" error for an action type with no registered handler, including the cloud-only types this fork never implemented.
+
+#### Scenario: Unknown type 404
+- **WHEN** a `POST /action` carries an action type with no handler
+- **THEN** the server responds 404 with the "No handler matched the API action type" error and runs no handler
+
+### Requirement: Response body and status parity
+For every captured request, the Go server's HTTP response SHALL match the TS server's status and response body byte-for-byte, excluding per-connection transport headers.
+
+#### Scenario: JSON body key order preserved
+- **WHEN** the server returns a JSON body
+- **THEN** its key order matches the TS capture, not Go's alphabetical map ordering
+
+#### Scenario: Raw-text body preserved
+- **WHEN** the TS server returns a non-JSON body (e.g. `GET /` → `API OK`) with no Content-Type
+- **THEN** the Go server returns the same bytes and adds no Content-Type
+
+#### Scenario: Volatile headers excluded
+- **WHEN** responses are compared for parity
+- **THEN** `date`, `connection`, `keep-alive`, and `content-length` are not part of the comparison
+
+### Requirement: Error-shape parity
+The API server SHALL return error responses with the same status codes and error envelope shape (code, message, name) as the TS server for unauthorized, forbidden, not-found, validation, and server-error cases.
+
+#### Scenario: Validation error shape
+- **WHEN** an action payload fails schema validation
+- **THEN** the server responds with the same status and error envelope the TS server returns
+
+#### Scenario: Unauthorized shape
+- **WHEN** a request fails authentication
+- **THEN** the server responds with the TS server's 401 error envelope and performs no action
+
+### Requirement: Authentication signature verification
+The API server SHALL authenticate requests by verifying the same Ed25519 signatures over the same signed-payload formats as the TS server (device/cli token signatures, invite/device-grant/recovery-key pointer hashes), and SHALL reject any request whose signature or hash does not validate.
+
+#### Scenario: Valid device signature authenticates
+- **WHEN** a request carries a valid Ed25519 signature over the token/userId/orgId/deviceId payload for the device's registered pubkey
+- **THEN** the request is authenticated as that device
+
+#### Scenario: Tampered signature rejected
+- **WHEN** a request carries a signature that does not verify against the stored pubkey
+- **THEN** the server responds 401 and performs no action
+
+### Requirement: Zero-knowledge blob storage
+The API server SHALL store and return encrypted key and env blobs opaquely, without decrypting them, matching the TS server's zero-knowledge behavior.
+
+#### Scenario: Opaque blob round-trip
+- **WHEN** a client stores an encrypted key or env blob and later fetches it
+- **THEN** the server returns the same opaque blob it stored and never reads its plaintext
+
+### Requirement: Optimistic-concurrency conflict
+The API server SHALL detect concurrent graph modification using the same `graphUpdatedAt` check and locking as the TS server, and SHALL reject the losing write with the same conflict error.
+
+#### Scenario: Stale graph write rejected
+- **WHEN** an action's write is based on a graph version older than the committed one
+- **THEN** the server responds with the TS server's "client graph outdated" conflict and applies no partial write
+
+### Requirement: WebSocket message formats
+The API server's WebSocket server SHALL authenticate the upgrade via the Authorization header and deliver the same message formats as the TS server: JSON org-update messages to device sockets and `"{index}|{totalConnections}"` to envkey sockets, with the same close codes and heartbeat.
+
+#### Scenario: Device socket org update
+- **WHEN** an org changes and a device socket is connected
+- **THEN** the socket receives a JSON org-update message naming the changed action types
+
+#### Scenario: Envkey socket connection ping
+- **WHEN** an envkey socket connects
+- **THEN** it receives a plaintext `{index}|{totalConnections}` message
+
+#### Scenario: Forbidden handshake closed
+- **WHEN** a WebSocket upgrade presents invalid auth
+- **THEN** the server closes the connection with the forbidden close code
+
+### Requirement: REST surface parity
+The API server SHALL serve the same non-action HTTP surface as the TS server: `GET /health`, `GET /db-health`, `GET /`, and `GET`/`HEAD /fetch` (the latter requiring a valid signed source IP).
+
+#### Scenario: Health endpoint
+- **WHEN** `GET /health` is called
+- **THEN** the server returns the same ok body as the TS server
+
+#### Scenario: Fetch HEAD requires signed source IP
+- **WHEN** `HEAD /fetch` is called without a valid signed source IP
+- **THEN** the server refuses it as the TS server does

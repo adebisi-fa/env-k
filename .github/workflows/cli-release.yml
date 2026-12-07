@@ -1,0 +1,281 @@
+# Go CLI release: build, sign and verify the cross-compiled CLI artifacts
+# (change port-cli-to-go, task 5.1).
+#
+# Produces, for windows/amd64, darwin/amd64, darwin/arm64 and linux/amd64:
+#   envk_<ver>_<os>_<arch>.tar.gz        (static `envk` / `envk.exe` at root)
+#   envk_<ver>_<os>_<arch>.tar.gz.minisig
+# where <ver> is coreproc.CLIVersion from
+# public/app/client/cli-go/internal/coreproc/client.go (2.5.0 today; the
+# fork-line bump is deliberately deferred) and every build is CGO_ENABLED=0.
+#
+# Tag pushes must be `cli-v<ver>` with <ver> equal to that source literal, so a
+# tag can never announce a version the binary does not report. The same step
+# also fails if `public/app/client/cli/install.sh`'s DEFAULT_VERSION or
+# `releases/cli/cli-version.txt` differs from the built version, so the
+# installer and the version pin can never point at a stale asset.
+# The reusable cli-parity workflow then replays the full golden corpus against
+# the linux artifact; it is wired only because the Go binary passes that corpus
+# locally (task 3.4/4.1 reports).
+#
+# Task 6.1: the Go CLI is the only CLI producer in CI. The first build step
+# runs scripts/release/check_cli_producers.sh, which fails if any workflow
+# reintroduces a TypeScript CLI release build. See docs/ci-cli-producers.md.
+#
+# The `publish` job runs only after every signed build leg AND parity pass,
+# re-verifies all eight assets against minisign-fork.pub, and creates the
+# `cli-v<ver>` GitHub Release with `contents: write`. A red or partial build
+# can never publish.
+#
+# FAIL CLOSED (binding): MINISIGN_SECRET_KEY (the fork minisign secret key file
+# content) is required. The first leg step checks it BEFORE building and fails
+# the leg if absent — a red run, never an unsigned artifact. The key is written
+# to a 0600 temp file for the duration of the build step, never echoed, and
+# deleted on exit. The fork key has an empty passphrase.
+#
+# HONESTY (see task-5.1-report.md):
+# - All four targets cross-compile on ubuntu-latest; only linux is executed
+#   here (`--version` + the parity gate). Windows/macOS runtime execution is
+#   PENDING-HOST (no such hosts in this fork's release setup); those legs carry
+#   static proofs instead: archive layout, `file` format, and `go version -m`
+#   GOOS/GOARCH/CGO_ENABLED.
+# - This workflow has never run on GitHub Actions; local proof only. A green
+#   run requires a push and the MINISIGN_SECRET_KEY repository secret. The
+#   publish job is wired but unrun until the first `cli-v*` tag push.
+name: cli-release
+
+on:
+  push:
+    tags:
+      - 'cli-v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write # upload-artifact (release tarballs + the parity candidate)
+
+concurrency:
+  group: cli-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build ${{ matrix.os }}/${{ matrix.arch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows
+            arch: amd64
+          - os: darwin
+            arch: amd64
+          - os: darwin
+            arch: arm64
+          - os: linux
+            arch: amd64
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # Task 6.1: fail closed if any workflow reintroduces a TS CLI release
+      # path (the TS CLI source stays only as the parity oracle).
+      - name: Guard (Go CLI is the only CLI producer)
+        run: scripts/release/check_cli_producers.sh
+
+      # go.mod's `go 1.22` is the language floor, not the release toolchain
+      # (1.22 is EOL). Pin the toolchain the artifacts were proven with; bump
+      # this together with a local re-proof.
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: public/app/client/cli-go/go.sum
+
+      - name: Install minisign
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign
+
+      # Runs before the build on purpose: no secret => no artifact at all.
+      # secrets.* is not available in step `if:`, hence the in-step check.
+      - name: Validate version and signing secret (fail closed)
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          version="$(scripts/release/build_cli_artifacts.sh --print-version)"
+          [ -n "$version" ] || { echo "::error::cannot determine coreproc.CLIVersion"; exit 1; }
+          installer_version="$(sed -n 's/^DEFAULT_VERSION=//p' public/app/client/cli/install.sh)"
+          [ "$installer_version" = "$version" ] \
+            || { echo "::error::install.sh DEFAULT_VERSION '${installer_version:-<missing>}' does not match coreproc.CLIVersion '${version}' — update public/app/client/cli/install.sh"; exit 1; }
+          # Third source (final review, Important 10): the desktop/CLI version
+          # pin the TS tooling reads. A mismatch means a tag could publish a
+          # version the release notes/desktop pin do not agree with.
+          pinned_version="$(tr -d '[:space:]' < releases/cli/cli-version.txt)"
+          [ "$pinned_version" = "$version" ] \
+            || { echo "::error::releases/cli/cli-version.txt '${pinned_version:-<missing>}' does not match coreproc.CLIVersion '${version}' — update releases/cli/cli-version.txt"; exit 1; }
+          if [ -z "${MINISIGN_SECRET_KEY:-}" ]; then
+            echo "::error::MINISIGN_SECRET_KEY repository secret is not set — refusing to build unsigned CLI artifacts (fail closed). Add the fork minisign secret key file content as MINISIGN_SECRET_KEY."
+            exit 1
+          fi
+          if [ "${GITHUB_REF_TYPE:-}" = tag ]; then
+            tag_version="${GITHUB_REF_NAME#cli-v}"
+            [ "$tag_version" = "$version" ] \
+              || { echo "::error::tag cli-v${tag_version} does not match coreproc.CLIVersion ${version} — refusing to publish a mismatched version"; exit 1; }
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "releasing envk ${version} for ${{ matrix.os }}/${{ matrix.arch }}"
+
+      - name: Build, sign and verify artifact
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/envk-fork.sec"
+          trap 'rm -f "$key"' EXIT
+          # 0600 key file; the umask must NOT leak into the build, or the
+          # binary (and thus the archive) would be 0700.
+          (umask 077; printf '%s' "$MINISIGN_SECRET_KEY" > "$key")
+          if [ -n "$(tail -c 1 "$key")" ]; then echo >> "$key"; fi
+          scripts/release/build_cli_artifacts.sh \
+            --target "${{ matrix.os }}/${{ matrix.arch }}" \
+            --version "$VERSION" \
+            --key "$key" \
+            --out dist
+
+      # Proof that the bytes are what the name says: archive layout, native
+      # file format and Go build settings. Runs for every target here because
+      # `file` and `go version -m` read cross-built binaries fine.
+      - name: Static artifact proofs
+        run: |
+          set -euo pipefail
+          archive="dist/envk_${VERSION}_${{ matrix.os }}_${{ matrix.arch }}.tar.gz"
+          [ -f "$archive" ] || { echo "::error::missing $archive"; exit 1; }
+          [ -f "$archive.minisig" ] || { echo "::error::missing $archive.minisig"; exit 1; }
+          minisign -V -p minisign-fork.pub -m "$archive"
+
+          proof_dir="proof/${{ matrix.os }}-${{ matrix.arch }}"
+          mkdir -p "$proof_dir"
+          tar -xzf "$archive" -C "$proof_dir"
+
+          expected=envk
+          [ "${{ matrix.os }}" = windows ] && expected=envk.exe
+          listing="$(tar -tzf "$archive")"
+          [ "$listing" = "$expected" ] \
+            || { echo "::error::archive layout is '$listing', expected '$expected' at the root"; exit 1; }
+
+          bin="$proof_dir/$expected"
+          file "$bin"
+          go version -m "$bin" | tee "$proof_dir/buildinfo.txt"
+          grep -q $'\tGOOS=${{ matrix.os }}$' "$proof_dir/buildinfo.txt" \
+            || { echo "::error::build info does not say GOOS=${{ matrix.os }}"; exit 1; }
+          grep -q $'\tGOARCH=${{ matrix.arch }}$' "$proof_dir/buildinfo.txt" \
+            || { echo "::error::build info does not say GOARCH=${{ matrix.arch }}"; exit 1; }
+          grep -q $'\tCGO_ENABLED=0$' "$proof_dir/buildinfo.txt" \
+            || { echo "::error::build info does not say CGO_ENABLED=0"; exit 1; }
+
+      # The only target this runner can execute natively. Windows/macOS
+      # execution is PENDING-HOST; their static proofs above are the gate.
+      - name: Linux runtime proof
+        if: matrix.os == 'linux'
+        run: |
+          set -euo pipefail
+          bin="proof/linux-amd64/envk"
+          reported="$("$bin" --version)"
+          [ "$reported" = "$VERSION" ] \
+            || { echo "::error::artifact reports '$reported', expected '$VERSION'"; exit 1; }
+          "$bin" --help >/dev/null
+          echo "linux artifact runs: envk --version => $reported"
+
+      - name: Upload signed artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: envk-${{ matrix.os }}-${{ matrix.arch }}
+          path: |
+            dist/envk_*_${{ matrix.os }}_${{ matrix.arch }}.tar.gz
+            dist/envk_*_${{ matrix.os }}_${{ matrix.arch }}.tar.gz.minisig
+          if-no-files-found: error
+
+      # The parity workflow downloads an artifact whose ROOT is the executable.
+      # Name must differ from the signed-pair artifact above: upload-artifact
+      # artifacts are immutable, so reusing `envk-linux-amd64` fails this leg.
+      - name: Upload linux candidate for the parity gate
+        if: matrix.os == 'linux' && matrix.arch == 'amd64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: envk-linux-amd64-parity
+          path: proof/linux-amd64/envk
+          if-no-files-found: error
+
+  # Reuses cli-parity.yml's candidate_artifact input unchanged. Locally the Go
+  # binary passes the full corpus; the reusable workflow itself is unproven on
+  # GitHub Actions (cli-parity.yml header), so this job is wired-but-unproven.
+  parity:
+    name: full corpus against linux artifact
+    needs: build
+    uses: ./.github/workflows/cli-parity.yml
+    with:
+      candidate_artifact: envk-linux-amd64-parity
+
+  # Only reachable when all four build legs AND parity passed. Re-checks every
+  # archive against the fork key here as well, so a missing signature can never
+  # turn into a release asset even if an upload step misbehaves.
+  publish:
+    name: publish GitHub Release
+    needs: [build, parity]
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'cli-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install minisign
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign
+
+      - name: Download signed artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: envk-*
+          merge-multiple: true
+
+      - name: Verify all assets against the fork key (fail closed)
+        run: |
+          set -euo pipefail
+          version="$(scripts/release/build_cli_artifacts.sh --print-version)"
+          [ "$GITHUB_REF_NAME" = "cli-v$version" ] \
+            || { echo "::error::tag ${GITHUB_REF_NAME} does not match coreproc.CLIVersion ${version}"; exit 1; }
+          : > "$RUNNER_TEMP/assets.txt"
+          for target in windows/amd64 darwin/amd64 darwin/arm64 linux/amd64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            archive="dist/envk_${version}_${os}_${arch}.tar.gz"
+            [ -f "$archive" ] \
+              || { echo "::error::missing $archive — refusing to publish an incomplete release"; exit 1; }
+            [ -f "$archive.minisig" ] \
+              || { echo "::error::missing $archive.minisig — refusing to publish an unsigned release"; exit 1; }
+            minisign -V -p minisign-fork.pub -m "$archive"
+            printf '%s\n%s\n' "$archive" "$archive.minisig" >> "$RUNNER_TEMP/assets.txt"
+          done
+          echo "all four signed artifacts verified"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(scripts/release/build_cli_artifacts.sh --print-version)"
+          release="cli-v${version}"
+          if gh release view "$release" > /dev/null 2>&1; then
+            echo "::error::release ${release} already exists — refusing to overwrite"; exit 1
+          fi
+          mapfile -t assets < "$RUNNER_TEMP/assets.txt"
+          gh release create "$release" "${assets[@]}" \
+            --title "envk CLI ${version}" \
+            --notes "Signed envk CLI release ${version}. Verify downloads with minisign-fork.pub (key id 5B0C12D37F8E6311) before running them."

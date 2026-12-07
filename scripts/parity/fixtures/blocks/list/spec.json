@@ -1,0 +1,11 @@
+{
+  "group": "blocks",
+  "id": "list",
+  "argv": [
+    "blocks",
+    "list",
+    "parity-app"
+  ],
+  "note": "TS bundle crash: JS stack frames are not comparable across implementations (README known quirks)",
+  "skipStderr": true
+}

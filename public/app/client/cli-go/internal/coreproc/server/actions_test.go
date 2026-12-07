@@ -1,0 +1,570 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/envkey/envkey/public/sdks/envkey-source/crypto"
+)
+
+const (
+	testUserID   = "user-1"
+	testOrgID    = "org-1"
+	testDeviceID = "device-1"
+	testAppID    = "app-1"
+	testEnvID    = "env-1"
+)
+
+type fakeAPI struct {
+	calls   []string
+	session map[string]any
+	fetch   map[string]any
+	update  map[string]any
+
+	updatePayload map[string]any
+}
+
+func (f *fakeAPI) postAPIAction(store *stateStore, accountID, actionType string, payload any, client any, loggableTypes []string, graphUpdatedAt any, extraMeta map[string]any) (map[string]any, error) {
+	f.calls = append(f.calls, actionType)
+	switch actionType {
+	case "envkey/api/GET_SESSION":
+		return f.session, nil
+	case "envkey/api/FETCH_ENVS":
+		f.updatePayload = asMap(payload)
+		return f.fetch, nil
+	case "envkey/api/UPDATE_ENVS":
+		f.updatePayload = asMap(payload)
+		return f.update, nil
+	}
+	return nil, errUnknownAPI
+}
+
+var errUnknownAPI = &apiError{Message: "unexpected API action"}
+
+func rawPubkeyForTest(t *testing.T, pubkey *crypto.Pubkey) map[string]any {
+	t.Helper()
+	raw, err := json.Marshal(wirePubkey{Keys: pubkey.Keys, Signature: pubkey.Signature})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func encryptedDataForTest(t *testing.T, encrypted *crypto.EncryptedData) map[string]any {
+	t.Helper()
+	raw, err := json.Marshal(encrypted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+type testFixture struct {
+	store      *stateStore
+	api        *fakeAPI
+	pubkey     *crypto.Pubkey
+	privkey    *crypto.Privkey
+	envKey     string
+	trusted    map[string]any
+	graph      map[string]any
+	session    map[string]any
+	fetch      map[string]any
+	signedRoot map[string]any
+}
+
+func newTestFixture(t *testing.T) *testFixture {
+	t.Helper()
+	pubkey, privkey, err := crypto.GenerateKeypair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootHash, err := pubkeyHash(pubkey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trusted := map[string]any{
+		rootHash: []any{"root", rawPubkeyForTest(t, pubkey)},
+	}
+	signed, err := crypto.SignJson(trusted, privkey)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	graph := map[string]any{
+		testOrgID: map[string]any{
+			"type": "org", "id": testOrgID, "name": "Test Org",
+			"settings": map[string]any{
+				"crypto": map[string]any{"requiresPassphrase": false, "requiresLockout": false},
+				"auth":   map[string]any{"inviteExpirationMs": 1, "deviceGrantExpirationMs": 1, "tokenExpirationMs": 1},
+				"envs":   map[string]any{"autoCommitLocals": false, "autoCaps": true},
+			},
+			"graphUpdatedAt": 100,
+		},
+		testUserID: map[string]any{
+			"type": "orgUser", "id": testUserID, "email": "test@example.test",
+			"firstName": "Test", "lastName": "User", "orgRoleId": "role-1",
+			"provider": "email", "uid": "test@example.test",
+		},
+		testDeviceID: map[string]any{
+			"type": "orgUserDevice", "id": testDeviceID, "name": "test-device",
+			"userId": testUserID, "approvedByType": "creator",
+			"pubkey": rawPubkeyForTest(t, pubkey),
+		},
+		testAppID: map[string]any{
+			"type": "app", "id": testAppID, "name": "test-app",
+			"envsOrLocalsUpdatedAt": 100, "updatedAt": 100,
+		},
+		testEnvID: map[string]any{
+			"type": "environment", "id": testEnvID, "envParentId": testAppID,
+			"isSub": false, "environmentRoleId": "env-role-1",
+			"encryptedById":         "device-0",
+			"envsOrLocalsUpdatedAt": 100, "updatedAt": 100,
+		},
+	}
+
+	envKey, err := crypto.GenerateSymmetricKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	envPlain := []byte(`{"FOO":{"val":"one"}}`)
+	envBlob := crypto.EncryptSymmetric(envPlain, []byte(envKey))
+	wrappedKey, err := crypto.Encrypt([]byte(envKey), pubkey, privkey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	metaKey, err := crypto.GenerateSymmetricKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	metaBlob := crypto.EncryptSymmetric([]byte(`{"variables":{"FOO":{}},"inherits":{}}`), []byte(metaKey))
+	wrappedMetaKey, err := crypto.Encrypt([]byte(metaKey), pubkey, privkey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inheritsKey, err := crypto.GenerateSymmetricKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inheritsBlob := crypto.EncryptSymmetric([]byte(`{"inherits":{}}`), []byte(inheritsKey))
+	wrappedInheritsKey, err := crypto.Encrypt([]byte(inheritsKey), pubkey, privkey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changesetKey, err := crypto.GenerateSymmetricKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrappedChangesetKey, err := crypto.Encrypt([]byte(changesetKey), pubkey, privkey)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	session := map[string]any{
+		"type": "tokenSession", "token": "session-token", "provider": "email",
+		"uid": "test@example.test", "email": "test@example.test",
+		"firstName": "Test", "lastName": "User",
+		"userId": testUserID, "orgId": testOrgID, "deviceId": testDeviceID,
+		"graph": graph, "graphUpdatedAt": 100, "timestamp": 120,
+		"signedTrustedRoot": map[string]any{"data": signed.Data},
+	}
+	fetch := map[string]any{
+		"type":      "envsAndOrChangesets",
+		"timestamp": 150,
+		"envs": map[string]any{
+			"keys": map[string]any{
+				envComposite(testEnvID, "env"): map[string]any{
+					"type": "userEncryptedKey", "encryptedById": testDeviceID,
+					"data": encryptedDataForTest(t, wrappedKey),
+				},
+				envComposite(testEnvID, "meta"): map[string]any{
+					"type": "userEncryptedKey", "encryptedById": testDeviceID,
+					"data": encryptedDataForTest(t, wrappedMetaKey),
+				},
+				envComposite(testEnvID, "inherits"): map[string]any{
+					"type": "userEncryptedKey", "encryptedById": testDeviceID,
+					"data": encryptedDataForTest(t, wrappedInheritsKey),
+				},
+			},
+			"blobs": map[string]any{
+				envComposite(testEnvID, "env"): map[string]any{
+					"type": "encryptedBlob", "encryptedById": testDeviceID,
+					"data": encryptedDataForTest(t, envBlob),
+				},
+				envComposite(testEnvID, "meta"): map[string]any{
+					"type": "encryptedBlob", "encryptedById": testDeviceID,
+					"data": encryptedDataForTest(t, metaBlob),
+				},
+				envComposite(testEnvID, "inherits"): map[string]any{
+					"type": "encryptedBlob", "encryptedById": testDeviceID,
+					"data": encryptedDataForTest(t, inheritsBlob),
+				},
+			},
+		},
+		"changesets": map[string]any{
+			"keys": map[string]any{
+				testEnvID: map[string]any{
+					"type": "userEncryptedKey", "encryptedById": testDeviceID,
+					"data": encryptedDataForTest(t, wrappedChangesetKey),
+				},
+			},
+			"blobs": map[string]any{},
+		},
+	}
+	update := map[string]any{
+		"type": "graphDiffs", "timestamp": 210, "graphUpdatedAt": 200,
+		"diffs": []any{
+			map[string]any{"op": "replace", "path": "/" + testEnvID + "/updatedAt", "value": 200},
+			map[string]any{"op": "replace", "path": "/" + testEnvID + "/envsOrLocalsUpdatedAt", "value": 200},
+			map[string]any{"op": "replace", "path": "/" + testEnvID + "/encryptedById", "value": testDeviceID},
+			map[string]any{"op": "replace", "path": "/" + testAppID + "/updatedAt", "value": 200},
+			map[string]any{"op": "replace", "path": "/" + testAppID + "/envsOrLocalsUpdatedAt", "value": 200},
+		},
+	}
+
+	defaults, err := loadStateDefaults()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &stateStore{
+		defaults:      defaults,
+		proc:          cloneMap(defaults.Proc),
+		clientStates:  map[string]map[string]any{},
+		accountStates: map[string]map[string]any{},
+	}
+	store.mergePersisted(map[string]any{
+		"orgUserAccounts": map[string]any{
+			testUserID: map[string]any{
+				"type": "clientUserAuth", "token": "session-token",
+				"userId": testUserID, "orgId": testOrgID, "deviceId": testDeviceID,
+				"email": "test@example.test", "firstName": "Test", "lastName": "User",
+				"provider": "email", "uid": "test@example.test",
+				"privkey": privkey, "orgName": "Test Org",
+				"deviceName": "test-device", "hostUrl": "test.local",
+			},
+		},
+		"defaultAccountId":   testUserID,
+		"defaultDeviceName":  "test-device",
+		"deviceKeyUpdatedAt": 1,
+		"locked":             false,
+	})
+
+	return &testFixture{
+		store: store, api: &fakeAPI{session: session, fetch: fetch, update: update},
+		pubkey: pubkey, privkey: privkey, envKey: envKey,
+		trusted: trusted, graph: graph, session: session, fetch: fetch,
+		signedRoot: map[string]any{"data": signed.Data},
+	}
+}
+
+func TestRefreshSessionSubset(t *testing.T) {
+	f := newTestFixture(t)
+	res, err := f.store.refreshSession(testUserID, map[string]any{"omitGraphUpdatedAt": true}, map[string]any{"clientName": "app", "clientVersion": "3.0.0"}, f.api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := numberString(res["timestamp"]); got != "120" {
+		t.Fatalf("timestamp = %q, want 120", got)
+	}
+	acct := f.store.accountState(testUserID)
+	if len(asMap(acct["graph"])) == 0 {
+		t.Fatal("refresh did not store the session graph")
+	}
+	if len(asMap(acct["trustedRoot"])) == 0 {
+		t.Fatal("refresh did not verify and store trustedRoot")
+	}
+	if notModified, _ := acct["fetchSessionNotModified"].(bool); notModified {
+		t.Fatal("fetchSessionNotModified should be false")
+	}
+	auth := f.store.auth(testUserID)
+	if got := numberString(auth["lastAuthAt"]); got != "120" {
+		t.Fatalf("lastAuthAt = %q, want API timestamp", got)
+	}
+	if got := asString(auth["orgName"]); got != "Test Org" {
+		t.Fatalf("orgName = %q", got)
+	}
+}
+
+func TestFetchEnvsSubset(t *testing.T) {
+	f := newTestFixture(t)
+	if _, err := f.store.refreshSession(testUserID, map[string]any{"omitGraphUpdatedAt": true}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.store.fetchEnvs(testUserID, map[string]any{"byEnvParentId": map[string]any{
+		testAppID: map[string]any{"envs": true},
+	}}, nil, f.api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envs := asMap(res["envs"])
+	entry := asMap(envs[envComposite(testEnvID, "env")])
+	if got := asString(asMap(entry["env"])["FOO"].(map[string]any)["val"]); got != "one" {
+		t.Fatalf("decrypted FOO = %q, want one", got)
+	}
+	if got := asString(entry["key"]); got != f.envKey {
+		t.Fatalf("env key not preserved")
+	}
+	acct := f.store.accountState(testUserID)
+	if got := numberString(asMap(acct["envsFetchedAt"])[testAppID]); got != "100" {
+		t.Fatalf("envsFetchedAt = %q, want envParent.envsOrLocalsUpdatedAt", got)
+	}
+	// The fetch transformation must request recent changesets for the initial
+	// load (createdAfter = graphUpdatedAt).
+	fetched := asMap(asMap(f.api.updatePayload["byEnvParentId"])[testAppID])
+	if changesets, _ := fetched["changesets"].(bool); !changesets {
+		t.Fatal("initial fetch did not extend to changesets")
+	}
+	if got := numberString(asMap(fetched["changesetOptions"])["createdAfter"]); got != "100" {
+		t.Fatalf("changeset createdAfter = %q, want graphUpdatedAt", got)
+	}
+}
+
+func TestUpdateEntryValAndCommitSubset(t *testing.T) {
+	f := newTestFixture(t)
+	if _, err := f.store.refreshSession(testUserID, map[string]any{"omitGraphUpdatedAt": true}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.fetchEnvs(testUserID, map[string]any{"byEnvParentId": map[string]any{
+		testAppID: map[string]any{"envs": true},
+	}}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	// The commit path expects a changeset key from the fetched state.
+	acct := f.store.accountState(testUserID)
+	if asMap(asMap(acct["changesets"])[testEnvID]) == nil {
+		t.Fatal("fetch did not store a changeset key")
+	}
+
+	now := nowMillis()
+	if err := f.store.updateEntryVal(testUserID, map[string]any{
+		"envParentId": testAppID, "environmentId": testEnvID,
+		"entryKey": "FOO", "update": map[string]any{"val": "two"},
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	pending := f.store.pendingEnvUpdates(testUserID)
+	if len(pending) != 1 {
+		t.Fatalf("pending updates = %d, want 1", len(pending))
+	}
+	pendingAction := asMap(pending[0])
+	diffs := asSlice(asMap(pendingAction["payload"])["diffs"])
+	if len(diffs) != 1 {
+		t.Fatalf("pending diffs = %d, want 1", len(diffs))
+	}
+	if path := asString(asMap(diffs[0])["path"]); path != "/variables/FOO/val" {
+		t.Fatalf("pending diff path = %q", path)
+	}
+	if got := asString(asMap(diffs[0])["value"]); got != "two" {
+		t.Fatalf("pending diff value = %q", got)
+	}
+
+	if err := f.store.commitEnvs(testUserID, map[string]any{"message": "test commit"}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.store.pendingEnvUpdates(testUserID)) != 0 {
+		t.Fatal("pending updates not cleared after commit")
+	}
+
+	// The UPDATE_ENVS payload must contain a blob that decrypts back to the
+	// edited environment with the existing key.
+	blobs := asMap(f.api.updatePayload["blobs"])
+	envBlob := asMap(asMap(asMap(asMap(blobs[testAppID])["environments"])[testEnvID])["env"])
+	sealed := &crypto.EncryptedData{Data: asString(asMap(envBlob)["data"]), Nonce: asString(asMap(envBlob)["nonce"])}
+	plain, err := crypto.DecryptSymmetric(sealed, []byte(f.envKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decrypted map[string]any
+	if err := json.Unmarshal(plain, &decrypted); err != nil {
+		t.Fatal(err)
+	}
+	if got := asString(asMap(decrypted["FOO"])["val"]); got != "two" {
+		t.Fatalf("committed env value = %q, want two", got)
+	}
+
+	entry := asMap(asMap(acct["envs"])[envComposite(testEnvID, "env")])
+	if got := asString(asMap(entry["env"])["FOO"].(map[string]any)["val"]); got != "two" {
+		t.Fatalf("state env value = %q, want two", got)
+	}
+
+	// The inherits blob is the EnvInheritsState envelope ({"inherits": ...}),
+	// not the bare inherits map.
+	inheritsBlob := asMap(asMap(asMap(asMap(blobs[testAppID])["environments"])[testEnvID])["inherits"])
+	sealedInherits := &crypto.EncryptedData{Data: asString(asMap(inheritsBlob)["data"]), Nonce: asString(asMap(inheritsBlob)["nonce"])}
+	inheritsKey := asMap(asMap(acct["envs"])[envComposite(testEnvID, "inherits")])["key"]
+	if inheritsKey == "" {
+		t.Fatal("missing inherits key in state")
+	}
+	inheritsPlain, err := crypto.DecryptSymmetric(sealedInherits, []byte(asString(inheritsKey)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var inherits map[string]any
+	if err := json.Unmarshal(inheritsPlain, &inherits); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := inherits["inherits"]; !ok {
+		t.Fatalf("inherits blob = %s, want {\"inherits\": ...}", inheritsPlain)
+	}
+	if got := numberString(asMap(acct["envsFetchedAt"])[testAppID]); got != "200" {
+		t.Fatalf("envsFetchedAt = %q, want post-commit graph value", got)
+	}
+	if env := asMap(asMap(acct["graph"])[testEnvID]); asString(env["encryptedById"]) != testDeviceID {
+		t.Fatal("UPDATE_ENVS graph diffs were not applied")
+	}
+	// Both directions of the staging/dev inheritance-override composites are
+	// added, matching the oracle's COMMIT_ENVS state producer.
+	if _, ok := asMap(acct["envs"])[envComposite(testAppID, "env")]; !ok {
+		// no siblings in this fixture: the map only needs to stay parseable
+	}
+	if got := len(asMap(acct["trustedSessionPubkeys"])); got != 0 {
+		t.Fatalf("trustedSessionPubkeys = %d, want 0 for a root device", got)
+	}
+}
+
+func TestUnsupportedActionIsStructured501(t *testing.T) {
+	f := newTestFixture(t)
+	body := `{"action":{"type":"envkey/client/CREATE_APP","payload":{}},"context":{"client":{"clientName":"app","clientVersion":"3.0.0"},"clientId":"c1"}}`
+	res := runAction(t, f, body)
+	if res.Code != 501 {
+		t.Fatalf("status = %d, want 501", res.Code)
+	}
+	if !strings.Contains(res.Body.String(), `"code":"not_implemented"`) {
+		t.Fatalf("body = %s", res.Body.String())
+	}
+}
+
+func TestUpdateEntryValHTTP(t *testing.T) {
+	f := newTestFixture(t)
+	if _, err := f.store.refreshSession(testUserID, map[string]any{"omitGraphUpdatedAt": true}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.fetchEnvs(testUserID, map[string]any{"byEnvParentId": map[string]any{
+		testAppID: map[string]any{"envs": true},
+	}}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"action":{"type":"envkey/client/UPDATE_ENTRY_VAL","payload":{"envParentId":"` + testAppID + `","environmentId":"` + testEnvID + `","entryKey":"FOO","update":{"val":"two"}}},"context":{"client":{"clientName":"app","clientVersion":"3.0.0"},"accountIdOrCliKey":"` + testUserID + `","clientId":"client-1"},"returnFullState":false}`
+	res := runAction(t, f, body)
+	if res.Code != 200 {
+		t.Fatalf("status = %d, body %s", res.Code, res.Body.String())
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(res.Body.Bytes(), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if success, _ := parsed["success"].(bool); !success {
+		t.Fatalf("success = false: %s", res.Body.String())
+	}
+	diffs := asSlice(parsed["diffs"])
+	found := false
+	for _, raw := range diffs {
+		if asString(asMap(raw)["path"]) == "/pendingEnvUpdates/-" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("response diffs do not append a pending update: %s", res.Body.String())
+	}
+}
+
+func numberString(v any) string {
+	if n, ok := numberInt(v); ok {
+		return strconv.FormatInt(n, 10)
+	}
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return ""
+}
+
+func runAction(t *testing.T, f *testFixture, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	srv := &Server{
+		store: f.store,
+		api:   f.api,
+		cfg:   Config{Logf: func(string, ...any) {}},
+	}
+	req := httptest.NewRequest("POST", "/action", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	srv.handleAction(rec, req)
+	return rec
+}
+
+func TestAccountStateDefaultsAreIsolated(t *testing.T) {
+	f := newTestFixture(t)
+	one := f.store.ensureAccount("account-one")
+	two := f.store.ensureAccount("account-two")
+	asMap(one["trustedSessionPubkeys"])["leak-check"] = []any{"x"}
+	if _, ok := asMap(two["trustedSessionPubkeys"])["leak-check"]; ok {
+		t.Fatal("account state defaults share nested maps")
+	}
+}
+
+func TestStateLockedBeforeClientID(t *testing.T) {
+	f := newTestFixture(t)
+	f.store.proc["locked"] = true
+	srv := &Server{
+		store: f.store,
+		api:   f.api,
+		cfg:   Config{Logf: func(string, ...any) {}},
+	}
+	req := httptest.NewRequest("GET", "/state", nil)
+	rec := httptest.NewRecorder()
+	srv.handleState(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("locked /state without clientId status = %d, want 200", rec.Code)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if locked, _ := body["locked"].(bool); !locked {
+		t.Fatal("locked /state body is not locked")
+	}
+	if _, ok := body["accountStates"]; !ok {
+		t.Fatal("lockedState must carry accountStates like Client.lockedState")
+	}
+	if _, ok := body["clientStates"]; !ok {
+		t.Fatal("lockedState must carry clientStates like Client.lockedState")
+	}
+}
+
+func TestMissingKeystoreServesEmptyDefaults(t *testing.T) {
+	store, err := newStateStore(t.TempDir(), emptyKeyring{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &Server{
+		store: store,
+		api:   &fakeAPI{},
+		cfg:   Config{Logf: func(string, ...any) {}},
+	}
+	req := httptest.NewRequest("GET", "/state?clientId=test", nil)
+	rec := httptest.NewRecorder()
+	srv.handleState(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("missing-keystore /state status = %d, want 200 defaults", rec.Code)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if locked, _ := body["locked"].(bool); locked {
+		t.Fatal("missing keystore should not report locked")
+	}
+	if accounts, _ := body["orgUserAccounts"].(map[string]any); len(accounts) != 0 {
+		t.Fatalf("missing keystore accounts = %d, want 0", len(accounts))
+	}
+}

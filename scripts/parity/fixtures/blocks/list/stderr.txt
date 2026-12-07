@@ -1,0 +1,25 @@
+envkey-cli.js blocks list [app]
+
+List permitted reusable config blocks.
+
+Positionals:
+  app  app name or id  [string]
+
+Options:
+  --account      Your EnvKey account's email  [string]
+  --org          Name of organization (if you belong to more than one with the same email)  [string]
+  --cli-envkey   Access key for automating the CLI (can also use CLI_ENVKEY environment variable)  [string]
+  --json         Output JSON data on success and disable interactive prompts  [boolean]
+  --json-pretty  Same as --json but formatted for readability  [boolean]
+  --json-path    Filter --json output with a path; example: 'apps[0].name'  [string]
+  --version      Show the EnvKey CLI version  [boolean]
+  --verbose      Some commands show additional output  [boolean]
+  --help, -h     Show help  [boolean]
+  --connected    show blocks connected to an app  [boolean]
+  --unconnected  show blocks *not* connected to an app  [boolean]
+  --all          show all permitted blocks in the org  [boolean]
+TypeError: Cannot read properties of undefined (reading 'sortBy')
+    at <cli-path>:187427:30
+    at Generator.next (<anonymous>)
+    at fulfilled (<cli-path>:187325:58)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)

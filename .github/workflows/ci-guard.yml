@@ -1,0 +1,33 @@
+# Reintroduction guard (change port-cli-to-go, task 6.1): the Go CLI is the
+# only CLI producer in CI. Fails a PR that adds a TypeScript CLI release build
+# (webpack, npm release builds, pkg, upstream envkey-cli tarball) or drops
+# `--source-only` from fetch_sidecars.sh (that would reinstall the frozen TS
+# CLI sidecar). Cheap and path-scoped: it only runs when a workflow or a
+# release script changes.
+name: ci-guard
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+      - "scripts/release/**"
+  push:
+    paths:
+      - ".github/workflows/**"
+      - "scripts/release/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cli-producer-guard:
+    name: Go CLI is the only CLI producer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run guard
+        run: scripts/release/check_cli_producers.sh

@@ -1,0 +1,1 @@
+{"ok":true,"appId":"<uuid>","environmentId":"<uuid>","entryKeys":["PARITY_KEY1","PARITY_KEY2","PARITY_KEY3","PARITY_NEW_KEY"]}

@@ -1,0 +1,310 @@
+# CLI parity gate (change port-cli-to-go, task 1.3).
+#
+# Replays the committed golden corpus (scripts/parity/fixtures, 58 cases / 21
+# groups) in manifest order against a CLI and fails on any normalized diff.
+#
+# Default = TS CLI self-check (the frozen 2.5.0 oracle). A candidate CLI binary
+# (the Go port) is supplied by inputs:
+#   candidate: "ts" (default) | path to a prebuilt executable | https URL
+#   candidate_artifact: artifact name to download into this run
+#                       (workflow_call only; dispatch has no same-run artifact)
+#   candidate_args: optional space-separated leading args for that executable
+#   groups: optional comma-separated groups to run+compare (cluster gate)
+#   cases: optional comma-separated group/id cases to run+compare
+#   setup_cases: optional comma-separated group/id state prerequisites run with
+#                the TS oracle CLI before the candidate (not compared)
+#
+# Example read-cluster gate (task 3.2): set `cases` to the fixture-gated reads
+# (accounts/list,...,envs/show-json,logs/auth-json,archives/export*) and
+# `setup_cases: branch/create,aliases/show`; see scripts/parity/README "Replay contract".
+# Empty inputs keep the FULL-corpus TS self-check unchanged.
+#
+# A reusable workflow runs in a fresh workspace, so a caller's build output is
+# NOT available as a plain path. Later cli-go tasks should upload their build
+# (e.g. `actions/upload-artifact` with the binary named `envk` at the artifact
+# root) and call this workflow with `candidate_artifact: envk-linux-amd64`.
+# Alternatively, add a build step in this workflow and pass `candidate: <path>`.
+# Task 3.4 completed the command surface, so the FULL corpus now runs on the Go
+# candidate: build cli-go, then call this workflow/replay with empty
+# groups/cases/setup_cases (`candidate: public/app/client/cli-go/envk`).
+#
+# Go-change gate (final review, Important 8): on pull_request/push runs with no
+# explicit candidate input, the job diffs the base and builds cli-go CGO-free
+# when `public/app/client/cli-go/**` changed, then runs the FULL corpus against
+# that binary. Paths outside cli-go keep the TS oracle self-check. Dispatch and
+# workflow_call inputs still select the candidate explicitly.
+#
+# HONESTY: this workflow has never run on GitHub Actions. Tasks 1.3 and 3.2 are
+# proven locally only (see .superpowers/sdd/tasks-port-cli-to-go/task-1.3-report.md
+# and task-3.2-report.md for the CI-only-unproven list); a green run requires a push.
+name: cli-parity
+
+on:
+  pull_request:
+    paths:
+      - "scripts/parity/**"
+      - "public/app/client/cli-go/**"
+      - ".github/workflows/cli-parity.yml"
+  push:
+    paths:
+      - "scripts/parity/**"
+      - "public/app/client/cli-go/**"
+      - ".github/workflows/cli-parity.yml"
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: 'CLI candidate: "ts" (default), path to a prebuilt executable, or https URL'
+        required: false
+        default: ts
+        type: string
+      candidate_args:
+        description: "Optional space-separated leading args for the candidate executable"
+        required: false
+        default: ""
+        type: string
+      groups:
+        description: "Optional comma-separated groups to run+compare (e.g. accounts,apps,envs); empty = full corpus"
+        required: false
+        default: ""
+        type: string
+      cases:
+        description: "Optional comma-separated group/id cases to run+compare; empty = full corpus"
+        required: false
+        default: ""
+        type: string
+      setup_cases:
+        description: "Optional comma-separated group/id TS-oracle state prerequisites (e.g. branch/create); never compared"
+        required: false
+        default: ""
+        type: string
+  workflow_call:
+    inputs:
+      candidate:
+        description: 'CLI candidate: "ts" (default), path to a prebuilt executable, or https URL'
+        required: false
+        default: ts
+        type: string
+      candidate_artifact:
+        description: "Optional artifact name containing an `envk` executable at its root (caller uploads it in the same run)"
+        required: false
+        default: ""
+        type: string
+      candidate_args:
+        description: "Optional space-separated leading args for the candidate executable"
+        required: false
+        default: ""
+        type: string
+      groups:
+        description: "Optional comma-separated groups to run+compare (e.g. accounts,apps,envs); empty = full corpus"
+        required: false
+        default: ""
+        type: string
+      cases:
+        description: "Optional comma-separated group/id cases to run+compare; empty = full corpus"
+        required: false
+        default: ""
+        type: string
+      setup_cases:
+        description: "Optional comma-separated group/id TS-oracle state prerequisites (e.g. branch/create); never compared"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  actions: read # download the caller's candidate artifact (workflow_call)
+
+concurrency:
+  group: cli-parity-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  parity:
+    name: replay corpus (${{ inputs.candidate || 'ts' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NODE_OPTIONS: --openssl-legacy-provider
+      CANDIDATE: ${{ inputs.candidate }}
+      CANDIDATE_ARTIFACT: ${{ inputs.candidate_artifact }}
+      CANDIDATE_ARGS: ${{ inputs.candidate_args }}
+      GROUP_FILTER: ${{ inputs.groups }}
+      CASE_FILTER: ${{ inputs.cases }}
+      SETUP_CASES: ${{ inputs.setup_cases }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          # The Go-change detector diffs the PR/push base against HEAD, so the
+          # base commit must be present.
+          fetch-depth: 0
+
+      # Task 8 (final review): Go CLI changes are corpus-gated with the Go
+      # binary, not only the TS oracle self-check. The detector decides whether
+      # this job builds cli-go and passes it as the candidate; explicit
+      # workflow inputs (dispatch/workflow_call) still win.
+      - name: Detect Go CLI changes
+        id: go-changes
+        run: |
+          set -euo pipefail
+          go_path="public/app/client/cli-go"
+          base=""
+          case "${GITHUB_EVENT_NAME}" in
+            pull_request)
+              base="origin/${GITHUB_BASE_REF}"
+              git fetch --quiet origin "${GITHUB_BASE_REF}"
+              ;;
+            push)
+              base="${{ github.event.before }}"
+              ;;
+          esac
+          if [ -n "$base" ] && git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            if git diff --quiet "$base" "$GITHUB_SHA" -- "$go_path"; then
+              go=false
+            else
+              go=true
+            fi
+          else
+            # Dispatch, workflow_call, or a brand-new branch: exercise the Go
+            # gate unless the caller supplies an explicit candidate.
+            go=true
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+          echo "Go CLI changes in this run: $go"
+
+      # mkcert CA root shared by setup.sh (host seed) and replay.sh (sandbox).
+      # Written to $GITHUB_ENV because the `runner` context is not available in
+      # job-level env.
+      - name: Configure mkcert CA path
+        run: echo "CAROOT=$RUNNER_TEMP/mkcert-ca" >> "$GITHUB_ENV"
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      # mkcert is not on the runner image. Only certificate *generation* is
+      # used; the CA is never installed into the system store (no sudo CA
+      # mutation). The replay container trusts it via NODE_EXTRA_CA_CERTS.
+      - name: Install mkcert
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/mkcert" \
+            https://github.com/FiloSottile/mkcert/releases/download/v1.4.4/mkcert-v1.4.4-linux-amd64
+          chmod +x "$RUNNER_TEMP/mkcert"
+          sudo install -m 0755 "$RUNNER_TEMP/mkcert" /usr/local/bin/mkcert
+          mkcert -version
+
+      # Pre-create the cert dir so public/scripts/start_local_proxy skips its
+      # own `mkcert -install` (which wants to write the system trust store).
+      - name: Generate local dev CA and proxy certificate
+        run: |
+          set -euo pipefail
+          mkdir -p public/resources/local_proxy/certs
+          mkcert \
+            -cert-file public/resources/local_proxy/certs/localhost.pem \
+            -key-file public/resources/local_proxy/certs/localhost-key.pem \
+            localdev-community.envkey.com localhost 127.0.0.1 ::1
+          test -f "$CAROOT/rootCA.pem"
+
+      # Two install roots are used by the harness: the repo root (webpack,
+      # ts-node, jest-era tooling) and public/app (nodemon + API runtime deps).
+      - name: Install Node dependencies
+        run: |
+          set -euo pipefail
+          npm ci --legacy-peer-deps
+          (cd public/app && npm ci --legacy-peer-deps)
+
+      - name: Bring up the community API stack
+        run: bash scripts/parity/up.sh
+
+      - name: Seed deterministic state (fresh DB + snapshot)
+        run: bash scripts/parity/setup.sh
+
+      - name: Download candidate artifact
+        if: env.CANDIDATE_ARTIFACT != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.candidate_artifact }}
+          path: scripts/parity/.state/candidate-artifact
+
+      - name: Resolve candidate CLI
+        if: env.CANDIDATE_ARTIFACT != '' || (env.CANDIDATE != '' && env.CANDIDATE != 'ts')
+        run: |
+          set -euo pipefail
+          if [ -n "${CANDIDATE_ARTIFACT:-}" ]; then
+            candidate_path="$PWD/scripts/parity/.state/candidate-artifact/envk"
+            [ -f "$candidate_path" ] || {
+              echo "::error::artifact '$CANDIDATE_ARTIFACT' must contain an 'envk' executable at its root"
+              exit 1
+            }
+            chmod +x "$candidate_path"
+          else
+            mkdir -p scripts/parity/.state/candidate
+            case "$CANDIDATE" in
+              http://*|https://*)
+                candidate_path="$PWD/scripts/parity/.state/candidate/envk"
+                curl -fsSL --retry 3 -o "$candidate_path" "$CANDIDATE"
+                chmod +x "$candidate_path"
+                ;;
+              *)
+                candidate_path=$(realpath "$CANDIDATE")
+                [ -f "$candidate_path" ] || {
+                  echo "::error::candidate binary not found: $CANDIDATE"
+                  exit 1
+                }
+                chmod +x "$candidate_path"
+                ;;
+            esac
+          fi
+          echo "CANDIDATE_PATH=$candidate_path" >> "$GITHUB_ENV"
+          echo "candidate: $candidate_path"
+
+      # Go CLI changes run the FULL corpus against the Go binary. CGO-free,
+      # matching the release artifact property.
+      - name: Set up Go (Go CLI candidate)
+        if: steps.go-changes.outputs.go == 'true' && env.CANDIDATE == '' && env.CANDIDATE_ARTIFACT == ''
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: public/app/client/cli-go/go.sum
+
+      - name: Build Go CLI candidate (CGO-free)
+        if: steps.go-changes.outputs.go == 'true' && env.CANDIDATE == '' && env.CANDIDATE_ARTIFACT == ''
+        run: |
+          set -euo pipefail
+          (cd public/app/client/cli-go && CGO_ENABLED=0 go build -trimpath -o "$PWD/envk" .)
+          candidate="$PWD/public/app/client/cli-go/envk"
+          [ -x "$candidate" ] || { echo "::error::Go CLI build produced no executable"; exit 1; }
+          go version -m "$candidate" | tee "$RUNNER_TEMP/envk-buildinfo.txt"
+          grep -q $'\tCGO_ENABLED=0$' "$RUNNER_TEMP/envk-buildinfo.txt" \
+            || { echo "::error::Go CLI candidate is not CGO-free"; exit 1; }
+          echo "CANDIDATE_PATH=$candidate" >> "$GITHUB_ENV"
+          echo "candidate: $candidate (built Go CLI, CGO_ENABLED=0)"
+
+      - name: Replay golden corpus
+        run: |
+          set -euo pipefail
+          replay_args=()
+          if [ -n "${CANDIDATE_PATH:-}" ]; then
+            replay_args+=(--cli-exec "$CANDIDATE_PATH")
+            if [ -n "${CANDIDATE_ARGS:-}" ]; then
+              read -r -a extra_args <<< "$CANDIDATE_ARGS"
+              for arg in "${extra_args[@]}"; do
+                replay_args+=(--cli-arg "$arg")
+              done
+            fi
+          else
+            echo "No candidate supplied — running the TS CLI self-check."
+          fi
+          if [ -n "${GROUP_FILTER:-}" ]; then
+            replay_args+=(--groups "$GROUP_FILTER")
+          fi
+          if [ -n "${CASE_FILTER:-}" ]; then
+            replay_args+=(--cases "$CASE_FILTER")
+          fi
+          if [ -n "${SETUP_CASES:-}" ]; then
+            replay_args+=(--setup-cases "$SETUP_CASES")
+          fi
+          bash scripts/parity/replay.sh "${replay_args[@]}"

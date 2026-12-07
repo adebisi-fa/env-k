@@ -1,0 +1,4 @@
+Org archive exported to:
+<home>/parity-org-<date>.envkey-archive
+Encryption Key:
+<archive-encryption-key>

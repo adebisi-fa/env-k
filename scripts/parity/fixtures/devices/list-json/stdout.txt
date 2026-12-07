@@ -1,0 +1,1 @@
+{"ok":true,"devices":[{"id":"<uuid>","userId":"<uuid>","createdAt":1700000000000,"userEmail":"parity-admin@parity.local"},{"id":"<uuid>","userId":"<uuid>","createdAt":1700000000000,"userEmail":"parity-owner@parity.local"}]}

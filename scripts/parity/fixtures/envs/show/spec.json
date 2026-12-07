@@ -1,0 +1,10 @@
+{
+  "group": "envs",
+  "id": "show",
+  "argv": [
+    "envs",
+    "show",
+    "parity-app",
+    "development"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "group": "apps",
+  "id": "create",
+  "argv": [
+    "apps",
+    "create",
+    "parity-app-two",
+    "--dir",
+    "/sandbox/app-two"
+  ]
+}

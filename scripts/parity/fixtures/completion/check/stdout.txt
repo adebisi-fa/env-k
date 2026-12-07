@@ -1,0 +1,2 @@
+Using <home>/.bashrc
+EnvKey CLI completion does NOT appear to be installed

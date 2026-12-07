@@ -18,6 +18,7 @@
 //! `escalate_stale_stop`), copied from the TS `startCore` stale branch
 //! (`core_proc.ts:20-52`) and `stop` (`core/src/lib/core_proc/index.ts:67-90`).
 
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,7 +26,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter};
-use tauri_plugin_shell::process::CommandEvent;
+use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 
 use crate::version::{version_is_older, version_tuple};
@@ -342,20 +343,112 @@ fn kill_listeners_on_main_port() {
     }
 }
 
+/// Environment for the sidecar spawn. The TS replacement semantics
+/// (`env_clear`) are kept, but the Go port needs the platform home variables:
+///
+/// - **HOME / USERPROFILE / APPDATA / XDG_CONFIG_HOME / XDG_DATA_HOME
+///   (binding, task 4.3)**: normal Windows launches carry USERPROFILE (and
+///   APPDATA), not HOME; carrying both means a Windows sidecar resolves the
+///   same config dir (`%APPDATA%\envkey\Config`) as the launching shell.
+///   `require_sidecar_home` accepts HOME first, then USERPROFILE, and fails
+///   closed only when neither exists. With HOME absent, Node's
+///   `os.homedir()` (the TS core) falls back to the account's
+///   passwd home; the CGO-free Go binary does the same (`os/user` on darwin
+///   calls libc `getpwuid_r` via `cgo_import_dynamic`, so it is
+///   OpenDirectory-capable; on Linux it reads `/etc/passwd` and misses NSS
+///   users such as LDAP/sssd). Either way the fallback resolves the *real*
+///   account home — exactly the task 4.2 incident (a respawned sidecar with a
+///   cleared environment reached the real `~/.config/envkey`). The values are
+///   read from THIS process (the launching shell) and never looked up in
+///   passwd: in dev that is the sandbox HOME, and a crash-monitor respawn
+///   inherits the same environment. Linux NSS is the genuine CGO/passwd
+///   divergence: a user resolvable only through NSS has no `/etc/passwd` entry.
+/// - **SSL_CERT_FILE / SSL_CERT_DIR (debug builds only)**: the parity/dev
+///   stack serves HTTPS through a local mkcert proxy; the app is launched with
+///   the CA path and Go reads system roots from it. Release builds keep the
+///   TS's empty environment; production hosts use the system trust store.
+///
+/// `vars` is injected as a lookup function so `cargo test` exercises the
+/// allowlist without mutating the process environment.
+fn sidecar_env_from(vars: impl Fn(&str) -> Option<OsString>) -> Vec<(String, String)> {
+    let mut env = vec![("LOG_REQUESTS".to_string(), "1".to_string())];
+
+    let mut keys: Vec<&str> = vec![
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+    ];
+    #[cfg(debug_assertions)]
+    keys.extend(["SSL_CERT_FILE", "SSL_CERT_DIR"]);
+
+    for key in keys {
+        if let Some(value) = vars(key) {
+            if !value.is_empty() {
+                env.push((key.to_string(), value.to_string_lossy().into_owned()));
+            }
+        }
+    }
+    env
+}
+
+fn sidecar_env() -> Vec<(String, String)> {
+    sidecar_env_from(|key| std::env::var_os(key))
+}
+
+/// Fail closed when the sidecar would have no home. HOME wins where it exists
+/// (unix and dev sandboxes); USERPROFILE is the Windows launch value. The Go
+/// core's `state.HomeDir` falls back to the account's passwd home, so a
+/// desktop launch with neither set would reach the real `~/.config/envkey` —
+/// the task 4.2 incident class. `spawn_sidecar` must never start the sidecar
+/// without one; the CLI keeps the fallback for non-desktop use.
+fn require_sidecar_home(env: &[(String, String)]) -> Result<String, String> {
+    for key in ["HOME", "USERPROFILE"] {
+        if let Some((_, home)) = env.iter().find(|(name, _)| name == key) {
+            if !home.is_empty() {
+                return Ok(home.clone());
+            }
+        }
+    }
+    Err("Error starting core process: neither HOME nor USERPROFILE is set, \
+         refusing to fall back to the OS account home."
+        .into())
+}
+
+/// Spawn result for the one-shot `core start` CLI child.
+type SidecarSpawn = (tokio::sync::mpsc::Receiver<CommandEvent>, CommandChild);
+
+/// One-line spawn record for the app log: the sidecar path we expect Tauri to
+/// resolve (`<exe dir>/envkey-cli[.exe]`) and the carried HOME, so evidence can
+/// prove the child did not fall back to a passwd home. Paths only — no tokens
+/// or key material.
+fn spawn_sidecar(app: &AppHandle) -> Result<SidecarSpawn, String> {
+    let name = format!("envkey-cli{}", std::env::consts::EXE_SUFFIX);
+    let program = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join(&name)))
+        .map(|path| path.display().to_string())
+        .unwrap_or(name);
+    let env = sidecar_env();
+    let home = require_sidecar_home(&env)?;
+    println!("[envk] spawning sidecar {program} core start (home={home})");
+    app.shell()
+        .sidecar("envkey-cli")
+        .map_err(|e| format!("resolving sidecar: {e}"))?
+        .args(["core", "start"])
+        .env_clear()
+        .envs(env)
+        .spawn()
+        .map_err(|e| format!("spawning core start: {e}"))
+}
+
 /// Spawn the sidecar `envkey-cli core start` and wait for it to exit 0,
 /// mirroring the TS spawn (args, env replacement, ignored stdio). The CLI
 /// daemonizes the core process itself; we do not own the daemon pid — the
 /// monitor (4.1) watches `/alive`, not a pid.
 pub fn spawn_core_daemon(app: &AppHandle) -> Result<(), String> {
-    let (mut rx, _child) = app
-        .shell()
-        .sidecar("envkey-cli")
-        .map_err(|e| format!("resolving sidecar: {e}"))?
-        .args(["core", "start"])
-        .env_clear()
-        .envs([("LOG_REQUESTS", "1")])
-        .spawn()
-        .map_err(|e| format!("spawning core start: {e}"))?;
+    let (mut rx, _child) = spawn_sidecar(app)?;
 
     // Bounded wait (2.3 carry-forward): the TS waits unbounded on
     // `child.on("exit")`; a wedged `core start` would then hang this restart
@@ -617,5 +710,106 @@ mod tests {
 
         // Listener gone => connection refused => None (no panic).
         assert!(http_get_ok(port, "/alive", Duration::from_millis(100)).is_none());
+    }
+
+    #[test]
+    fn sidecar_env_carries_home_and_xdg_only() {
+        let vars = |key: &str| match key {
+            "HOME" => Some(OsString::from("/tmp/opencode/envk-sandbox")),
+            "USERPROFILE" => Some(OsString::from("C:\\Users\\envk")),
+            "APPDATA" => Some(OsString::from("C:\\Users\\envk\\AppData\\Roaming")),
+            "XDG_CONFIG_HOME" => Some(OsString::from("/tmp/opencode/envk-sandbox/.config")),
+            "XDG_DATA_HOME" => Some(OsString::from("/tmp/opencode/envk-sandbox/.local/share")),
+            "PATH" => Some(OsString::from("/usr/bin")),
+            _ => None,
+        };
+        let env = sidecar_env_from(vars);
+        assert_eq!(env[0], ("LOG_REQUESTS".to_string(), "1".to_string()));
+        let get = |key: &str| env.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
+        assert_eq!(get("HOME"), Some("/tmp/opencode/envk-sandbox"));
+        // Windows launches: USERPROFILE/APPDATA are carried even when HOME
+        // exists (harmless on unix; required on Windows).
+        assert_eq!(get("USERPROFILE"), Some("C:\\Users\\envk"));
+        assert_eq!(get("APPDATA"), Some("C:\\Users\\envk\\AppData\\Roaming"));
+        assert_eq!(
+            get("XDG_CONFIG_HOME"),
+            Some("/tmp/opencode/envk-sandbox/.config")
+        );
+        assert_eq!(
+            get("XDG_DATA_HOME"),
+            Some("/tmp/opencode/envk-sandbox/.local/share")
+        );
+        // The environment replacement is kept: PATH and anything else is not
+        // forwarded, matching the TS `env` option.
+        assert_eq!(get("PATH"), None);
+    }
+
+    #[test]
+    fn sidecar_env_skips_empty_or_missing_vars() {
+        let vars = |key: &str| match key {
+            "HOME" => Some(OsString::new()),
+            _ => None,
+        };
+        let env = sidecar_env_from(vars);
+        assert_eq!(env, vec![("LOG_REQUESTS".to_string(), "1".to_string())]);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn sidecar_env_dev_build_carries_parity_ca() {
+        let vars = |key: &str| match key {
+            "SSL_CERT_FILE" => Some(OsString::from("/tmp/opencode/rootCA.pem")),
+            "SSL_CERT_DIR" => Some(OsString::from("/tmp/opencode/certs")),
+            _ => None,
+        };
+        let env = sidecar_env_from(vars);
+        assert!(env.contains(&(
+            "SSL_CERT_FILE".to_string(),
+            "/tmp/opencode/rootCA.pem".to_string()
+        )));
+        assert!(env.contains(&(
+            "SSL_CERT_DIR".to_string(),
+            "/tmp/opencode/certs".to_string()
+        )));
+    }
+
+    #[test]
+    fn sidecar_spawn_requires_home() {
+        let env = sidecar_env_from(|_| None);
+        let err = require_sidecar_home(&env).unwrap_err();
+        assert!(err.contains("HOME"), "unexpected error: {err}");
+
+        // Fail closed only when neither variable resolves a home.
+        let empty = vec![
+            ("HOME".to_string(), String::new()),
+            ("USERPROFILE".to_string(), String::new()),
+        ];
+        assert!(require_sidecar_home(&empty).is_err());
+
+        let present = vec![("HOME".to_string(), "/tmp/opencode/envk-home".to_string())];
+        assert_eq!(
+            require_sidecar_home(&present).unwrap(),
+            "/tmp/opencode/envk-home"
+        );
+
+        // A normal Windows launch has no HOME but does have USERPROFILE.
+        let windows = vec![(
+            "USERPROFILE".to_string(),
+            "C:\\Users\\envk".to_string(),
+        )];
+        assert_eq!(
+            require_sidecar_home(&windows).unwrap(),
+            "C:\\Users\\envk"
+        );
+
+        // HOME wins when both exist (unix sandbox on a Windows-like env).
+        let both = vec![
+            ("USERPROFILE".to_string(), "C:\\Users\\envk".to_string()),
+            ("HOME".to_string(), "/tmp/opencode/envk-home".to_string()),
+        ];
+        assert_eq!(
+            require_sidecar_home(&both).unwrap(),
+            "/tmp/opencode/envk-home"
+        );
     }
 }

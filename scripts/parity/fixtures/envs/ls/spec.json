@@ -1,0 +1,9 @@
+{
+  "group": "envs",
+  "id": "ls",
+  "argv": [
+    "envs",
+    "list",
+    "parity-app"
+  ]
+}

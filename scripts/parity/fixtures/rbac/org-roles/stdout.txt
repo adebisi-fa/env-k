@@ -1,0 +1,15 @@
+┌────────────┬──────────────────────────────────────────────────┬──────────┬──────────┬──────────┬──────────┐
+│ Name       │ Description                                      │ Built-In │ Allows   │ Person   │ CLI Key  │
+│            │                                                  │          │ CLI Keys │ Count    │ Count    │
+├────────────┼──────────────────────────────────────────────────┼──────────┼──────────┼──────────┼──────────┤
+│ Basic User │ Permissions are granted on a per-app basis.      │   Yes    │   Yes    │    1     │    0     │
+├────────────┼──────────────────────────────────────────────────┼──────────┼──────────┼──────────┼──────────┤
+│            │ Admin access to all apps and blocks. Can manage  │          │          │          │          │
+│            │ users and groups at org level. Can manage app    │          │          │          │          │
+│ Org Admin  │ and environment roles. Can manage org settings.  │   Yes    │   Yes    │    0     │    0     │
+│            │ Can read org logs.                               │          │          │          │          │
+├────────────┼──────────────────────────────────────────────────┼──────────┼──────────┼──────────┼──────────┤
+│            │ Total access. Can manage org settings,           │          │          │          │          │
+│ Org Owner  │ authentication settings, and billing, along with │   Yes    │    No    │    2     │    0     │
+│            │ everything else.                                 │          │          │          │          │
+└────────────┴──────────────────────────────────────────────────┴──────────┴──────────┴──────────┴──────────┘

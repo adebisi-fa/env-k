@@ -1,0 +1,3 @@
+#!/bin/sh
+# Headless notification stub for the community API's dev-mode notifier.
+exit 0

@@ -1,0 +1,3 @@
+There are no servers viewable for the app parity-app. 
+ 
+Use envkey servers create to add a new server ENVKEY.

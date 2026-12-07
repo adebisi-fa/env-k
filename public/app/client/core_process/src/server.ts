@@ -49,6 +49,11 @@ import { pick } from "@core/lib/utils/pick";
 import { openExternalUrl } from "./lib/open";
 import cluster from "cluster";
 import * as procStatusWorker from "./proc_status_worker";
+import {
+  installTraceMiddleware,
+  traceBodyCapture,
+  traceSocketMessage,
+} from "./lib/ui_trace";
 
 let v1UpgradeStatus: Client.State["v1UpgradeStatus"] | undefined;
 let v1UpgradeInviteTokensById:
@@ -134,7 +139,12 @@ const initMaster = async (port: number, wsport: number, statusPort: number) => {
     const app = express();
     startSocketServer(port, wsport);
 
-    app.use(express.json({ limit: "50mb" }));
+    app.use(
+      process.env.ENVK_UI_TRACE_FILE
+        ? express.json({ limit: "50mb", verify: traceBodyCapture })
+        : express.json({ limit: "50mb" })
+    );
+    installTraceMiddleware(app);
 
     // Adding alive route to main server too for legacy alive check
     addAliveRoute(app);
@@ -823,6 +833,7 @@ const initMaster = async (port: number, wsport: number, statusPort: number) => {
     startFn();
   },
   localSocketUpdate: Client.LocalSocketUpdateFn = (msg) => {
+    traceSocketMessage(msg);
     if (wss && wss.clients.size > 0) {
       // log("Dispatching local socket update", { clients: wss.clients.size });
       wss.clients.forEach((client) => {
