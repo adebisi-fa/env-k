@@ -5,7 +5,7 @@
 - [x] 1.1 Extend `scripts/parity-server` to capture the full REST + error surface and define the parity oracle (order-insensitive JSON compare + exact status / raw-text / error-shape), and document the harness and cluster gate in `scripts/parity-server/README.md`; verify two independent live captures diff empty and the Go replay still matches
 - [ ] 1.2 Point the existing jest e2e suite (`public/app/tests`) at a target server via `DOMAIN` and verify it runs green against the TS server as the baseline behavioral gate
 - [x] 1.3 Scaffold `public/app/server-go` HTTP surface (`POST /action` envelope + error mapping, `/health`, `/db-health`, `/`) and verify the health/root/error-shape fixtures byte-match the TS captures
-- [ ] 1.4 Port the EAV db layer (env config per `Api.Env`, MySQL connection + migration step reusing the existing SQL, `objects` getDb/query/txn + the object-transaction statement compiler + the graph-key scheme) and verify a round-trip of captured object rows matches the TS reads/writes
+- [x] 1.4 Port the EAV db layer (env config per `Api.Env`, MySQL connection, `objects` getDb/query/txn + the object-transaction statement compiler) and verify a round-trip of captured object rows matches the TS reads/writes (migration runner → 12.4; graph-key scheme + encrypted-key delete branches → 4.1)
 
 ## 2. Crypto and trust primitives (C1)
 
@@ -18,7 +18,7 @@
 
 ## 4. Graph engine and org/users/rbac (C3)
 
-- [ ] 4.1 Port `core/lib/graph` authz/permissions/current-encrypted-keys + graph load/diff (rfc6902 `createPatch`) + `graphUpdatedAt` `FOR UPDATE` locking, and verify per-authorizer unit parity fixtures plus a concurrent-update conflict returning 400 "client graph outdated" with no partial commit
+- [ ] 4.1 Port `core/lib/graph` authz/permissions/current-encrypted-keys + graph load/diff (rfc6902 `createPatch`) + `graphUpdatedAt` `FOR UPDATE` locking, plus the graph-key scheme (`graph_key.ts`) and the encrypted-key/blob hard-delete branches of the statement compiler (deferred from 1.4), and verify per-authorizer unit parity fixtures plus a concurrent-update conflict returning 400 "client graph outdated" with no partial commit
 - [ ] 4.2 Port the org and env-role RBAC actions and verify the org + rbac e2e subset passes
 
 ## 5. Apps and blocks (C4)
