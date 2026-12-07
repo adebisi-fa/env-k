@@ -150,9 +150,9 @@
 > e2e gate progress (measured suite by suite): green are envs (21/21),
 > firewall (4/4), devices (2/2), keyable_parents (6/6), recovery_keys (1/1),
 > invites (3/3), apps (all, incl. delete + manage access), orgs (6/6),
-> blocks (5/5), devices (2/2), cli_users (1/1) and logs (2/2);
-> import_export_archive remains. No rbac suite exists in the vendored tests, so
-> 4.2 stays open.
+> blocks (5/5), devices (2/2), cli_users (1/1), logs (2/2) and
+> import_export_archive (1/1). Every vendored e2e suite is now green against the
+> Go server. No rbac suite exists in the vendored tests, so 4.2 stays open.
 
 ## 7. Envkey fetch hot path (C6)
 
