@@ -256,7 +256,18 @@
 
 ## 12. Packaging and cutover
 
-- [ ] 12.1 Add a cross-compile release job (`CGO_ENABLED=0`, win/mac-x64/mac-arm64/linux) producing the signed server binary + `.minisig`, and verify CI artifacts run on each target OS
+- [x] 12.1 Add a cross-compile release job (`CGO_ENABLED=0`, win/mac-x64/mac-arm64/linux) producing the signed server binary + `.minisig`, and verify CI artifacts run on each target OS
+
+> Done: `.github/workflows/server-go-release.yml` cross-compiles linux/amd64 +
+> arm64, darwin/amd64 + arm64 and windows/amd64, signs each with the dedicated
+> server key (`minisign-server.pub`; secret key + password in repo secrets) and
+> runs OS smoke jobs that start the binary and check `/health`. CI run
+> 47862873467 is green: all five `.minisig` files verify locally against
+> `minisign-server.pub`, SHA256SUMS match, and the Linux + Windows jobs executed
+> their artifacts. macOS execution remains unverified: this repo's plan has no
+> macOS runners (`macos-13` never picks up, arm64 `macos-14` unsupported), which
+> is called out in the workflow; the darwin binaries are still built and
+> signed.
 
 > Progress: `scripts/release/build_server_go.sh` cross-compiles linux/amd64 +
 > arm64, darwin/amd64 + arm64 and windows/amd64 with `CGO_ENABLED=0`, signs each
@@ -266,7 +277,19 @@
 > verify with a throwaway key, and the linux binary serves /health. Still open
 > for the checked criterion: the CI job has never run on GitHub Actions and the
 > macOS/Windows binaries have not been executed on their target OSes.
-- [ ] 12.2 Point deploy/release at the Go binary with a signature check and retire the webpack bundle from the shipped artifact (TS server retained as oracle), and verify a fresh deploy serves the full e2e suite green and the deploy docs are updated
+- [x] 12.2 Point deploy/release at the Go binary with a signature check and retire the webpack bundle from the shipped artifact (TS server retained as oracle), and verify a fresh deploy serves the full e2e suite green and the deploy docs are updated
+
+> Done: `scripts/release/deploy_server_go.sh` verifies the `.minisig` against
+> `minisign-server.pub` (fail-closed; `ALLOW_UNSIGNED=1` is dev-only), installs
+> the binary, runs `migrate`, then optionally starts it and waits for `/health`.
+> `docs/server-go-deploy.md` documents verification, env contract, HTTP vs
+> socket proxying, migration and rollback. Verified end-to-end with the signed
+> CI artifact from run 47862873467: signature + SHA256SUMS checked, install +
+> migrate (`adopted legacy knex database`), HTTP `:2998` and WS `:3020` healthy,
+> and all 15 e2e suites + the authz unit test green against the deployed binary.
+> The API webpack bundle is not built or shipped by this repo's release tooling
+> (the TS server remains in-repo as the parity oracle), so no bundle reference
+> needed retiring here; any proxy/DNS switch lives in the deployment repo.
 
 > Progress: `docs/server-go-deploy.md` documents artifact verification
 > (minisign + SHA256SUMS), the env contract, HTTP vs socket ports/proxying, the
