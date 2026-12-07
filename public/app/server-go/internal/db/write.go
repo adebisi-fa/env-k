@@ -300,3 +300,12 @@ func ExecuteTransactionStatements(ctx context.Context, tx Execer, stmts []SqlSta
 	}
 	return nil
 }
+
+// Merge combines transaction items, mirroring mergeObjectTransactionItems.
+func Merge(a, b ObjectTransactionItems) ObjectTransactionItems {
+	a.Puts = append(a.Puts, b.Puts...)
+	a.SoftDeleteKeys = append(a.SoftDeleteKeys, b.SoftDeleteKeys...)
+	a.HardDeleteKeys = append(a.HardDeleteKeys, b.HardDeleteKeys...)
+	a.Updates = append(a.Updates, b.Updates...)
+	return a
+}

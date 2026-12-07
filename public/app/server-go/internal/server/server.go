@@ -2,26 +2,37 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"html"
 	"io"
 	"net/http"
+	"strings"
 	"time"
+
+	"github.com/envkey/envkey/public/app/server-go/internal/api"
+	"github.com/envkey/envkey/public/app/server-go/internal/db"
 )
 
-// DBPool is the health-check surface of the connection pool (*sql.DB satisfies it).
-type DBPool interface {
+// DB is the server's database surface: the health ping plus one transaction per
+// action (*sql.DB satisfies it).
+type DB interface {
 	PingContext(ctx context.Context) error
+	BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error)
 }
 
-// Handler builds the root HTTP handler. C0 scaffold: the static + error-fallback
-// surface only. Action handlers register into the dispatch map in later clusters.
-func Handler(db DBPool) http.Handler {
+// actionPrefix is the wire namespace of API actions ("envkey/api/REGISTER").
+const actionPrefix = "envkey/api/"
+
+// Handler builds the root HTTP handler. routes maps action types (without the
+// envkey/api/ prefix) to their handlers.
+func Handler(db DB, env *api.Env, routes map[string]api.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", handleOK)
 	mux.HandleFunc("GET /db-health", handleDBHealth(db))
 	mux.HandleFunc("GET /{$}", handleRoot)
-	mux.HandleFunc("/action", handleAction)
+	mux.HandleFunc("/action", handleAction(db, env, routes))
 	mux.HandleFunc("/fetch", handleFetch)
 	// "/" is the least-specific pattern: it catches everything the routes above
 	// don't, including method mismatches — matching Express's finalhandler 404
@@ -48,7 +59,7 @@ type dbErrorResult struct {
 
 // handleDBHealth pings the DB with a 3s timeout: 200 on success, 408 on timeout,
 // 500 on any other error — matching the TS dbHealth handler.
-func handleDBHealth(db DBPool) http.HandlerFunc {
+func handleDBHealth(db DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), dbHealthTimeout)
 		defer cancel()
@@ -69,23 +80,54 @@ func handleRoot(w http.ResponseWriter, r *http.Request) {
 	writeRaw(w, http.StatusOK, "API OK")
 }
 
-// actionHandler is a registered API action, invoked with the parsed payload.
-type actionHandler func(w http.ResponseWriter, r *http.Request, payload map[string]any)
+// handleAction decodes the action envelope, runs the registered handler inside one
+// transaction, and commits the handler's object-transaction items with it — the
+// TS handler.ts flow, minus the log statements (later cluster).
+func handleAction(pool DB, env *api.Env, routes map[string]api.Handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var action api.Action
+		_ = json.Unmarshal(body, &action)
 
-// actions is the action-type dispatch registry. Empty in the C0 scaffold, so every
-// action falls through to the "No handler matched" 404.
-var actions = map[string]actionHandler{}
+		handler, ok := routes[strings.TrimPrefix(action.Type, actionPrefix)]
+		if !ok {
+			writeError(w, http.StatusNotFound, "Error", "No handler matched the API action type")
+			return
+		}
 
-func handleAction(w http.ResponseWriter, r *http.Request) {
-	body, _ := io.ReadAll(r.Body)
-	var payload map[string]any
-	_ = json.Unmarshal(body, &payload)
-	actionType, _ := payload["type"].(string)
-	if h, ok := actions[actionType]; ok {
-		h(w, r, payload)
-		return
+		tx, err := pool.BeginTx(r.Context(), nil)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Error", "database unavailable")
+			return
+		}
+		defer tx.Rollback()
+
+		c := &api.Context{Ctx: r.Context(), Tx: tx, Action: &action,
+			Now: time.Now().UnixMilli(), Env: env}
+		resp, items, err := handler(c)
+		if err != nil {
+			var apiErr *api.Error
+			if errors.As(err, &apiErr) {
+				writeError(w, apiErr.Status, apiErr.Name, apiErr.Message)
+				return
+			}
+			writeError(w, http.StatusInternalServerError, "Error", err.Error())
+			return
+		}
+
+		stmts, err := db.ObjectTransactionStatements(items, c.Now)
+		if err == nil {
+			err = db.ExecuteTransactionStatements(c.Ctx, tx, stmts)
+		}
+		if err == nil {
+			err = tx.Commit()
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Error", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, resp)
 	}
-	writeError(w, http.StatusNotFound, "Error", "No handler matched the API action type")
 }
 
 func handleFetch(w http.ResponseWriter, r *http.Request) {

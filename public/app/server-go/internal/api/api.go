@@ -1,0 +1,60 @@
+// Package api holds what every action handler needs — the decoded action, the
+// request transaction, the error type — so handlers never import the HTTP server.
+package api
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+
+	"github.com/envkey/envkey/public/app/server-go/internal/db"
+)
+
+// Error is an Api.ApiError: a message plus the HTTP status to answer with.
+type Error struct {
+	Message string
+	Status  int
+	Name    string // error name, "Error" unless the TS sets one
+}
+
+func (e *Error) Error() string { return e.Message }
+
+// Err builds the common Error with name "Error".
+func Err(message string, status int) *Error {
+	return &Error{Message: message, Status: status, Name: "Error"}
+}
+
+// Action is the request envelope: {type, payload, meta}. Payload stays raw so each
+// handler decodes only what it reads.
+type Action struct {
+	Type    string          `json:"type"`
+	Payload json.RawMessage `json:"payload"`
+	Meta    struct {
+		Client struct {
+			ClientName    string `json:"clientName"`
+			ClientVersion string `json:"clientVersion"`
+		} `json:"client"`
+	} `json:"meta"`
+}
+
+// Env is the server configuration handlers branch on.
+type Env struct {
+	NodeEnv                string
+	CommunityAuthHash      string
+	DeploymentTag          string
+	EmailTokenExpirationMs int64
+}
+
+// Context is one action invocation. Tx is the request's transaction: a handler
+// that returns without error has its transaction items committed with it.
+type Context struct {
+	Ctx    context.Context
+	Tx     *sql.Tx
+	Action *Action
+	Now    int64
+	Env    *Env
+}
+
+// Handler runs an action and returns the response body plus the object-transaction
+// items to commit atomically with it.
+type Handler func(*Context) (any, db.ObjectTransactionItems, error)

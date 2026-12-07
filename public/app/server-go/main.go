@@ -6,10 +6,21 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"strconv"
 
+	"github.com/envkey/envkey/public/app/server-go/internal/api"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
+	"github.com/envkey/envkey/public/app/server-go/internal/emailverify"
+	"github.com/envkey/envkey/public/app/server-go/internal/register"
 	"github.com/envkey/envkey/public/app/server-go/internal/server"
 )
+
+// routes maps action types (without the envkey/api/ prefix) to their handlers.
+var routes = map[string]api.Handler{
+	"CREATE_EMAIL_VERIFICATION": emailverify.Create,
+	"REGISTER":                  register.Register,
+}
 
 func main() {
 	port := flag.Int("port", 3000, "port to listen on")
@@ -21,9 +32,30 @@ func main() {
 	}
 	defer pool.Close()
 
+	env := &api.Env{
+		NodeEnv:                getenv("NODE_ENV", "development"),
+		CommunityAuthHash:      os.Getenv("COMMUNITY_AUTH_HASH"),
+		DeploymentTag:          os.Getenv("DEPLOYMENT_TAG"),
+		EmailTokenExpirationMs: getenvInt("EMAIL_TOKEN_EXPIRATION_MS", 86400000),
+	}
+
 	addr := fmt.Sprintf(":%d", *port)
 	log.Printf("envkey-server-go listening on %s", addr)
-	if err := http.ListenAndServe(addr, server.Handler(pool)); err != nil {
+	if err := http.ListenAndServe(addr, server.Handler(pool, env, routes)); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func getenv(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func getenvInt(key string, fallback int64) int64 {
+	if v, err := strconv.ParseInt(os.Getenv(key), 10, 64); err == nil {
+		return v
+	}
+	return fallback
 }
