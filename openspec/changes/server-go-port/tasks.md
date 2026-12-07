@@ -18,6 +18,17 @@
 
 ## 4. Graph engine and org/users/rbac (C3)
 
+> Progress: graph load (`GetOrgGraph`), the org/app/environment permission tables
+> and resolvers, the permitted view (`PermittedObjects` → `GetUserGraph`) and the
+> response builder (`GetApiUserGraph`) are ported and verified byte-for-byte against
+> `getUserGraph`/`getApiUserGraph` output captured from the TS on a real org
+> (`scripts/parity-server/capture_graph.ts`, gitignored fixtures). Still open here:
+> authz, current-encrypted-keys, graph diff/patch (`createPatch`) + `graphUpdatedAt`
+> `FOR UPDATE` locking, the graph-key scheme and encrypted-key/blob hard-delete
+> branches, and the group/team paths (`getAppUserGroupAssoc`,
+> `getAppBlockGroupAssoc`) plus `pubkeyRevocationRequests`, which need a teams
+> fixture and the authz port respectively.
+
 - [ ] 4.1 Port `core/lib/graph` authz/permissions/current-encrypted-keys + graph load/diff (rfc6902 `createPatch`) + `graphUpdatedAt` `FOR UPDATE` locking, plus the graph-key scheme (`graph_key.ts`) and the encrypted-key/blob hard-delete branches of the statement compiler (deferred from 1.4), and verify per-authorizer unit parity fixtures plus a concurrent-update conflict returning 400 "client graph outdated" with no partial commit
 - [ ] 4.2 Port the org and env-role RBAC actions and verify the org + rbac e2e subset passes
 
