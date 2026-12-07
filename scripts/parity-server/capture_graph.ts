@@ -64,7 +64,14 @@ const arg = (name: string, dflt?: string) => {
   });
 
   fs.mkdirSync(outDir, { recursive: true });
-  const out = { orgId, capturedAt: "static-fixture", users: captures };
+  const out = {
+    orgId,
+    capturedAt: "static-fixture",
+    // the exact input the Go port must be fed so the fixture stays reproducible
+    // without the dev DB
+    orgGraph,
+    users: captures,
+  };
   const file = path.join(outDir, `${orgId}.json`);
   fs.writeFileSync(file, JSON.stringify(out, null, 2) + "\n");
   console.log(
