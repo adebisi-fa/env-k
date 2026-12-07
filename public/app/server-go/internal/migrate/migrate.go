@@ -1,0 +1,249 @@
+// Package migrate runs the Go server's database setup (change server-go-port,
+// task 12.4). Three states are supported:
+//
+//   - greenfield: empty schema → apply the embedded schema.sql (the fully
+//     migrated reference at the fork freeze point) and record every baseline
+//     migration, then apply pending increments;
+//   - legacy adoption: a database migrated by knex to the freeze point
+//     (202303110000000_dev_index, upstream main) → record the baseline without
+//     any DDL, then apply pending increments;
+//   - managed: a database with our schema_migrations table → apply pending
+//     increments only.
+//
+// A GET_LOCK serializes concurrent runners. DDL is not transactional in MySQL,
+// so increments run one statement batch at a time and are recorded after.
+package migrate
+
+import (
+	"database/sql"
+	"embed"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+)
+
+//go:embed migrations/*.sql
+var files embed.FS
+
+// FreezePoint is the last upstream knex migration covered by schema.sql.
+const FreezePoint = "202303110000000_dev_index"
+
+// baselineMigrations are the knex migrations at or before the freeze point, in
+// order. schema.sql is their cumulative result.
+var baselineMigrations = []string{
+	"202001030000000_upgrade_locks",
+	"202001123000000_upgrade_locks_remove",
+	"20200118173558_init",
+	"20200904000000_active_hosts",
+	"20201028000000_secondary_index",
+	"20201112000000_exclude_from_deleted_graph",
+	"202101220000000_transaction_ids",
+	"202101220000001_update_transaction_primaries",
+	"202101250000000_multi_loggable_types",
+	"202101280000000_ips",
+	"202106130000000_objects_full_key",
+	"202107140000000_org_stats",
+	"202109220000000_tertiary_index",
+	"202112120000000_self_hosted_init",
+	"202203030000000_track_active_connections",
+	"202203160000000_active_sockets",
+	"202203180000000_recreate_active_hosts_sockets",
+	"202204040000000_cloud_stats_update",
+	"202206230000000_inheritance_fix",
+	"202207080000000_cloud_billing",
+	"202209140000000_custom_license",
+	"202209210000000_init_billing_existing_orgs",
+	"202303110000000_dev_index",
+}
+
+const lockName = "envkey_server_go_migrate"
+
+// Run migrates the database to the latest Go schema. It is safe to call from
+// one process at a time; concurrent callers serialize on a MySQL named lock.
+func Run(db *sql.DB) error {
+	if _, err := db.Exec("SELECT GET_LOCK(?, 60)", lockName); err != nil {
+		return fmt.Errorf("GET_LOCK: %w", err)
+	}
+	defer db.Exec("SELECT RELEASE_LOCK(?)", lockName)
+
+	if err := ensureSchemaMigrations(db); err != nil {
+		return err
+	}
+
+	applied, err := appliedMigrations(db)
+	if err != nil {
+		return err
+	}
+
+	increments, err := incrementFiles()
+	if err != nil {
+		return err
+	}
+
+	if len(applied) == 0 {
+		hasKnex, err := tableExists(db, "knex_migrations")
+		if err != nil {
+			return err
+		}
+		hasObjects, err := tableExists(db, "objects")
+		if err != nil {
+			return err
+		}
+		switch {
+		case hasKnex:
+			if err := adoptLegacy(db); err != nil {
+				return err
+			}
+		case !hasObjects:
+			if err := applyGreenfield(db); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("unknown database state: objects exists but no schema_migrations/knex_migrations; refusing to touch it")
+		}
+		if applied, err = appliedMigrations(db); err != nil {
+			return err
+		}
+	}
+
+	for _, name := range increments {
+		if applied[name] {
+			continue
+		}
+		body, err := files.ReadFile("migrations/" + name + ".sql")
+		if err != nil {
+			return err
+		}
+		if _, err := db.Exec(string(body)); err != nil {
+			return fmt.Errorf("migration %s: %w", name, err)
+		}
+		if _, err := db.Exec(
+			"INSERT INTO schema_migrations (id, appliedAt) VALUES (?, ?)",
+			name, time.Now().UnixMilli()); err != nil {
+			return err
+		}
+		fmt.Println("applied", name)
+	}
+	return nil
+}
+
+func ensureSchemaMigrations(db *sql.DB) error {
+	_, err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+		id VARCHAR(255) NOT NULL PRIMARY KEY,
+		appliedAt BIGINT NOT NULL
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`)
+	return err
+}
+
+func appliedMigrations(db *sql.DB) (map[string]bool, error) {
+	rows, err := db.Query("SELECT id FROM schema_migrations")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+func incrementFiles() ([]string, error) {
+	entries, err := files.ReadDir("migrations")
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".sql") || e.Name() == "schema.sql" {
+			continue
+		}
+		names = append(names, strings.TrimSuffix(e.Name(), ".sql"))
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+func tableExists(db *sql.DB, name string) (bool, error) {
+	var n int
+	err := db.QueryRow(`SELECT COUNT(*) FROM information_schema.tables
+		WHERE table_schema = DATABASE() AND table_name = ?`, name).Scan(&n)
+	return n > 0, err
+}
+
+func applyGreenfield(db *sql.DB) error {
+	body, err := files.ReadFile("migrations/schema.sql")
+	if err != nil {
+		return err
+	}
+	if _, err := db.Exec(string(body)); err != nil {
+		return fmt.Errorf("schema.sql: %w", err)
+	}
+	now := time.Now().UnixMilli()
+	for _, name := range baselineMigrations {
+		if _, err := db.Exec(
+			"INSERT INTO schema_migrations (id, appliedAt) VALUES (?, ?)", name, now); err != nil {
+			return err
+		}
+	}
+	fmt.Println("applied schema.sql (greenfield,", len(baselineMigrations), "baseline migrations)")
+	return nil
+}
+
+// adoptLegacy records a knex-migrated database as migrated without DDL. The
+// database must be at least at the freeze point.
+func adoptLegacy(db *sql.DB) error {
+	names, err := knexMigrationNames(db)
+	if err != nil {
+		return err
+	}
+	if !names[FreezePoint] {
+		return fmt.Errorf("legacy database is not at the freeze point %s; refusing to adopt", FreezePoint)
+	}
+	now := time.Now().UnixMilli()
+	for _, name := range baselineMigrations {
+		if _, err := db.Exec(
+			"INSERT INTO schema_migrations (id, appliedAt) VALUES (?, ?)", name, now); err != nil {
+			return err
+		}
+	}
+	// the fork's own knex increments count as applied if knex already ran them
+	increments, err := incrementFiles()
+	if err != nil {
+		return err
+	}
+	for _, name := range increments {
+		if !names[name] {
+			continue
+		}
+		if _, err := db.Exec(
+			"INSERT INTO schema_migrations (id, appliedAt) VALUES (?, ?)", name, now); err != nil {
+			return err
+		}
+	}
+	fmt.Println("adopted legacy knex database at", FreezePoint)
+	return nil
+}
+
+func knexMigrationNames(db *sql.DB) (map[string]bool, error) {
+	rows, err := db.Query("SELECT name FROM knex_migrations")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		// knex stores the file stem; tolerate an extension in older rows
+		out[strings.TrimSuffix(name, ".ts")] = true
+	}
+	return out, rows.Err()
+}

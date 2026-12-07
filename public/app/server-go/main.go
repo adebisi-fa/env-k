@@ -22,6 +22,7 @@ import (
 	"github.com/envkey/envkey/public/app/server-go/internal/graphaction"
 	"github.com/envkey/envkey/public/app/server-go/internal/invites"
 	"github.com/envkey/envkey/public/app/server-go/internal/logactions"
+	"github.com/envkey/envkey/public/app/server-go/internal/migrate"
 	"github.com/envkey/envkey/public/app/server-go/internal/orgs"
 	"github.com/envkey/envkey/public/app/server-go/internal/recovery"
 	"github.com/envkey/envkey/public/app/server-go/internal/register"
@@ -99,6 +100,18 @@ func init() {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "migrate" {
+		pool, err := db.Open()
+		if err != nil {
+			log.Fatalf("db: %v", err)
+		}
+		defer pool.Close()
+		if err := migrate.Run(pool); err != nil {
+			log.Fatalf("migrate: %v", err)
+		}
+		return
+	}
+
 	port := flag.Int("port", 3000, "port to listen on")
 	flag.Parse()
 

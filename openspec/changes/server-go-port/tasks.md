@@ -237,8 +237,26 @@
 > and diffs TS vs Go on status + error name/message/code (TS's development-only
 > `stack` is normalized out). Both the live comparison and the committed
 > `unregistered_actions.fixture.json` check are clean for all 72.
-- [ ] 12.4 Add the Go SQL migration runner (`envkey-server-go migrate`, three-state: greenfield apply `schema.sql` / legacy **adoption** at freeze point V `202303110000000_dev_index` (upstream `main`) / managed increments; `schema_migrations` table + `GET_LOCK` serialization), generate `schema.sql` from a fully-migrated reference DB, and verify all three paths against throwaway MySQL (empty → migrated; knex-migrated → adopted with no DDL; managed → increments apply)
-- [ ] 12.5 Add the CI schema-diff guard (two same-version MySQL containers, knex `migrate.latest()` vs Go baseline+migrations, normalized `information_schema` fingerprint diff), and verify it fails on a one-sided migration and passes when both sides match
+- [x] 12.4 Add the Go SQL migration runner (`envkey-server-go migrate`, three-state: greenfield apply `schema.sql` / legacy **adoption** at freeze point V `202303110000000_dev_index` (upstream `main`) / managed increments; `schema_migrations` table + `GET_LOCK` serialization), generate `schema.sql` from a fully-migrated reference DB, and verify all three paths against throwaway MySQL (empty → migrated; knex-migrated → adopted with no DDL; managed → increments apply)
+
+> Done: `internal/migrate` (embedded `schema.sql` generated from a MySQL 8 DB
+> knex-migrated to the freeze point + the two fork increments) and the
+> `envkey-server-go migrate` subcommand. `GET_LOCK` serializes runners;
+> `schema_migrations` records 23 baseline + increment names. Greenfield applies
+> schema.sql; a knex DB at the freeze point is adopted with no baseline DDL; a
+> knex DB that already ran the fork increments has them recorded; managed runs
+> apply pending increments. Verified three ways: integration test
+> `TestMigrateThreeStates`, a real knex freeze-point DB adopted then migrated,
+> and schema fingerprints of greenfield + adopted DBs match the knex-latest
+> reference (222 rows).
+- [x] 12.5 Add the CI schema-diff guard (two same-version MySQL containers, knex `migrate.latest()` vs Go baseline+migrations, normalized `information_schema` fingerprint diff), and verify it fails on a one-sided migration and passes when both sides match
+
+> Done: `scripts/parity-server/schema_diff_check.sh` runs one throwaway MySQL 8
+> (same server version for both sides, two databases), migrates one with knex
+> and one with `envkey-server-go migrate`, and diffs a normalized
+> information_schema fingerprint (tables/columns/indexes minus bookkeeping
+> tables). `NEGATIVE_TEST=1` adds a one-sided column and asserts detection.
+> Verified: clean at 222 rows and detects the injected one-sided change.
 
 ## Workflow follow-up
 
