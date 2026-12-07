@@ -89,7 +89,13 @@ func handlerScopes(g map[string]*db.Object, envParentIds []string, blobType stri
 	var scopes []Scope
 	for _, id := range envParentIds {
 		scopes = append(scopes, Scope{BlobType: blobType, EnvParentId: id, CreatedAfter: createdAfter[id]})
-		if t, _ := g[id].Body["type"].(string); t == "app" {
+		ep := g[id]
+		if ep == nil {
+			// ids are validated against the augmented user graph, which carries
+			// the synthetic community license; it has no org-graph row
+			continue
+		}
+		if t, _ := ep.Body["type"].(string); t == "app" {
 			for _, b := range gc.ConnectedBlocksForApp(id) {
 				bid, _ := b.Body["id"].(string)
 				scopes = append(scopes, Scope{BlobType: blobType, EnvParentId: bid, CreatedAfter: createdAfter[bid]})

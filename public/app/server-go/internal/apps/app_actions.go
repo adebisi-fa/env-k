@@ -19,7 +19,8 @@ var RenameApp = graphaction.Handler{
 		if err := json.Unmarshal(payload, &p); err != nil {
 			return api.Err("invalid payload", 400)
 		}
-		if g[p.Id] == nil || !graph.NewCtx(g).EnvParentPermissions(p.Id, c.UserID())["app_rename"] {
+		if g[p.Id] == nil || bodyStr(g[p.Id], "type") != "app" ||
+			!graph.NewCtx(g).EnvParentPermissions(p.Id, c.UserID())["app_rename"] {
 			return api.Err("Unauthorized", 403)
 		}
 		return nil
@@ -51,7 +52,8 @@ var UpdateAppSettings = graphaction.Handler{
 		if err := json.Unmarshal(payload, &p); err != nil {
 			return api.Err("invalid payload", 400)
 		}
-		if g[p.Id] == nil || !graph.NewCtx(g).EnvParentPermissions(p.Id, c.UserID())["app_manage_settings"] {
+		if g[p.Id] == nil || bodyStr(g[p.Id], "type") != "app" ||
+			!graph.NewCtx(g).EnvParentPermissions(p.Id, c.UserID())["app_manage_settings"] {
 			return api.Err("Unauthorized", 403)
 		}
 		return nil
@@ -85,7 +87,8 @@ var SetAppAllowedIPs = graphaction.Handler{
 		if err := json.Unmarshal(payload, &p); err != nil {
 			return api.Err("invalid payload", 400)
 		}
-		if g[p.Id] == nil || !graph.NewCtx(g).EnvParentPermissions(p.Id, c.UserID())["app_manage_firewall"] {
+		if g[p.Id] == nil || bodyStr(g[p.Id], "type") != "app" ||
+			!graph.NewCtx(g).EnvParentPermissions(p.Id, c.UserID())["app_manage_firewall"] {
 			return api.Err("Unauthorized", 403)
 		}
 		return nil

@@ -73,3 +73,14 @@ func TestGetOrgPermissionsEdgeCases(t *testing.T) {
 		t.Error("empty-string extendsRoleId should be empty (matches TS === undefined guard)")
 	}
 }
+
+func TestCyclicExtendsDoesNotRecurseForever(t *testing.T) {
+	graph := map[string]OrgRole{
+		"a": {Type: "orgRole", ExtendsRoleId: ptr("b"), AddPermissions: []string{"org_rename"}},
+		"b": {Type: "orgRole", ExtendsRoleId: ptr("a"), AddPermissions: []string{"org_read_logs"}},
+	}
+	got := GetOrgPermissions(graph, "a")
+	if !got["org_rename"] || !got["org_read_logs"] || got["org_delete"] {
+		t.Errorf("cyclic chain = %v", got)
+	}
+}

@@ -75,7 +75,16 @@ var UpdateBlockSettings = graphaction.Handler{
 			return res, api.Err("invalid payload", 400)
 		}
 		block := graph.Replace(g, p.Id)
-		block.Body["settings"] = p.Settings
+		settings, _ := block.Body["settings"].(map[string]any)
+		if settings == nil {
+			settings = map[string]any{}
+		}
+		if update, ok := p.Settings.(map[string]any); ok {
+			for k, v := range update {
+				settings[k] = v
+			}
+		}
+		block.Body["settings"] = settings
 		block.Body["updatedAt"] = now
 		block.UpdatedAt = now
 		g[p.Id] = block

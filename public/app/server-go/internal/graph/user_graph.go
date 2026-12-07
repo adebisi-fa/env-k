@@ -63,9 +63,25 @@ func withExtra(base []string, extra ...string) []string {
 // GetUserGraph is the view a client receives: the permitted objects, field
 // whitelisted, indexed by id (mirrors getUserGraph).
 func GetUserGraph(g map[string]*db.Object, userID, deviceID string) map[string]map[string]any {
+	return userGraphFor(g, userID, deviceID, false)
+}
+
+// GetUserGraphIncludingDeleted keeps soft-deleted objects (getUserGraph's
+// includeDeleted flag), used by FETCH_DELETED_GRAPH.
+func GetUserGraphIncludingDeleted(g map[string]*db.Object, userID, deviceID string) map[string]map[string]any {
+	return userGraphFor(g, userID, deviceID, true)
+}
+
+func userGraphFor(g map[string]*db.Object, userID, deviceID string, includeDeleted bool) map[string]map[string]any {
 	c := NewCtx(g)
 	out := map[string]map[string]any{}
-	for _, o := range c.PermittedObjects(userID, deviceID) {
+	var objects []*db.Object
+	if includeDeleted {
+		objects = c.PermittedObjectsIncludingDeleted(userID, deviceID)
+	} else {
+		objects = c.PermittedObjects(userID, deviceID)
+	}
+	for _, o := range objects {
 		if body := UserGraphObject(o); body != nil {
 			out[bodyStr(o, "id")] = body
 		}

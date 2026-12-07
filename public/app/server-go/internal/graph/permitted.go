@@ -12,7 +12,21 @@ import "github.com/envkey/envkey/public/app/server-go/internal/db"
 // ported). The permitted-graph fixture contains none, so parity holds until one
 // appears — add them together with the authz port.
 func (c *Ctx) PermittedObjects(userID, deviceID string) []*db.Object {
-	byType := GraphTypes(ActiveGraph(c.G))
+	return c.permittedObjects(userID, deviceID, false)
+}
+
+// PermittedObjectsIncludingDeleted keeps soft-deleted objects, for
+// getUserGraph(..., includeDeleted=true) (FETCH_DELETED_GRAPH).
+func (c *Ctx) PermittedObjectsIncludingDeleted(userID, deviceID string) []*db.Object {
+	return c.permittedObjects(userID, deviceID, true)
+}
+
+func (c *Ctx) permittedObjects(userID, deviceID string, includeDeleted bool) []*db.Object {
+	source := c.G
+	if !includeDeleted {
+		source = ActiveGraph(c.G)
+	}
+	byType := GraphTypes(source)
 
 	user := c.G[userID]
 	var orgRole *db.Object
@@ -87,7 +101,10 @@ func (c *Ctx) PermittedObjects(userID, deviceID string) []*db.Object {
 		}
 		return false
 	})
-	memberGroupIDs := idSet(permittedGroupMembers)
+	memberGroupIDs := map[string]bool{}
+	for _, m := range permittedGroupMembers {
+		memberGroupIDs[bodyStr(m, "groupId")] = true
+	}
 
 	permittedGroups := filter(byType["groups"], func(g *db.Object) bool {
 		if orgPerms["org_manage_app_groups"] || orgPerms["org_manage_teams"] ||
@@ -180,7 +197,11 @@ func (c *Ctx) PermittedObjects(userID, deviceID string) []*db.Object {
 		permitted = append(permitted, firstOf(byType["vantaConnectedAccounts"])...)
 	}
 	// helpers like PermittedBlocksForUser walk the raw graph; the TS permitted
-	// view is built from getActiveGraph, so drop anything soft-deleted here.
+	// view is built from getActiveGraph, so drop anything soft-deleted here
+	// (unless the includeDeleted variant asked for them).
+	if includeDeleted {
+		return permitted
+	}
 	return filter(permitted, func(o *db.Object) bool {
 		return o.DeletedAt == nil || *o.DeletedAt == 0
 	})

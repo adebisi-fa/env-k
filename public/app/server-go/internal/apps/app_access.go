@@ -36,7 +36,11 @@ func listHas(v any, want string) bool {
 // canGrantAppRoleToOrgRole mirrors canGrantAppRoleToOrgRole.
 func canGrantAppRoleToOrgRole(ctx *graph.Ctx, g map[string]*db.Object, userID, appID, appRoleID, orgRoleID string) bool {
 	app := g[appID]
-	if app == nil || !ctx.EnvParentPermissions(appID, userID)["app_manage_users"] {
+	if app == nil || bodyStr(app, "type") != "app" {
+		return false
+	}
+	appPerms := ctx.EnvParentPermissions(appID, userID)
+	if !appPerms["app_manage_users"] && !appPerms["app_manage_cli_users"] {
 		return false
 	}
 	appRole := g[appRoleID]
@@ -123,11 +127,33 @@ var GrantAppAccess = graphaction.Handler{
 
 		// the client pre-encrypts the shared envs for the grantee's devices
 		if p.Keys != nil && len(p.Keys.Users) > 0 {
-			encByID := c.Auth.DeviceID()
+			// GRANT_APP_ACCESS's encryptedKeysScope is the granted app plus its
+			// connected blocks, for the grantee only. Enforce it here: the
+			// generic authorizer would otherwise accept key rows for any user
+			// or app the caller can write.
+			allowedParents := map[string]bool{p.AppId: true}
+			for _, b := range graph.NewCtx(g).ConnectedBlocksForApp(p.AppId) {
+				if id, ok := b.Body["id"].(string); ok {
+					allowedParents[id] = true
+				}
+			}
+			for userID, devices := range p.Keys.Users {
+				if userID != p.UserId {
+					return res, api.Err("Unauthorized", 403)
+				}
+				for _, envParents := range devices {
+					for envParentID := range envParents {
+						if !allowedParents[envParentID] {
+							return res, api.Err("Unauthorized", 403)
+						}
+					}
+				}
+			}
+			encByID := c.Auth.EncryptedByID()
 			ep := &blob.EnvParams{Keys: p.Keys}
 			a := &blob.EnvAuthInfo{OrgID: c.OrgID(), UserID: c.UserID(),
 				OrgPermissions: c.Auth.OrgPermissions, Action: "GRANT_APP_ACCESS",
-				EncryptedByID: encByID, SkipTargetChecks: true}
+				EncryptedByID: encByID}
 			if err := blob.AuthorizeEnvsUpdate(graph.NewCtx(g), a, ep); err != nil {
 				return res, err
 			}
@@ -156,12 +182,16 @@ var RemoveAppAccess = graphaction.Handler{
 			return api.Err("Unauthorized", 403)
 		}
 		appID := bodyStr(grant, "appId")
-		if !ctx.EnvParentPermissions(appID, c.UserID())["app_manage_users"] &&
-			!ctx.EnvParentPermissions(appID, c.UserID())["app_manage_cli_users"] {
-			return api.Err("Unauthorized", 403)
-		}
+		perms := ctx.EnvParentPermissions(appID, c.UserID())
 		target := g[bodyStr(grant, "userId")]
 		if target == nil {
+			return api.Err("Unauthorized", 403)
+		}
+		targetPerm := "app_manage_users"
+		if bodyStr(target, "type") == "cliUser" {
+			targetPerm = "app_manage_cli_users"
+		}
+		if !perms[targetPerm] {
 			return api.Err("Unauthorized", 403)
 		}
 		currentAppRole := ctx.AppRoleForUser(appID, c.UserID())
@@ -172,6 +202,26 @@ var RemoveAppAccess = graphaction.Handler{
 		orgRole := g[bodyStr(target, "orgRoleId")]
 		if orgRole == nil || bodyStr(orgRole, "autoAppRoleId") != "" {
 			return api.Err("Unauthorized", 403)
+		}
+		if !listHas(currentAppRole.Body["canManageAppRoleIds"], bodyStr(targetAppRole, "id")) {
+			// an inviter may remove the access they granted, if their roles still
+			// permit inviting the target's role
+			isInviter := bodyStr(target, "invitedById") == c.UserID()
+			if bodyStr(target, "type") == "cliUser" {
+				isInviter = bodyStr(target, "creatorId") == c.UserID()
+			}
+			currentRole := g[bodyStr(g[c.UserID()], "orgRoleId")]
+			allInvite := false
+			if currentRole != nil {
+				allInvite, _ = currentRole.Body["canInviteAllOrgRoles"].(bool)
+			}
+			inviterOK := isInviter && currentRole != nil && perms["app_manage_users"] &&
+				ctx.HasOrgPermission(c.UserID(), "org_invite_users_to_permitted_apps") &&
+				(allInvite || listHas(currentRole.Body["canInviteOrgRoleIds"], bodyStr(orgRole, "id"))) &&
+				listHas(currentAppRole.Body["canInviteAppRoleIds"], bodyStr(targetAppRole, "id"))
+			if !inviterOK {
+				return api.Err("Unauthorized", 403)
+			}
 		}
 		return nil
 	},

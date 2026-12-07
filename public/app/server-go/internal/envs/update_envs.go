@@ -30,9 +30,8 @@ var UpdateEnvs = graphaction.Handler{
 
 		encryptedByID := c.Auth.EncryptedByID()
 
-		touched := false
 		if p.Blobs != nil {
-			touched = setEnvsUpdatedFields(c, g, p.Blobs, encryptedByID, now)
+			setEnvsUpdatedFields(c, g, p.Blobs, encryptedByID, now)
 		}
 
 		a := &blob.EnvAuthInfo{
@@ -46,12 +45,8 @@ var UpdateEnvs = graphaction.Handler{
 			return res, err
 		}
 
-		// handler.ts only writes env params rows when the graph actually
-		// changed (hasGraphTransactionItems) — a keys-only UPDATE_ENVS with no
-		// blob change stores nothing. Ported verbatim.
-		if !touched {
-			return res, nil
-		}
+		// handler.ts writes the env-params rows for every payload that carries
+		// keys/blobs, independent of whether the graph changed.
 		var pubkey json.RawMessage
 		if c.Auth.OrgUserDevice != nil {
 			pubkey, _ = c.Auth.OrgUserDevice.Body["pubkey"].(json.RawMessage)
@@ -64,36 +59,9 @@ var UpdateEnvs = graphaction.Handler{
 		}
 		res.Items = items
 		res.LogTargets = updateEnvsLogTargets(c, g, &p)
-
-		// env material for existing generated envkeys (keys.keyableParents /
-		// blockKeyableParents) rides with UPDATE_ENVS; the generated envkey ids
-		// are real here, not placeholders
-		if p.Keys != nil {
-			var raw struct {
-				TrustChain json.RawMessage `json:"encryptedByTrustChain"`
-			}
-			json.Unmarshal(payload, &raw)
-			var pubkey json.RawMessage
-			if c.Auth.OrgUserDevice != nil {
-				pubkey, _ = c.Auth.OrgUserDevice.Body["pubkey"].(json.RawMessage)
-			}
-			for kpID, updates := range p.Keys.KeyableParents {
-				for geID, update := range updates {
-					kpItems := blob.KeyableParentItems(c.OrgID(), geID, kpID, geID, update, g,
-						encryptedByID, pubkey, raw.TrustChain, now, "")
-					res.Items = db.Merge(res.Items, kpItems)
-				}
-			}
-			for blockID, kps := range p.Keys.BlockKeyableParents {
-				for kpID, updates := range kps {
-					for geID, update := range updates {
-						kpItems := blob.KeyableParentItems(c.OrgID(), geID, kpID, geID, update, g,
-							encryptedByID, pubkey, raw.TrustChain, now, blockID)
-						res.Items = db.Merge(res.Items, kpItems)
-					}
-				}
-			}
-		}
+		// keyable-parent rows (app and block paths) are written by
+		// blob.ActionEnvParamsItems above, which resolves each generated
+		// envkey's envkeyIdPart from the graph, exactly as the TS does.
 		return res, nil
 	},
 }

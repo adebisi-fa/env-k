@@ -19,11 +19,14 @@ const EXPRESS_DIR = path.resolve(__dirname, "../../public/app/api/runtimes/expre
 dotenv.config({ path: path.join(EXPRESS_DIR, ".env") });
 dotenv.config({ path: path.join(EXPRESS_DIR, ".community.env") });
 
-import { getPool } from "../../public/app/api/shared/src/db";
-import { getOrgGraph, getApiUserGraph } from "../../public/app/api/shared/src/graph";
-import { registerVerifyLicenseFn } from "../../public/app/api/shared/src/billing";
-import { getCommunityLicense } from "../../public/app/api/community/src/community_license";
-import { getUserGraph } from "@core/lib/graph";
+// required after dotenv.config(): the db module initializes its pool at import
+// time and exits when DATABASE_* is missing
+/* eslint-disable @typescript-eslint/no-var-requires */
+const { getPool } = require("../../public/app/api/shared/src/db");
+const { getOrgGraph, getApiUserGraph } = require("../../public/app/api/shared/src/graph");
+const { registerVerifyLicenseFn } = require("../../public/app/api/shared/src/billing");
+const { getCommunityLicense } = require("../../public/app/api/community/src/community_license");
+const { getUserGraph } = require("@core/lib/graph");
 
 // the community runtime registers this at boot; getApiUserGraph needs it
 registerVerifyLicenseFn(getCommunityLicense);

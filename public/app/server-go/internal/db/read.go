@@ -35,6 +35,10 @@ type Object struct {
 	OrderIndex     *int64
 	SecondaryIndex *string
 	TertiaryIndex  *string
+	// FromDB marks objects decoded from a row. The TS query spreads the raw
+	// deletedAt column onto every row, so live objects serialize deletedAt: 0;
+	// graph objects created in an action do not.
+	FromDB bool
 }
 
 // IndexFilter models the TS `string | string[] | null` index params:
@@ -183,7 +187,8 @@ func buildQuerySQL(p QueryParams) (string, []any) {
 			qs += " AND excludeFromDeletedGraph = ?"
 			args = append(args, 0)
 		}
-	} else if p.Deleted == nil {
+	} else {
+		// deleted === false behaves like undefined in the TS: only deletedAt = 0
 		qs += " AND deletedAt = 0"
 	}
 
@@ -405,6 +410,7 @@ func scanQueryRow(rows *sql.Rows, withData bool) (*Object, error) {
 }
 
 func applyNulls(o *Object, deletedAt, orderIndex sql.NullInt64, secondaryIndex, tertiaryIndex sql.NullString) {
+	o.FromDB = true
 	// deletedAt 0 means active (the TS checks truthiness); keep it nil so
 	// `DeletedAt != nil` reads as `deletedAt` in the ported checks.
 	if deletedAt.Valid && deletedAt.Int64 != 0 {

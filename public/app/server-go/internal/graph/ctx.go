@@ -35,7 +35,11 @@ func NewCtx(g map[string]*db.Object) *Ctx {
 	for _, o := range g {
 		switch bodyStr(o, "type") {
 		case "appUserGrant":
-			c.AppUserGrants[bodyStr(o, "userId")+"|"+bodyStr(o, "appId")] = o
+			key := bodyStr(o, "userId") + "|" + bodyStr(o, "appId")
+			if existing := c.AppUserGrants[key]; existing == nil ||
+				(isDeleted(existing) && !isDeleted(o)) {
+				c.AppUserGrants[key] = o
+			}
 		case "appBlock":
 			c.AppBlocks[bodyStr(o, "appId")+"|"+bodyStr(o, "blockId")] = o
 		case "environment":
@@ -161,6 +165,9 @@ func value(o *db.Object, k string) (any, bool) {
 		if o.DeletedAt != nil {
 			return *o.DeletedAt, true
 		}
+		if o.FromDB {
+			return int64(0), true
+		}
 	case "orderIndex":
 		if o.OrderIndex != nil {
 			return *o.OrderIndex, true
@@ -183,6 +190,8 @@ func rowColumns(o *db.Object) map[string]any {
 		"createdAt": o.CreatedAt, "updatedAt": o.UpdatedAt}
 	if o.DeletedAt != nil {
 		out["deletedAt"] = *o.DeletedAt
+	} else if o.FromDB {
+		out["deletedAt"] = int64(0)
 	}
 	if o.OrderIndex != nil {
 		out["orderIndex"] = *o.OrderIndex

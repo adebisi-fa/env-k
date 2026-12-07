@@ -35,7 +35,10 @@ type SubAction struct {
 // the pre-action snapshot can see the change, and set UpdatedAt to now.
 type Handler struct {
 	SkipGraphUpdatedAtCheck bool
-	Authorize               func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error
+	// RbacUpdate mirrors apiActionConfig.rbacUpdate: the action rewrites
+	// permissions, so the org's rbacUpdatedAt moves with the change.
+	RbacUpdate bool
+	Authorize  func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error
 	// Update applies the action to the org graph and returns any rows it needs to
 	// write that are not graph objects (the graph diff covers the objects) plus
 	// the handler context the Response builder may need.
@@ -82,6 +85,7 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 	var items db.ObjectTransactionItems
 	var handlerCtx map[string]any
 	var response func(c *api.Context, g map[string]*db.Object, hc map[string]any, userGraph map[string]map[string]any, graphUpdatedAt, now int64) any
+	rbacUpdate := false
 
 	// lock the org row (handler.ts's locking read) and compare each sub-action's
 	// graphUpdatedAt against it: a concurrent writer either commits first (this
@@ -117,6 +121,7 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 
 	for _, sub := range subs {
 		h := routes[strings.TrimPrefix(sub.Type, actionPrefix)]
+		rbacUpdate = rbacUpdate || h.RbacUpdate
 		if h.Authorize != nil {
 			if err := h.Authorize(c, sub.Payload, g); err != nil {
 				return nil, items, err
@@ -130,6 +135,11 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 		if err != nil {
 			return nil, items, err
 		}
+		envItems, err := applyEnvParams(c, strings.TrimPrefix(sub.Type, actionPrefix), sub.Payload, g, c.Now)
+		if err != nil {
+			return nil, items, err
+		}
+		res.Items = db.Merge(res.Items, envItems)
 		if c.Action.Type == "envkey/api/BULK_GRAPH_ACTION" ||
 			subLoggableType(c, sub) == "orgAction" {
 			c.SocketActionTypes = append(c.SocketActionTypes, sub.Type)
@@ -164,14 +174,17 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 
 	graphItems := graph.GetGraphTransactionItems(prev, g, c.Now)
 	items = db.Merge(items, graphItems)
-	changed := len(items.Puts) > 0 || len(items.SoftDeleteKeys) > 0 || len(items.Updates) > 0
+	// hasGraphTransactionItems: env-key/blob rows are not graph changes and
+	// must not bump graphUpdatedAt
+	changed := len(graphItems.Puts) > 0 || len(graphItems.SoftDeleteKeys) > 0 ||
+		len(graphItems.Updates) > 0
 
 	userGraph := ApiUserGraph(c, prev)
 	graphUpdatedAt := graphUpdatedAt(c)
 
 	if changed {
 		graphUpdatedAt = c.Now
-		updatedOrg := refreshOrg(c, g, c.Now)
+		updatedOrg := refreshOrg(c, g, c.Now, rbacUpdate)
 		items.Updates = append(items.Updates, db.KeyUpdate{
 			Key: db.DbKey{Pkey: updatedOrg.Pkey, Skey: updatedOrg.Skey},
 			Obj: toPut(updatedOrg),
@@ -195,6 +208,21 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 	}, items, nil
 }
 
+// EnvParamsApplier is installed by the blob package (it owns the env-param
+// types and cannot be imported here without a cycle). It applies the generic
+// handler.ts env-params block for any graph action whose payload carries
+// keys/blobs; the blob package skips the actions that handle them themselves.
+var EnvParamsApplier func(c *api.Context, actionType string, payload json.RawMessage,
+	g map[string]*db.Object, now int64) (db.ObjectTransactionItems, error)
+
+func applyEnvParams(c *api.Context, actionType string, payload json.RawMessage,
+	g map[string]*db.Object, now int64) (db.ObjectTransactionItems, error) {
+	if c.Auth == nil || EnvParamsApplier == nil {
+		return db.ObjectTransactionItems{}, nil
+	}
+	return EnvParamsApplier(c, actionType, payload, g, now)
+}
+
 func graphUpdatedAt(c *api.Context) int64 {
 	switch v := c.Auth.Org.Body["graphUpdatedAt"].(type) {
 	case float64:
@@ -207,7 +235,7 @@ func graphUpdatedAt(c *api.Context) int64 {
 
 // refreshOrg rewrites the org's derived counters, as the server does after every
 // graph update, and puts the new object back in the graph.
-func refreshOrg(c *api.Context, g map[string]*db.Object, now int64) *db.Object {
+func refreshOrg(c *api.Context, g map[string]*db.Object, now int64, rbacUpdate bool) *db.Object {
 	org := g[c.OrgID()]
 	next := *org
 	body := make(map[string]any, len(org.Body)+4)
@@ -217,6 +245,9 @@ func refreshOrg(c *api.Context, g map[string]*db.Object, now int64) *db.Object {
 	body["deviceLikeCount"] = graph.NumActiveDeviceLike(g, now)
 	body["activeUserOrInviteCount"] = graph.NumActiveOrInvitedUsers(g, now)
 	body["graphUpdatedAt"] = now
+	if rbacUpdate {
+		body["rbacUpdatedAt"] = now
+	}
 	body["updatedAt"] = now
 	next.Body = body
 	next.UpdatedAt = now

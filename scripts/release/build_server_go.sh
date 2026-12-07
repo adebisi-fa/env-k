@@ -15,10 +15,15 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PKG_DIR="$ROOT/public/app/server-go"
 OUT_DIR="${OUT_DIR:-$ROOT/dist/server-go}"
 VERSION="${VERSION:-$(git -C "$ROOT" describe --always --dirty 2>/dev/null || echo dev)}"
+# VERSION reaches a shell command through script -c; keep it to a safe charset.
+case "$VERSION" in
+  *[!A-Za-z0-9._+-]*) echo "error: invalid VERSION: $VERSION" >&2; exit 1 ;;
+esac
 TARGETS="${TARGETS:-linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64}"
 MINISIGN_SECRET_KEY="${MINISIGN_SECRET_KEY:-}"
 
 mkdir -p "$OUT_DIR"
+OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 
 echo "building envkey-server $VERSION into $OUT_DIR"
 for target in $TARGETS; do

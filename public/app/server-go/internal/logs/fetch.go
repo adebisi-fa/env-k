@@ -189,6 +189,9 @@ func fetchTransactionIds(c *api.Context, p *fetchParams, startsAt, endsAt int64,
 		}
 		out.ids = append(out.ids, r)
 	}
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
 
 	if p.PageNum == 0 {
 		countLimit := totalCountLimit * max(1, len(p.TargetIds))
@@ -224,7 +227,11 @@ func fetchWhere(orgID string, p *fetchParams, startsAt, endsAt int64, actorOrTar
 	orgs := []string{orgID}
 	if p.Scope == "host" {
 		orgs = p.OrgIds
-		conds = append(conds, "(t.orgId IN "+in(len(orgs))+" OR t.orgId IS NULL)")
+		if len(orgs) == 0 {
+			conds = append(conds, "t.orgId IS NULL")
+		} else {
+			conds = append(conds, "(t.orgId IN "+in(len(orgs))+" OR t.orgId IS NULL)")
+		}
 	} else {
 		conds = append(conds, "t.orgId IN "+in(len(orgs)))
 	}
@@ -448,15 +455,20 @@ func deletedGraph(c *api.Context, g map[string]*db.Object, startsAt, endsAt *int
 	for id, o := range g {
 		merged[id] = o
 	}
+	deletedIDs := make(map[string]bool, len(rows))
 	for i := range rows {
-		merged[rows[i].Body["id"].(string)] = &rows[i]
+		id := rows[i].Body["id"].(string)
+		merged[id] = &rows[i]
+		deletedIDs[id] = true
 	}
+	deviceID := ""
+	if c.Auth != nil && c.Auth.Type == "tokenAuthContext" {
+		deviceID = c.Auth.DeviceID()
+	}
+	permitted := graph.GetUserGraphIncludingDeleted(merged, c.UserID(), deviceID)
 	out := map[string]any{}
-	for id, o := range merged {
-		if o.DeletedAt == nil || *o.DeletedAt == 0 {
-			continue
-		}
-		if body := graph.UserGraphObject(o); body != nil {
+	for id := range deletedIDs {
+		if body, ok := permitted[id]; ok {
 			out[id] = body
 		}
 	}

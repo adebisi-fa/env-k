@@ -201,11 +201,18 @@ var DeleteOrg = graphaction.Handler{
 				db.DbKey{Pkey: o.Pkey, Skey: o.Skey})
 		}
 		// the whole org's key material goes with it (the TS set-diff reduces to
-		// this for a full delete)
+		// this for a full delete). Generated-envkey rows are keyed by
+		// envkeyIdPart and are not org-scoped on the pkey, so delete exactly the
+		// ones in this org's graph — never the global "envkey|" prefix.
 		res.Items.HardDeleteScopes = append(res.Items.HardDeleteScopes,
 			db.Scope{Pkey: "encryptedKeys|" + orgID, PkeyPrefix: true},
-			db.Scope{Pkey: "encryptedBlobs|" + orgID, PkeyPrefix: true},
-			db.Scope{Pkey: "envkey|", PkeyPrefix: true})
+			db.Scope{Pkey: "encryptedBlobs|" + orgID, PkeyPrefix: true})
+		for _, ge := range graph.GraphTypes(g)["generatedEnvkeys"] {
+			if part := bodyStr(ge, "envkeyIdPart"); part != "" {
+				res.Items.HardDeleteScopes = append(res.Items.HardDeleteScopes,
+					db.Scope{Pkey: "envkey|" + part})
+			}
+		}
 		return res, nil
 	},
 }
@@ -360,18 +367,8 @@ var UpdateUserRole = graphaction.Handler{
 			after := blob.CurrentKeys(g, c.OrgID(), []string{p.Id})
 			res.Items = db.Merge(res.Items, blob.DiffKeys(c.OrgID(), beforeKeys, after))
 		}
-		if p.Keys != nil || p.Blobs != nil {
-			ep := &blob.EnvParams{Keys: p.Keys, Blobs: p.Blobs}
-			var users map[string]map[string]map[string]*blob.DeviceEnvParams
-			if p.Keys != nil {
-				users = p.Keys.Users
-			}
-			envItems, err := blob.EnvParamsItems("UPDATE_USER_ROLE", c.OrgID(), c.Auth.EncryptedByID(), users, ep, g, now)
-			if err != nil {
-				return res, err
-			}
-			res.Items = db.Merge(res.Items, envItems)
-		}
+		// keys/blobs ride with the generic env-params step (graphaction),
+		// against this updated graph, as handler.ts does for every graph action
 		return res, nil
 	},
 }

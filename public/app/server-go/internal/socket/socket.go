@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"sort"
 	"strconv"
 	"sync"
 	"time"
@@ -208,7 +209,7 @@ func (s *socketServer) addDevice(orgID, userID, deviceID, ip string, conn *webso
 	s.byDevice[deviceID] = d
 	s.mu.Unlock()
 
-	go s.heartbeat(conn, func() { s.clearDevice(orgID, userID, deviceID) })
+	go s.heartbeat(conn, func() { s.clearDevice(d) })
 }
 
 func (s *socketServer) addEnvkey(orgID, generatedEnvkeyID, connectionID, ip string, conn *websocket.Conn) {
@@ -228,7 +229,7 @@ func (s *socketServer) addEnvkey(orgID, generatedEnvkeyID, connectionID, ip stri
 	s.byConnection[connectionID] = e
 	s.mu.Unlock()
 
-	go s.heartbeat(conn, func() { s.clearEnvkey(orgID, generatedEnvkeyID, connectionID) })
+	go s.heartbeat(conn, func() { s.clearEnvkey(e) })
 }
 
 // heartbeat pings every 30s and closes when no pong arrives within 10s.
@@ -239,6 +240,8 @@ func (s *socketServer) heartbeat(conn *websocket.Conn, clear func()) {
 	conn.SetReadDeadline(time.Now().Add(heartbeatInterval + pongTimeout))
 
 	done := make(chan struct{})
+	var stopOnce sync.Once
+	stop := func() { stopOnce.Do(func() { close(done) }) }
 	go func() {
 		ticker := time.NewTicker(heartbeatInterval)
 		defer ticker.Stop()
@@ -250,8 +253,8 @@ func (s *socketServer) heartbeat(conn *websocket.Conn, clear func()) {
 					time.Now().Add(pongTimeout))
 				s.writeMu.Unlock()
 				if err != nil {
+					stop()
 					conn.Close()
-					close(done)
 					return
 				}
 			case <-done:
@@ -262,7 +265,7 @@ func (s *socketServer) heartbeat(conn *websocket.Conn, clear func()) {
 
 	for {
 		if _, _, err := conn.ReadMessage(); err != nil {
-			close(done)
+			stop()
 			clear()
 			conn.Close()
 			return
@@ -270,36 +273,44 @@ func (s *socketServer) heartbeat(conn *websocket.Conn, clear func()) {
 	}
 }
 
-func (s *socketServer) clearDevice(orgID, userID, deviceID string) {
+func (s *socketServer) clearDevice(d *deviceConn) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.byDevice, deviceID)
-	if byUser := s.userConnections[orgID]; byUser != nil {
-		if devices := byUser[userID]; devices != nil {
-			delete(devices, deviceID)
+	// a reconnect replaces the map entry; only the connection that is still
+	// current may remove it (the old socket's read loop also calls clear)
+	if s.byDevice[d.deviceID] != d {
+		return
+	}
+	delete(s.byDevice, d.deviceID)
+	if byUser := s.userConnections[d.orgID]; byUser != nil {
+		if devices := byUser[d.userID]; devices != nil && devices[d.deviceID] == d {
+			delete(devices, d.deviceID)
 			if len(devices) == 0 {
-				delete(byUser, userID)
+				delete(byUser, d.userID)
 			}
 		}
 		if len(byUser) == 0 {
-			delete(s.userConnections, orgID)
+			delete(s.userConnections, d.orgID)
 		}
 	}
 }
 
-func (s *socketServer) clearEnvkey(orgID, generatedEnvkeyID, connectionID string) {
+func (s *socketServer) clearEnvkey(e *envkeyConn) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.byConnection, connectionID)
-	if byEnvkey := s.envkeyConnections[orgID]; byEnvkey != nil {
-		if conns := byEnvkey[generatedEnvkeyID]; conns != nil {
-			delete(conns, connectionID)
+	if s.byConnection[e.connectionID] != e {
+		return
+	}
+	delete(s.byConnection, e.connectionID)
+	if byEnvkey := s.envkeyConnections[e.orgID]; byEnvkey != nil {
+		if conns := byEnvkey[e.generatedEnvkeyID]; conns != nil && conns[e.connectionID] == e {
+			delete(conns, e.connectionID)
 			if len(conns) == 0 {
-				delete(byEnvkey, generatedEnvkeyID)
+				delete(byEnvkey, e.generatedEnvkeyID)
 			}
 		}
 		if len(byEnvkey) == 0 {
-			delete(s.envkeyConnections, orgID)
+			delete(s.envkeyConnections, e.orgID)
 		}
 	}
 }
@@ -370,11 +381,14 @@ func (s *socketServer) broadcastEnvkeys(orgID string, generatedEnvkeyIDs []strin
 			conn  *websocket.Conn
 			index int
 		}
+		ids := make([]string, 0, total)
+		for id := range conns {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
 		targets := make([]target, 0, total)
-		i := 0
-		for _, e := range conns {
-			targets = append(targets, target{conn: e.conn, index: i})
-			i++
+		for i, id := range ids {
+			targets = append(targets, target{conn: conns[id].conn, index: i})
 		}
 		s.mu.Unlock()
 

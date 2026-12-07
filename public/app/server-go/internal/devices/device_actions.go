@@ -37,8 +37,10 @@ var RevokeDevice = graphaction.Handler{
 		res.Items.SoftDeleteScopes = []db.Scope{
 			{Pkey: c.OrgID() + "|tokens", Scope: bodyStr(device, "userId") + "|" + p.Id},
 		}
+		// hard-delete the revoked device's encrypted keys: the key namespace is
+		// encryptedKeys|org|user|device, not a skey prefix
 		res.Items.HardDeleteScopes = []db.Scope{
-			{Pkey: "encryptedKeys|" + c.OrgID(), PkeyPrefix: true, Scope: "localOverrides|" + bodyStr(device, "userId")},
+			{Pkey: "encryptedKeys|" + c.OrgID() + "|" + bodyStr(device, "userId") + "|" + p.Id, PkeyPrefix: true},
 		}
 		return res, nil
 	},

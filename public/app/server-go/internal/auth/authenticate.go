@@ -238,6 +238,11 @@ func Authenticate(ctx context.Context, tx db.DBTX, p Params, ip string, now int6
 		if err != nil {
 			return nil, err
 		}
+		if provider == nil {
+			// dangling pointer row (provider hard-deleted): TS mustGetScimProvider
+			// turns this into a 500, never a nil dereference
+			return nil, apiErr(500, "The provisioning provider lookup failed")
+		}
 		if provider.DeletedAt != nil && *provider.DeletedAt > 0 {
 			return nil, apiErr(410, "Provider deleted")
 		}
@@ -344,10 +349,12 @@ func checkRequestSignature(p Params, user, orgUserDevice, invite, deviceGrant, r
 		signedData = []string{p.IdentityHash}
 		pubkeyObj = recoveryKey
 	default:
+		// TS only verifies signatures for the auth contexts it knows; a signature
+		// on load* params is ignored, not rejected
 		return nil
 	}
 	if pubkeyObj == nil {
-		return nil
+		return apiErr(401, "invalid signature")
 	}
 	payload, _ := json.Marshal(signedData)
 	if !xcrypto.VerifyDetached(string(payload), p.Signature, signingKeyOf(pubkeyObj)) {

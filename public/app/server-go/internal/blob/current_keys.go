@@ -160,7 +160,6 @@ func scopesForPath(parentID, path string) []string {
 		return []string{
 			"env|" + parentID + "|" + id + "|env",
 			"env|" + parentID + "|" + id + "|env|inheritanceOverrides",
-			"changeset|" + parentID + "|" + id,
 		}
 	case len(path) > 5 && path[:5] == "meta:":
 		return []string{"env|" + parentID + "|" + path[5:] + "|meta"}

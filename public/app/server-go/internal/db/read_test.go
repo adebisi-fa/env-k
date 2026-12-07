@@ -83,6 +83,12 @@ func TestBuildQuerySQL(t *testing.T) {
 			wantArgs: "org1",
 		},
 		{
+			name:     "deleted false is active",
+			p:        QueryParams{Pkey: []string{"org1"}, Deleted: ptr(false)},
+			want:     sel + "pkey = ? AND deletedAt = 0;",
+			wantArgs: "org1",
+		},
+		{
 			name:     "pkey + scope LIKE",
 			p:        QueryParams{Pkey: []string{"org1"}, Scope: []string{"g|app"}},
 			want:     sel + "pkey = ? AND skey LIKE ? AND deletedAt = 0;",

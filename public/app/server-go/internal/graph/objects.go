@@ -18,28 +18,70 @@ func Put(g map[string]*db.Object, key db.DbKey, body map[string]any, now int64) 
 }
 
 // Replace returns a copy of an object for a handler to modify and put back.
+// Nested maps and slices are cloned too: the pre-action snapshot shares the
+// original object, and several handlers mutate nested fields (processedAtById,
+// localsUpdatedAtByUserId, environmentRoleIpsAllowed) in place.
 func Replace(g map[string]*db.Object, id string) *db.Object {
 	o := g[id]
 	cp := *o
 	body := make(map[string]any, len(o.Body)+1)
 	for k, v := range o.Body {
-		body[k] = v
+		body[k] = cloneValue(v)
 	}
 	cp.Body = body
 	return &cp
 }
 
+func cloneValue(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, v := range x {
+			out[k] = cloneValue(v)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, v := range x {
+			out[i] = cloneValue(v)
+		}
+		return out
+	}
+	return v
+}
+
 // DeleteGraphObjects marks objects deleted, mirroring deleteGraphObjects: only
-// deletedAt is stamped, not updatedAt.
+// deletedAt is stamped, not updatedAt. Deleting a server generated envkey also
+// decrements the org's serverEnvkeyCount (getDeleteGraphObjectsProducer).
 func DeleteGraphObjects(g map[string]*db.Object, ids []string, now int64) {
+	deletedServerEnvkeys := int64(0)
 	for _, id := range ids {
-		if _, ok := g[id]; !ok {
+		o, ok := g[id]
+		if !ok {
 			continue
+		}
+		if bodyStr(o, "type") == "generatedEnvkey" &&
+			bodyStr(o, "keyableParentType") == "server" {
+			deletedServerEnvkeys++
 		}
 		next := Replace(g, id)
 		deletedAt := now
 		next.DeletedAt = &deletedAt
 		g[id] = next
+	}
+	if deletedServerEnvkeys == 0 {
+		return
+	}
+	for id, o := range g {
+		if bodyStr(o, "type") != "org" {
+			continue
+		}
+		org := Replace(g, id)
+		org.Body["serverEnvkeyCount"] = bodyInt(org, "serverEnvkeyCount") - deletedServerEnvkeys
+		org.Body["updatedAt"] = now
+		org.UpdatedAt = now
+		g[id] = org
+		return
 	}
 }
 

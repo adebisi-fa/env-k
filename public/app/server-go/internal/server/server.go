@@ -42,7 +42,7 @@ func Handler(db DB, env *api.Env, routes map[string]api.Route) http.Handler {
 	mux.HandleFunc("GET /health", handleOK)
 	mux.HandleFunc("GET /db-health", handleDBHealth(db))
 	mux.HandleFunc("GET /{$}", handleRoot)
-	mux.HandleFunc("/action", handleAction(db, env, routes))
+	mux.HandleFunc("POST /action", handleAction(db, env, routes))
 	mux.HandleFunc("/fetch", handleFetch(db))
 	// "/" is the least-specific pattern: it catches everything the routes above
 	// don't, including method mismatches — matching Express's finalhandler 404
@@ -154,7 +154,12 @@ func handleRoot(w http.ResponseWriter, r *http.Request) {
 // TS handler.ts flow, minus the log statements (later cluster).
 func handleAction(pool DB, env *api.Env, routes map[string]api.Route) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
+		// express.json({ limit: "200mb" }) in the TS runtime
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 200<<20))
+		if err != nil {
+			writeError(w, http.StatusRequestEntityTooLarge, "Error", "request entity too large")
+			return
+		}
 		var action api.Action
 		_ = json.Unmarshal(body, &action)
 
@@ -207,9 +212,6 @@ func handleAction(pool DB, env *api.Env, routes map[string]api.Route) http.Handl
 		}
 		stmts, err := db.ObjectTransactionStatements(items, c.Now)
 		if err == nil {
-			stmts = append(stmts, c.LogStatements...)
-		}
-		if err == nil {
 			err = db.ExecuteTransactionStatements(c.Ctx, tx, stmts)
 		}
 		var updatedEnvkeys []string
@@ -226,6 +228,25 @@ func handleAction(pool DB, env *api.Env, routes map[string]api.Route) http.Handl
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "Error", err.Error())
 			return
+		}
+		// logs are best-effort and must not fail a committed action: the TS
+		// writes them on a separate connection after the main commit. An
+		// over-long X-Forwarded-For, for example, must not 500 the request.
+		if len(c.LogStatements) > 0 {
+			writeLogs := func() error {
+				logTx, err := pool.BeginTx(c.Ctx, nil)
+				if err != nil {
+					return err
+				}
+				defer logTx.Rollback()
+				if err := db.ExecuteTransactionStatements(c.Ctx, logTx, c.LogStatements); err != nil {
+					return err
+				}
+				return logTx.Commit()
+			}
+			if err := writeLogs(); err != nil {
+				log.Printf("log write failed for transaction %s: %v", c.TransactionID, err)
+			}
 		}
 		if c.Auth != nil {
 			skipDevice := c.Auth.DeviceID()

@@ -66,6 +66,8 @@ func Entry(o *db.Object) map[string]any {
 	m["updatedAt"] = o.UpdatedAt
 	if o.DeletedAt != nil {
 		m["deletedAt"] = *o.DeletedAt
+	} else if o.FromDB {
+		m["deletedAt"] = int64(0)
 	}
 	if o.OrderIndex != nil {
 		m["orderIndex"] = *o.OrderIndex
@@ -206,9 +208,16 @@ func (r *Resolver) EnvBlobs(scopes []Scope) (map[string]map[string]any, error) {
 }
 
 // ChangesetKeys queries changeset-typed keys, indexed by environmentId, sorted
-// by createdAt (the TS getChangesetEncryptedKeys ignores createdAfter).
+// by createdAt (the TS getChangesetEncryptedKeys ignores createdAfter). Every
+// incoming scope is forced to blobType "changeset", as the TS does — callers
+// reuse env-built scopes.
 func (r *Resolver) ChangesetKeys(scopes []Scope) (map[string]map[string]any, error) {
-	rows, err := r.queryKeys(scopes, true)
+	cs := make([]Scope, len(scopes))
+	for i, s := range scopes {
+		s.BlobType = "changeset"
+		cs[i] = s
+	}
+	rows, err := r.queryKeys(cs, true)
 	if err != nil {
 		return nil, err
 	}

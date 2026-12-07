@@ -15,9 +15,11 @@
 package migrate
 
 import (
+	"context"
 	"database/sql"
 	"embed"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"time"
@@ -59,19 +61,46 @@ var baselineMigrations = []string{
 
 const lockName = "envkey_server_go_migrate"
 
+// conn is the statement surface the migration helpers use; *sql.Conn keeps
+// every statement (and the session-scoped GET_LOCK) on one connection.
+type conn interface {
+	Exec(query string, args ...any) (sql.Result, error)
+	Query(query string, args ...any) (*sql.Rows, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
+
 // Run migrates the database to the latest Go schema. It is safe to call from
 // one process at a time; concurrent callers serialize on a MySQL named lock.
 func Run(db *sql.DB) error {
-	if _, err := db.Exec("SELECT GET_LOCK(?, 60)", lockName); err != nil {
+	ctx := context.Background()
+	c, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+
+	// GET_LOCK is session-scoped: acquire, migrate and release on the same
+	// pinned connection, and fail if the lock was not actually granted.
+	var got sql.NullInt64
+	if err := c.QueryRowContext(ctx, "SELECT GET_LOCK(?, 60)", lockName).Scan(&got); err != nil {
 		return fmt.Errorf("GET_LOCK: %w", err)
 	}
-	defer db.Exec("SELECT RELEASE_LOCK(?)", lockName)
+	if !got.Valid || got.Int64 != 1 {
+		return fmt.Errorf("GET_LOCK(%s): lock not acquired", lockName)
+	}
+	defer func() {
+		var released sql.NullInt64
+		if err := c.QueryRowContext(ctx, "SELECT RELEASE_LOCK(?)", lockName).Scan(&released); err != nil {
+			log.Printf("RELEASE_LOCK(%s): %v", lockName, err)
+		}
+	}()
 
-	if err := ensureSchemaMigrations(db); err != nil {
+	dbx := connExec{c}
+	if err := ensureSchemaMigrations(dbx); err != nil {
 		return err
 	}
 
-	applied, err := appliedMigrations(db)
+	applied, err := appliedMigrations(dbx)
 	if err != nil {
 		return err
 	}
@@ -82,27 +111,27 @@ func Run(db *sql.DB) error {
 	}
 
 	if len(applied) == 0 {
-		hasKnex, err := tableExists(db, "knex_migrations")
+		hasKnex, err := tableExists(dbx, "knex_migrations")
 		if err != nil {
 			return err
 		}
-		hasObjects, err := tableExists(db, "objects")
+		hasObjects, err := tableExists(dbx, "objects")
 		if err != nil {
 			return err
 		}
 		switch {
 		case hasKnex:
-			if err := adoptLegacy(db); err != nil {
+			if err := adoptLegacy(dbx); err != nil {
 				return err
 			}
 		case !hasObjects:
-			if err := applyGreenfield(db); err != nil {
+			if err := applyGreenfield(dbx); err != nil {
 				return err
 			}
 		default:
 			return fmt.Errorf("unknown database state: objects exists but no schema_migrations/knex_migrations; refusing to touch it")
 		}
-		if applied, err = appliedMigrations(db); err != nil {
+		if applied, err = appliedMigrations(dbx); err != nil {
 			return err
 		}
 	}
@@ -115,10 +144,10 @@ func Run(db *sql.DB) error {
 		if err != nil {
 			return err
 		}
-		if _, err := db.Exec(string(body)); err != nil {
+		if _, err := dbx.Exec(string(body)); err != nil {
 			return fmt.Errorf("migration %s: %w", name, err)
 		}
-		if _, err := db.Exec(
+		if _, err := dbx.Exec(
 			"INSERT INTO schema_migrations (id, appliedAt) VALUES (?, ?)",
 			name, time.Now().UnixMilli()); err != nil {
 			return err
@@ -128,7 +157,7 @@ func Run(db *sql.DB) error {
 	return nil
 }
 
-func ensureSchemaMigrations(db *sql.DB) error {
+func ensureSchemaMigrations(db conn) error {
 	_, err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
 		id VARCHAR(255) NOT NULL PRIMARY KEY,
 		appliedAt BIGINT NOT NULL
@@ -136,7 +165,7 @@ func ensureSchemaMigrations(db *sql.DB) error {
 	return err
 }
 
-func appliedMigrations(db *sql.DB) (map[string]bool, error) {
+func appliedMigrations(db conn) (map[string]bool, error) {
 	rows, err := db.Query("SELECT id FROM schema_migrations")
 	if err != nil {
 		return nil, err
@@ -169,14 +198,14 @@ func incrementFiles() ([]string, error) {
 	return names, nil
 }
 
-func tableExists(db *sql.DB, name string) (bool, error) {
+func tableExists(db conn, name string) (bool, error) {
 	var n int
 	err := db.QueryRow(`SELECT COUNT(*) FROM information_schema.tables
 		WHERE table_schema = DATABASE() AND table_name = ?`, name).Scan(&n)
 	return n > 0, err
 }
 
-func applyGreenfield(db *sql.DB) error {
+func applyGreenfield(db conn) error {
 	body, err := files.ReadFile("migrations/schema.sql")
 	if err != nil {
 		return err
@@ -197,7 +226,7 @@ func applyGreenfield(db *sql.DB) error {
 
 // adoptLegacy records a knex-migrated database as migrated without DDL. The
 // database must be at least at the freeze point.
-func adoptLegacy(db *sql.DB) error {
+func adoptLegacy(db conn) error {
 	names, err := knexMigrationNames(db)
 	if err != nil {
 		return err
@@ -230,7 +259,7 @@ func adoptLegacy(db *sql.DB) error {
 	return nil
 }
 
-func knexMigrationNames(db *sql.DB) (map[string]bool, error) {
+func knexMigrationNames(db conn) (map[string]bool, error) {
 	rows, err := db.Query("SELECT name FROM knex_migrations")
 	if err != nil {
 		return nil, err
@@ -246,4 +275,19 @@ func knexMigrationNames(db *sql.DB) (map[string]bool, error) {
 		out[strings.TrimSuffix(name, ".ts")] = true
 	}
 	return out, rows.Err()
+}
+
+// connExec adapts a pinned *sql.Conn to the non-context statement surface.
+type connExec struct{ c *sql.Conn }
+
+func (e connExec) Exec(q string, args ...any) (sql.Result, error) {
+	return e.c.ExecContext(context.Background(), q, args...)
+}
+
+func (e connExec) Query(q string, args ...any) (*sql.Rows, error) {
+	return e.c.QueryContext(context.Background(), q, args...)
+}
+
+func (e connExec) QueryRow(q string, args ...any) *sql.Row {
+	return e.c.QueryRowContext(context.Background(), q, args...)
 }

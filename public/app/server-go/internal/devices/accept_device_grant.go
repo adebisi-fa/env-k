@@ -35,6 +35,9 @@ func activeDeviceGrantByIdentityHash(g map[string]*db.Object, identityHash strin
 var LoadDeviceGrant = graphaction.Handler{
 	SkipGraphUpdatedAtCheck: true,
 	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
+		if c.Auth == nil || c.Auth.DeviceGrant == nil {
+			return api.Err("Unauthorized", 403)
+		}
 		if activeDeviceGrantByIdentityHash(g, c.Action.Meta.Auth.IdentityHash, c.Now) == nil {
 			return api.Err("Unauthorized", 403)
 		}
@@ -84,6 +87,9 @@ var AcceptDeviceGrant = graphaction.Handler{
 		}
 		if err := json.Unmarshal(payload, &p); err != nil {
 			return api.Err("invalid payload", 400)
+		}
+		if c.Auth == nil || c.Auth.DeviceGrant == nil {
+			return api.Err("Unauthorized", 403)
 		}
 		grant := activeDeviceGrantByIdentityHash(g, c.Action.Meta.Auth.IdentityHash, c.Now)
 		if grant == nil {
@@ -212,7 +218,12 @@ var AcceptDeviceGrant = graphaction.Handler{
 				continue
 			}
 			next := graph.Replace(g, bodyStr(r, "id"))
-			next.Body["processedAtById"] = map[string]any{grantID: now}
+			processed := mapOf(next.Body["processedAtById"])
+			if processed == nil {
+				processed = map[string]any{}
+			}
+			processed[grantID] = now
+			next.Body["processedAtById"] = processed
 			next.Body["updatedAt"] = now
 			next.UpdatedAt = now
 			g[bodyStr(r, "id")] = next

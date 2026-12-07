@@ -51,7 +51,8 @@ func canCreate(ctx *graph.Ctx, g map[string]*db.Object, currentUserID string, p 
 	}
 	currentRole := g[bodyStr(user, "orgRoleId")]
 	targetRole := g[p.OrgRoleId]
-	if currentRole == nil || targetRole == nil || bodyStr(targetRole, "type") != "orgRole" {
+	if currentRole == nil || targetRole == nil || bodyStr(targetRole, "type") != "orgRole" ||
+		!graph.BodyBool(targetRole, "canHaveCliUsers") {
 		return false
 	}
 	perms := ctx.OrgPermissions(bodyStr(currentRole, "id"))

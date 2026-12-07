@@ -50,6 +50,13 @@ func (r AppRole) fields() roleFields {
 // remove)), custom-role permissions, and the TS '=== undefined' guard (empty-string
 // extendsRoleId → empty set).
 func resolveRolePerms(wantType string, lookup func(string) (roleFields, bool), roleId string, defaultTable map[string][]string) map[string]bool {
+	return resolveRolePermsSeen(wantType, lookup, roleId, defaultTable, map[string]bool{})
+}
+
+// resolveRolePermsSeen guards the extends walk against cyclic role chains. The
+// TS recursion throws a RangeError per request; Go stack exhaustion would kill
+// the process, so stop at the first revisit and resolve as an empty parent.
+func resolveRolePermsSeen(wantType string, lookup func(string) (roleFields, bool), roleId string, defaultTable map[string][]string, seen map[string]bool) map[string]bool {
 	role, ok := lookup(roleId)
 	if !ok || role.Type != wantType {
 		return map[string]bool{}
@@ -58,7 +65,11 @@ func resolveRolePerms(wantType string, lookup func(string) (roleFields, bool), r
 		return toSet(defaultTable[role.DefaultName])
 	}
 	if role.ExtendsRoleId != nil && *role.ExtendsRoleId != "" {
-		parent := resolveRolePerms(wantType, lookup, *role.ExtendsRoleId, defaultTable)
+		if seen[roleId] {
+			return map[string]bool{}
+		}
+		seen[roleId] = true
+		parent := resolveRolePermsSeen(wantType, lookup, *role.ExtendsRoleId, defaultTable, seen)
 		out := make(map[string]bool, len(parent))
 		for p := range parent {
 			out[p] = true

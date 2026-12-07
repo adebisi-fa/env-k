@@ -5,12 +5,10 @@
 #
 # Secrets: SERVER_MINISIGN_SECRET_KEY = base64 of the server minisign .sec file
 # (public key minisign-server.pub) and SERVER_MINISIGN_PASSWORD = its passphrase.
-# Without them the job still builds and uploads unsigned binaries.
+# A release tag without them fails rather than publishing unsigned binaries.
 #
-# HONESTY: like cli-parity.yml this workflow has never run on GitHub Actions;
-# task 12.1 is proven locally only (all five targets cross-compile, the linux
-# binary runs, and a throwaway key proves the sign/verify path). A green CI run
-# requires a push.
+# Linux and Windows smoke jobs run their artifact; this repo has no macOS
+# runner, so darwin binaries are built/signed but not executed in CI.
 name: server-go-release
 
 on:
@@ -53,9 +51,13 @@ jobs:
           set -euo pipefail
           if [ -n "${SERVER_MINISIGN_SECRET_KEY:-}" ]; then
             key="$(mktemp)"
+            trap 'rm -f "$key"' EXIT
             printf '%s' "$SERVER_MINISIGN_SECRET_KEY" | base64 -d > "$key"
             chmod 600 "$key"
             export MINISIGN_SECRET_KEY="$key"
+          else
+            echo "error: SERVER_MINISIGN_SECRET_KEY is not configured; refusing to publish unsigned release artifacts" >&2
+            exit 1
           fi
           VERSION="${VERSION:-${GITHUB_REF_NAME:-${GITHUB_SHA::12}}}"
           TARGETS="linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64" \

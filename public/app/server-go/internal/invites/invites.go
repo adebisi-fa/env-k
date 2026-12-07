@@ -294,6 +294,9 @@ var CreateInvite = graphaction.Handler{
 var LoadInvite = graphaction.Handler{
 	SkipGraphUpdatedAtCheck: true,
 	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
+		if c.Auth == nil || c.Auth.Invite == nil {
+			return api.Err("Unauthorized", 403)
+		}
 		if activeInviteByIdentityHash(g, c.Action.Meta.Auth.IdentityHash, c.Now) == nil {
 			return api.Err("Unauthorized", 403)
 		}
@@ -332,6 +335,9 @@ var LoadInvite = graphaction.Handler{
 // auth token, accepts the invite, and stores env material for the new device.
 var AcceptInvite = graphaction.Handler{
 	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
+		if c.Auth == nil || c.Auth.Invite == nil {
+			return api.Err("Unauthorized", 403)
+		}
 		if activeInviteByIdentityHash(g, c.Action.Meta.Auth.IdentityHash, c.Now) == nil {
 			return api.Err("Unauthorized", 403)
 		}

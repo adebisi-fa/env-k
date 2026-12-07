@@ -52,13 +52,9 @@ var DeleteApp = graphaction.Handler{
 				ids = append(ids, bodyStr(group, "id"))
 			}
 		}
-		deletedServerEnvkeys := 0
 		for _, ge := range byType["generatedEnvkeys"] {
 			if bodyStr(ge, "appId") == p.Id && ge.DeletedAt == nil {
 				ids = append(ids, bodyStr(ge, "id"))
-				if bodyStr(ge, "keyableParentType") == "server" {
-					deletedServerEnvkeys++
-				}
 			}
 		}
 		for _, t := range []string{"localKeys", "servers", "includedAppRoles", "appUserGroups", "appBlockGroups"} {
@@ -79,15 +75,6 @@ var DeleteApp = graphaction.Handler{
 			}
 		}
 		graph.DeleteGraphObjects(g, ids, now)
-
-		if deletedServerEnvkeys > 0 {
-			org := graph.Replace(g, c.OrgID())
-			n, _ := org.Body["serverEnvkeyCount"].(float64)
-			org.Body["serverEnvkeyCount"] = int64(n) - int64(deletedServerEnvkeys)
-			org.Body["updatedAt"] = now
-			org.UpdatedAt = now
-			g[c.OrgID()] = org
-		}
 
 		orgID := c.OrgID()
 		res.Items.HardDeleteScopes = []db.Scope{

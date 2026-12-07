@@ -6,6 +6,7 @@ import (
 	"github.com/envkey/envkey/public/app/server-go/internal/api"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
 	"github.com/envkey/envkey/public/app/server-go/internal/graph"
+	"github.com/envkey/envkey/public/app/server-go/internal/graphaction"
 	"github.com/envkey/envkey/public/app/server-go/internal/uid"
 )
 
@@ -41,13 +42,22 @@ var deviceLikeTypes = map[string]bool{
 
 func has(m map[string]bool, k string) bool { return m[k] }
 
-// AuthorizeEnvsUpdate mirrors auth.authorizeEnvsUpdate against the org graph.
-// The user-graph vs org-graph distinction is immaterial here: every object the
-// TS looks up in the user graph is permission-checked afterwards, and the
-// client can only encrypt for objects it can see.
-//
-// ponytail: keys.keyableParents / keys.blockKeyableParents deny until the
-// keyable-parents cluster ports authorizeKeyableParentUpdate.
+// permittedIDs is the caller's user-graph id set. The TS authorizes keyable
+// parents against userGraph, so an id that merely exists in the org graph (in
+// another app, say) must not authorize a key write.
+func permittedIDs(gc *graph.Ctx, a *EnvAuthInfo) map[string]bool {
+	out := map[string]bool{}
+	for _, o := range gc.PermittedObjects(a.UserID, "") {
+		if id, ok := o.Body["id"].(string); ok {
+			out[id] = true
+		}
+	}
+	return out
+}
+
+// AuthorizeEnvsUpdate mirrors auth.authorizeEnvsUpdate against the updated org
+// graph. Keyable-parent ids are checked against the caller's permitted user
+// graph, as the TS does; env updates are permission-checked per environment.
 func AuthorizeEnvsUpdate(gc *graph.Ctx, a *EnvAuthInfo, p *EnvParams) error {
 	if p.Keys != nil {
 		for userID, devices := range p.Keys.Users {
@@ -71,9 +81,10 @@ func AuthorizeEnvsUpdate(gc *graph.Ctx, a *EnvAuthInfo, p *EnvParams) error {
 			if len(p.EncryptedByTrustChain) == 0 {
 				return api.Err("Unauthorized", 403)
 			}
+			permitted := permittedIDs(gc, a)
 			for kpID := range p.Keys.KeyableParents {
 				kp := gc.G[kpID]
-				if kp == nil {
+				if kp == nil || !permitted[kpID] {
 					return api.Err("Unauthorized", 403)
 				}
 				// TS passes the {generatedEnvkeyId: update} map into
@@ -90,13 +101,14 @@ func AuthorizeEnvsUpdate(gc *graph.Ctx, a *EnvAuthInfo, p *EnvParams) error {
 			if len(p.EncryptedByTrustChain) == 0 {
 				return api.Err("Unauthorized", 403)
 			}
+			permitted := permittedIDs(gc, a)
 			for blockID, kps := range p.Keys.BlockKeyableParents {
-				if gc.G[blockID] == nil {
+				if gc.G[blockID] == nil || !permitted[blockID] {
 					return api.Err("Unauthorized", 403)
 				}
 				for kpID := range kps {
 					kp := gc.G[kpID]
-					if kp == nil {
+					if kp == nil || !permitted[kpID] {
 						return api.Err("Unauthorized", 403)
 					}
 					// same TS shape mismatch as the app path above
@@ -552,3 +564,50 @@ func bodyBoolOf(o *db.Object, k string) bool {
 	b, _ := o.Body[k].(bool)
 	return b
 }
+
+// envParamsSelfHandled are the actions whose handlers translate keys/blobs
+// themselves (they remap newDevice recipients or write per-envkey rows).
+var envParamsSelfHandled = map[string]bool{
+	"CREATE_INVITE": true, "ACCEPT_INVITE": true,
+	"CREATE_DEVICE_GRANT": true, "ACCEPT_DEVICE_GRANT": true,
+	"CREATE_CLI_USER": true, "CREATE_RECOVERY_KEY": true,
+	"REDEEM_RECOVERY_KEY": true, "CONNECT_BLOCK": true,
+	"DISCONNECT_BLOCK": true, "UPDATE_ENVS": true,
+	"GENERATE_KEY": true, "GRANT_APP_ACCESS": true,
+}
+
+// ApplyEnvParamsAction is the central handler.ts env-params block for graph
+// actions that do not handle keys/blobs themselves.
+func ApplyEnvParamsAction(c *api.Context, actionType string, payload json.RawMessage,
+	g map[string]*db.Object, now int64) (db.ObjectTransactionItems, error) {
+	var items db.ObjectTransactionItems
+	if envParamsSelfHandled[actionType] {
+		return items, nil
+	}
+	var p struct {
+		Keys                  *EnvKeys                   `json:"keys"`
+		Blobs                 map[string]*EnvParentBlobs `json:"blobs"`
+		EncryptedByTrustChain json.RawMessage            `json:"encryptedByTrustChain"`
+	}
+	if err := json.Unmarshal(payload, &p); err != nil {
+		return items, api.Err("invalid payload", 400)
+	}
+	if p.Keys == nil && p.Blobs == nil {
+		return items, nil
+	}
+	var pubkey json.RawMessage
+	if c.Auth.OrgUserDevice != nil {
+		pubkey, _ = c.Auth.OrgUserDevice.Body["pubkey"].(json.RawMessage)
+	}
+	a := &EnvAuthInfo{
+		OrgID:          c.OrgID(),
+		UserID:         c.UserID(),
+		OrgPermissions: c.Auth.OrgPermissions,
+		Action:         actionType,
+		EncryptedByID:  c.Auth.EncryptedByID(),
+	}
+	return ActionEnvParamsItems(a, g, p.Keys, p.Blobs,
+		p.EncryptedByTrustChain, pubkey, now)
+}
+
+func init() { graphaction.EnvParamsApplier = ApplyEnvParamsAction }

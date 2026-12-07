@@ -3,7 +3,7 @@
 #
 #   scripts/release/deploy_server_go.sh <artifact> [install-dir]
 #
-# Verifies the .minisig next to the artifact against minisign-fork.pub, installs
+# Verifies the .minisig next to the artifact against minisign-server.pub, installs
 # the binary, runs `migrate`, and (START=1) starts it and waits for /health.
 # ALLOW_UNSIGNED=1 is a development escape hatch; production must leave it unset.
 set -euo pipefail
@@ -40,12 +40,19 @@ if [ "${START:-}" = "1" ]; then
     >"${LOG_FILE:-$INSTALL_DIR/server.log}" 2>&1 < /dev/null &
   pid=$!
   for _ in $(seq 1 30); do
-    if curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then
-      echo "started pid $pid (http :$PORT, socket :$SOCKET_PORT)"
-      exit 0
+    if curl -fsS "http://127.0.0.1:$PORT/health" 2>/dev/null | grep -q '"type":"success"' &&
+       kill -0 "$pid" 2>/dev/null; then
+      # another server may already answer on $PORT; the new process must still
+      # be alive a moment later (a bind failure exits immediately)
+      sleep 1
+      if kill -0 "$pid" 2>/dev/null; then
+        echo "started pid $pid (http :$PORT, socket :$SOCKET_PORT)"
+        exit 0
+      fi
     fi
     sleep 1
   done
-  echo "error: server did not answer /health" >&2
+  echo "error: server did not answer /health (or exited on start)" >&2
+  kill "$pid" 2>/dev/null || true
   exit 1
 fi

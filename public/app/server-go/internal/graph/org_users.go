@@ -160,7 +160,7 @@ func (c *Ctx) DeleteDeviceGraph(deviceID string, now int64) []string {
 
 	for _, r := range byType["rootPubkeyReplacements"] {
 		processed, _ := r.Body["processedAtById"].(map[string]any)
-		if _, ok := processed[deviceID]; !ok {
+		if !nonzero(processed[deviceID]) {
 			continue
 		}
 		next := Replace(c.G, bodyStr(r, "id"))
@@ -171,12 +171,12 @@ func (c *Ctx) DeleteDeviceGraph(deviceID string, now int64) []string {
 		allDone := true
 		remaining, _ := next.Body["processedAtById"].(map[string]any)
 		for _, v := range remaining {
-			if b, _ := v.(bool); b {
+			if !nonzero(v) {
 				allDone = false
 				break
 			}
 		}
-		if allDone || len(remaining) == 0 {
+		if allDone {
 			deleteIDs = append(deleteIDs, bodyStr(r, "id"))
 		}
 	}

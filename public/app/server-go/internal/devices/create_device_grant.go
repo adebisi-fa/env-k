@@ -73,18 +73,28 @@ var CreateDeviceGrant = graphaction.Handler{
 		emailToken := "dg_" + token + "_" + crypto.Base58Encode([]byte(c.Host))
 
 		grantID, deviceID := uid.New(), uid.New()
+		deviceIDForGrant := ""
+		if c.Auth.OrgUserDevice != nil {
+			deviceIDForGrant, _ = c.Auth.OrgUserDevice.Body["id"].(string)
+		}
+		signedByID := deviceIDForGrant
+		if signedByID == "" {
+			signedByID = c.UserID()
+		}
 		body := map[string]any{
 			"type": "deviceGrant", "id": grantID,
-			"orgId":             orgID,
-			"deviceId":          deviceID,
-			"grantedByUserId":   c.UserID(),
-			"grantedByDeviceId": c.Auth.OrgUserDevice.Body["id"],
-			"signedById":        c.Auth.OrgUserDevice.Body["id"],
-			"pubkeyId":          crypto.GetPubkeyHashRaw(raw["pubkey"]),
-			"pubkeyUpdatedAt":   now,
-			"expiresAt":         now + orgSettingMs(g[orgID], "deviceGrantExpirationMs"),
-			"createdAt":         now,
-			"updatedAt":         now,
+			"orgId":           orgID,
+			"deviceId":        deviceID,
+			"grantedByUserId": c.UserID(),
+			"signedById":      signedByID,
+			"pubkeyId":        crypto.GetPubkeyHashRaw(raw["pubkey"]),
+			"pubkeyUpdatedAt": now,
+			"expiresAt":       now + orgSettingMs(g[orgID], "deviceGrantExpirationMs"),
+			"createdAt":       now,
+			"updatedAt":       now,
+		}
+		if deviceIDForGrant != "" {
+			body["grantedByDeviceId"] = deviceIDForGrant
 		}
 		for _, k := range []string{"pubkey", "encryptedPrivkey", "granteeId", "identityHash", "signedTrustedRoot"} {
 			if v, ok := raw[k]; ok {
@@ -108,7 +118,7 @@ var CreateDeviceGrant = graphaction.Handler{
 		// the grantor re-encrypts envs for the grantee's future device; the
 		// rows belong to (granteeId, grantId) until the device exists
 		if p.Keys != nil && p.Keys.NewDevice != nil {
-			encByID := c.Auth.DeviceID()
+			encByID := c.Auth.EncryptedByID()
 			ep := &blob.EnvParams{Keys: p.Keys}
 			a := &blob.EnvAuthInfo{OrgID: orgID, UserID: c.UserID(),
 				OrgPermissions: c.Auth.OrgPermissions, Action: "CREATE_DEVICE_GRANT",

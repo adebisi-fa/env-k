@@ -42,6 +42,7 @@ func sortedKeys(m map[string]any) []string {
 
 // CreateEnvironmentRole handles RBAC_CREATE_ENVIRONMENT_ROLE.
 var CreateEnvironmentRole = graphaction.Handler{
+	RbacUpdate: true,
 	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
 		var p struct {
 			AppRoleEnvironmentRoles map[string]any `json:"appRoleEnvironmentRoles"`
@@ -82,14 +83,20 @@ var CreateEnvironmentRole = graphaction.Handler{
 		}
 		roles := graph.GraphTypes(g)["environmentRoles"]
 		var order float64
-		if len(roles) > 0 {
-			last := roles[len(roles)-1]
-			switch v := last.Body["orderIndex"].(type) {
+		for _, role := range roles {
+			var v float64
+			switch n := role.Body["orderIndex"].(type) {
 			case float64:
-				order = v + 1
+				v = n
 			case int64:
-				order = float64(v) + 1
+				v = float64(n)
 			}
+			if v > order {
+				order = v
+			}
+		}
+		if len(roles) > 0 {
+			order++
 		}
 		id := uid.New()
 		roleBody := map[string]any{
@@ -166,6 +173,7 @@ var CreateEnvironmentRole = graphaction.Handler{
 
 // DeleteEnvironmentRole handles RBAC_DELETE_ENVIRONMENT_ROLE.
 var DeleteEnvironmentRole = graphaction.Handler{
+	RbacUpdate: true,
 	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
 		var p struct {
 			Id string `json:"id"`
@@ -272,7 +280,8 @@ var DeleteEnvironmentRole = graphaction.Handler{
 
 // UpdateEnvironmentRole handles RBAC_UPDATE_ENVIRONMENT_ROLE.
 var UpdateEnvironmentRole = graphaction.Handler{
-	Authorize: authorizeManageRole,
+	RbacUpdate: true,
+	Authorize:  authorizeManageRole,
 	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (graphaction.Result, error) {
 		var res graphaction.Result
 		var p map[string]any

@@ -128,9 +128,12 @@ var GenerateKey = graphaction.Handler{
 		}
 
 		// env material encrypted for the envkey, then the same authorizeEnvsUpdate
-		// the TS runs against the updated graph
-		if p.Keys != nil && (len(p.Keys.KeyableParents) > 0 || len(p.Keys.BlockKeyableParents) > 0) {
-			ep := &blob.EnvParams{Keys: p.Keys, EncryptedByTrustChain: p.EncryptedByTrustChain}
+		// the TS runs against the updated graph. Blobs are authorized too: writing
+		// them is a separate permission surface (the TS authorizes the whole
+		// payload, keys and blobs).
+		if p.Keys != nil || p.Blobs != nil {
+			ep := &blob.EnvParams{Keys: p.Keys, Blobs: p.Blobs,
+				EncryptedByTrustChain: p.EncryptedByTrustChain}
 			encByID := c.Auth.EncryptedByID()
 			a := &blob.EnvAuthInfo{OrgID: orgID, UserID: c.UserID(),
 				OrgPermissions: c.Auth.OrgPermissions, Action: "GENERATE_KEY", EncryptedByID: encByID}
@@ -145,7 +148,9 @@ var GenerateKey = graphaction.Handler{
 				return res, err
 			}
 			res.Items = db.Merge(res.Items, blobItems)
-
+		}
+		if p.Keys != nil {
+			encByID := c.Auth.EncryptedByID()
 			var pubkey json.RawMessage
 			if c.Auth.OrgUserDevice != nil {
 				pubkey, _ = c.Auth.OrgUserDevice.Body["pubkey"].(json.RawMessage)

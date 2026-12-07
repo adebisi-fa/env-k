@@ -79,8 +79,8 @@ var CreateLocalKey = graphaction.Handler{
 		ctx := graph.NewCtx(g)
 		if p.UserId != "" {
 			org := c.Auth.Org
-			started, _ := org.Body["startedOrgImportAt"].(bool)
-			finished, _ := org.Body["finishedOrgImportAt"].(bool)
+			started := bodyNum(org, "startedOrgImportAt") > 0
+			finished := bodyNum(org, "finishedOrgImportAt") > 0
 			if !started || finished || !ctx.HasOrgPermission(c.UserID(), "org_archive_import_export") {
 				return api.Err("Unauthorized", 403)
 			}
@@ -181,4 +181,14 @@ var DeleteLocalKey = graphaction.Handler{
 		graph.DeleteGraphObjects(g, ids, now)
 		return res, nil
 	},
+}
+
+func bodyNum(o *db.Object, k string) int64 {
+	switch v := o.Body[k].(type) {
+	case float64:
+		return int64(v)
+	case int64:
+		return v
+	}
+	return 0
 }
