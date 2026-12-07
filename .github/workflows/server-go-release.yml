@@ -3,9 +3,9 @@
 # Cross-compiles the portable server for linux/amd64+arm64, darwin/amd64+arm64
 # and windows/amd64, signs each binary with minisign and uploads the artifacts.
 #
-# Secret: SERVER_MINISIGN_SECRET_KEY = base64 of the minisign .sec file (same
-# fork signer as the desktop artifacts; public key is minisign-fork.pub). Without
-# the secret the job still builds and uploads unsigned binaries.
+# Secrets: SERVER_MINISIGN_SECRET_KEY = base64 of the server minisign .sec file
+# (public key minisign-server.pub) and SERVER_MINISIGN_PASSWORD = its passphrase.
+# Without them the job still builds and uploads unsigned binaries.
 #
 # HONESTY: like cli-parity.yml this workflow has never run on GitHub Actions;
 # task 12.1 is proven locally only (all five targets cross-compile, the linux
@@ -47,6 +47,7 @@ jobs:
       - name: Build + sign
         env:
           SERVER_MINISIGN_SECRET_KEY: ${{ secrets.SERVER_MINISIGN_SECRET_KEY }}
+          MINISIGN_PASSWORD: ${{ secrets.SERVER_MINISIGN_PASSWORD }}
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
@@ -62,7 +63,7 @@ jobs:
           if [ -n "${MINISIGN_SECRET_KEY:-}" ]; then
             for f in dist/server-go/envkey-server-*; do
               case "$f" in *.minisig) continue ;; esac
-              minisign -Vm "$f" -P "$(sed -n '2p' minisign-fork.pub)"
+              minisign -Vm "$f" -P "$(sed -n '2p' minisign-server.pub)"
             done
           fi
 

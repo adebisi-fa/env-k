@@ -36,8 +36,14 @@ for target in $TARGETS; do
   )
 
   if [ -n "$MINISIGN_SECRET_KEY" ]; then
-    minisign -Sm "$bin" -s "$MINISIGN_SECRET_KEY" \
-      -t "envkey-server $VERSION $os/$arch"
+    comment="envkey-server $VERSION $os/$arch"
+    if [ -n "${MINISIGN_PASSWORD:-}" ] && command -v script >/dev/null 2>&1; then
+      # encrypted key: feed the passphrase through a pty (minisign reads /dev/tty)
+      { sleep 0.5; printf '%s\n' "$MINISIGN_PASSWORD"; } | \
+        script -qec "minisign -Sm \"$bin\" -s \"$MINISIGN_SECRET_KEY\" -t \"$comment\"" /dev/null >/dev/null
+    else
+      minisign -Sm "$bin" -s "$MINISIGN_SECRET_KEY" -t "$comment"
+    fi
   fi
 done
 
@@ -48,7 +54,7 @@ done
 
 if [ -n "$MINISIGN_SECRET_KEY" ]; then
   echo "signed artifacts verified with:"
-  echo "  minisign -Vm <artifact> -P $(sed -n '2p' "$ROOT/minisign-fork.pub")"
+  echo "  minisign -Vm <artifact> -P $(sed -n '2p' "$ROOT/minisign-server.pub")"
 else
   echo "MINISIGN_SECRET_KEY not set: artifacts built unsigned"
 fi

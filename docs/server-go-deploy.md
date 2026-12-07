@@ -8,14 +8,14 @@ oracle until the rollout is signed off.
 
 ```bash
 VERSION=2.5.0 MINISIGN_SECRET_KEY=/secure/minisign.key \
-  scripts/release/build_server_go.sh
+  scripts/release/build_server_go.sh    # MINISIGN_PASSWORD unlocks the key in CI
 # dist/server-go/envkey-server-<os>-<arch>[.exe] and .minisig + SHA256SUMS
 ```
 
 Verify before installing (fail closed):
 
 ```bash
-minisign -Vm envkey-server-linux-amd64 -P "$(sed -n '2p' minisign-fork.pub)"
+minisign -Vm envkey-server-linux-amd64 -P "$(sed -n '2p' minisign-server.pub)"
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
