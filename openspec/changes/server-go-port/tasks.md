@@ -133,12 +133,11 @@
 
 ## 9. Devices and CLI users (C8)
 
-- [ ] 9.1 Port the device actions (revoke/forget) and CLI-user actions (CRUD + cli-key auth), and verify the devices + cli-user e2e subsets pass
+- [x] 9.1 Port the device actions (revoke/forget) and CLI-user actions (CRUD + cli-key auth), and verify the devices + cli-user e2e subsets pass
 
-> Progress: REVOKE_DEVICE / FORGET_DEVICE / REVOKE_DEVICE_GRANT are ported (devices
-> 2/2), and CREATE/RENAME/DELETE_CLI_USER + AUTHENTICATE_CLI_KEY are ported. Still
-> open: the cli_users e2e (needs the revocation-request path for a key-holding CLI
-> user) and UPDATE_USER_ROLE's env re-keying.
+> Done: devices 2/2 and cli_users 1/1. REVOKE_DEVICE / FORGET_DEVICE /
+> REVOKE_DEVICE_GRANT, CREATE/RENAME/DELETE_CLI_USER and AUTHENTICATE_CLI_KEY
+> are ported. 
 
 ## 10. Logs (C9)
 
