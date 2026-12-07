@@ -102,12 +102,14 @@
 > and the keyable-parent/generated-envkey branches — those land with the
 > generated-envkey cluster (7.1), which needs its own fixtures first.
 
-> org role-change finding: the Go server receives the client's UPDATE_ENVS
-> for an upgraded invitee with only locals changeset keys (no env keys), while
-> the TS oracle stores full env rows for invitees — so the remaining difference
-> is in client re-encryption sequencing that a proxy capture must pin down.
-> The user-scope encrypted-key set-diff (`CurrentKeys`/`DiffKeys` in
-> `internal/blob`) is ported and wired into UPDATE_USER_ROLE.
+> org role-change finding (capture proxy): CREATE_INVITE carries
+> `keys.newDevice` for an admin-role invite (2 env parents) and none for a
+> Basic-role invite; the Go server stores what it receives, so the remaining
+> mismatch is in which invite's fetch the assertion hits and what TS has under
+> that invitee vs Go. `scripts/parity-server/capture_proxy.py` now makes this
+> diffable run-to-run (full payloads + RESP envs.keys counts + optional DB row
+> dumps). The user-scope encrypted-key set-diff (`CurrentKeys`/`DiffKeys`) is
+> ported and wired into UPDATE_USER_ROLE.
 >
 > e2e gate progress (measured suite by suite): green are envs (21/21),
 > firewall (4/4), devices (2/2), keyable_parents (6/6), recovery_keys (1/1),
