@@ -21,11 +21,11 @@ var CreateApp = graphaction.Handler{
 		}
 		return nil
 	},
-	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (db.ObjectTransactionItems, error) {
-		var items db.ObjectTransactionItems
+	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (graphaction.Result, error) {
+		var res graphaction.Result
 		var p map[string]any
 		if err := json.Unmarshal(payload, &p); err != nil {
-			return items, api.Err("invalid payload", 400)
+			return res, api.Err("invalid payload", 400)
 		}
 		orgID, _ := c.Auth.Org.Body["id"].(string)
 		appID := uid.New()
@@ -77,7 +77,7 @@ var CreateApp = graphaction.Handler{
 				"updatedAt": now,
 			}, now)
 		}
-		return items, nil
+		return res, nil
 	},
 }
 

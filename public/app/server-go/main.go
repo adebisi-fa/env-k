@@ -24,6 +24,8 @@ import (
 var graphActions = map[string]graphaction.Handler{
 	"CREATE_APP":          apps.CreateApp,
 	"CREATE_DEVICE_GRANT": devices.CreateDeviceGrant,
+	"LOAD_DEVICE_GRANT":   devices.LoadDeviceGrant,
+	"ACCEPT_DEVICE_GRANT": devices.AcceptDeviceGrant,
 }
 
 // routes maps action types (without the envkey/api/ prefix) to their handlers.

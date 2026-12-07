@@ -2,6 +2,8 @@ package devices_test
 
 import (
 	"context"
+	ed25519 "crypto/ed25519"
+	crand "crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -22,7 +24,11 @@ import (
 	"github.com/envkey/envkey/public/app/server-go/internal/uid"
 )
 
-var routes = map[string]graphaction.Handler{"CREATE_DEVICE_GRANT": devices.CreateDeviceGrant}
+var routes = map[string]graphaction.Handler{
+	"CREATE_DEVICE_GRANT": devices.CreateDeviceGrant,
+	"LOAD_DEVICE_GRANT":   devices.LoadDeviceGrant,
+	"ACCEPT_DEVICE_GRANT": devices.AcceptDeviceGrant,
+}
 
 // TestCreateDeviceGrantIntegration registers an org and issues a device grant for
 // its creator against live MySQL, in a transaction that is rolled back.
@@ -99,7 +105,13 @@ func TestCreateDeviceGrantIntegration(t *testing.T) {
 
 	const host = "app.envkey.com"
 	const identityHash = "identity-hash-1"
-	pubkey := `{"keys":{"encryptionKey":"enc","signingKey":"sig"}}`
+	// the grant's signing key is real: LOAD/ACCEPT authenticate with a signature
+	// over [identityHash, emailToken] made by the grantee's client
+	grantPub, grantPriv, err := ed25519GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubkey := fmt.Sprintf(`{"keys":{"encryptionKey":"enc","signingKey":%q}}`, grantPub)
 
 	c := &api.Context{Ctx: ctx, Tx: tx, Now: now + 1000, Env: env, Host: host,
 		Auth: &auth.Context{Type: "tokenAuthContext", Org: g[orgID], User: g[userID],
@@ -185,4 +197,121 @@ func TestCreateDeviceGrantIntegration(t *testing.T) {
 	} else if e, ok := err.(*api.Error); !ok || e.Status != 403 {
 		t.Errorf("unknown grantee error = %v, want 403", err)
 	}
+
+	// --- LOAD then ACCEPT, authenticated by the email token ---
+	emailToken := pointerPut.Skey
+	sig := grantSign(grantPriv, identityHash, emailToken)
+	orgUpdatedAt := int64(after[orgID].Body["graphUpdatedAt"].(float64))
+	deviceID, _ := grantPut.Body["deviceId"].(string)
+
+	grantAction := func(typ, paramsType, payload string, now int64) (any, db.ObjectTransactionItems, error) {
+		params := auth.Params{Type: paramsType, IdentityHash: identityHash,
+			EmailToken: emailToken, Signature: sig}
+		authCtx, err := auth.Authenticate(ctx, tx, params, "", now, env.NodeEnv)
+		if err != nil {
+			return nil, db.ObjectTransactionItems{}, err
+		}
+		ac := &api.Context{Ctx: ctx, Tx: tx, Now: now, Env: env, Host: host, Auth: authCtx,
+			Action: &api.Action{Type: "envkey/api/" + typ, Payload: json.RawMessage(payload)}}
+		ac.Action.Meta.Auth = params
+		ac.Action.Meta.GraphUpdatedAt = orgUpdatedAt
+		return graphaction.Single(routes)(ac)
+	}
+
+	// a device name the grantee already used is refused
+	if _, _, err := grantAction("ACCEPT_DEVICE_GRANT", "acceptDeviceGrantAuthParams",
+		`{"device":{"name":"D","pubkey":{"keys":{"signingKey":"x"}}}}`, now+2000); err == nil {
+		t.Error("duplicate device name should be refused")
+	} else if e, ok := err.(*api.Error); !ok || e.Status != 403 {
+		t.Errorf("duplicate device name error = %v, want 403", err)
+	}
+
+	resp, loadItems, err := grantAction("LOAD_DEVICE_GRANT", "loadDeviceGrantAuthParams", "{}", now+2000)
+	if err != nil {
+		t.Fatalf("LOAD_DEVICE_GRANT: %v", err)
+	}
+	if len(loadItems.Puts) != 0 {
+		t.Errorf("load must not write rows, got %d puts", len(loadItems.Puts))
+	}
+	load := resp.(map[string]any)
+	if load["type"] != "loadedDeviceGrant" || load["orgId"] != orgID {
+		t.Errorf("load response = %v/%v", load["type"], load["orgId"])
+	}
+	if dg, _ := load["deviceGrant"].(map[string]any); dg["id"] != grantPut.Body["id"] || dg["encryptedPrivkey"] == nil {
+		t.Errorf("loaded deviceGrant = %v", load["deviceGrant"])
+	}
+	if _, ok := load["graph"].(map[string]map[string]any); !ok {
+		t.Error("load response graph missing")
+	}
+
+	acceptPayload := `{"device":{"name":"accepted device","pubkey":{"keys":{"encryptionKey":"e2","signingKey":"s2"}},` +
+		`"signedTrustedRoot":{"data":"AAA="}}}`
+	resp, acceptItems, err := grantAction("ACCEPT_DEVICE_GRANT", "acceptDeviceGrantAuthParams",
+		acceptPayload, now+3000)
+	if err != nil {
+		t.Fatalf("ACCEPT_DEVICE_GRANT: %v", err)
+	}
+	sess := resp.(map[string]any)
+	token, _ := sess["token"].(string)
+	if sess["type"] != "tokenSession" || len(token) != 22 ||
+		sess["deviceId"] != deviceID || sess["userId"] != userID || sess["email"] != email {
+		t.Errorf("session response = %+v", sess)
+	}
+
+	stmts, err = db.ObjectTransactionStatements(acceptItems, now+3000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ExecuteTransactionStatements(ctx, tx, stmts); err != nil {
+		t.Fatal(err)
+	}
+
+	if row, err := db.GetDB(ctx, tx, auth.GetAuthTokenKey(orgID, userID, deviceID, token), nil, ""); err != nil || row == nil {
+		t.Fatalf("authToken row not readable: %v", err)
+	}
+	final, err := graph.GetOrgGraph(ctx, tx, orgID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if objNum(final[grantPut.Body["id"].(string)], "acceptedAt") == 0 {
+		t.Error("grant not marked accepted")
+	}
+	dev := final[deviceID]
+	if dev == nil || dev.Body["approvedByType"] != "deviceGrant" || objNum(dev, "approvedAt") == 0 {
+		t.Errorf("device row wrong: %v", dev)
+	}
+	user := final[userID]
+	ids, _ := user.Body["deviceIds"].([]any)
+	if objNum(user, "inviteAcceptedAt") == 0 || len(ids) == 0 || ids[len(ids)-1] != deviceID {
+		t.Errorf("user not updated: deviceIds=%v inviteAcceptedAt=%v", user.Body["deviceIds"], user.Body["inviteAcceptedAt"])
+	}
+
+	// the grant is single-use: accepting again fails at authentication
+	if _, _, err := grantAction("ACCEPT_DEVICE_GRANT", "acceptDeviceGrantAuthParams",
+		acceptPayload, now+4000); err == nil {
+		t.Error("re-accepting a grant must fail")
+	} else if e, ok := err.(*auth.ApiError); !ok || e.Code != 404 {
+		t.Errorf("re-accept error = %v, want 404", err)
+	}
+}
+
+func objNum(o *db.Object, k string) int64 {
+	switch v := o.Body[k].(type) {
+	case float64:
+		return int64(v)
+	case int64:
+		return v
+	}
+	return 0
+}
+
+func ed25519GenerateKey() (string, ed25519.PrivateKey, error) {
+	pub, priv, err := ed25519.GenerateKey(crand.Reader)
+	return base64.StdEncoding.EncodeToString(pub), priv, err
+}
+
+// grantSign mirrors the client: sign(JSON.stringify([identityHash, emailToken])).
+func grantSign(priv ed25519.PrivateKey, identityHash, emailToken string) string {
+	msg, _ := json.Marshal([]string{identityHash, emailToken})
+	return base64.StdEncoding.EncodeToString(ed25519.Sign(priv, msg))
 }

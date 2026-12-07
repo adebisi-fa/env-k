@@ -32,8 +32,8 @@ var CreateDeviceGrant = graphaction.Handler{
 		return nil
 	},
 
-	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (db.ObjectTransactionItems, error) {
-		var items db.ObjectTransactionItems
+	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (graphaction.Result, error) {
+		var res graphaction.Result
 		var p struct {
 			GranteeId    string `json:"granteeId"`
 			IdentityHash string `json:"identityHash"`
@@ -42,15 +42,15 @@ var CreateDeviceGrant = graphaction.Handler{
 		// it (and hashed that way), not re-serialised
 		var raw map[string]json.RawMessage
 		if err := json.Unmarshal(payload, &p); err != nil {
-			return items, api.Err("invalid payload", 400)
+			return res, api.Err("invalid payload", 400)
 		}
 		if err := json.Unmarshal(payload, &raw); err != nil {
-			return items, api.Err("invalid payload", 400)
+			return res, api.Err("invalid payload", 400)
 		}
 		granteeID := p.GranteeId
 		target := g[granteeID]
 		if target == nil {
-			return items, api.Err("Unauthorized", 403)
+			return res, api.Err("Unauthorized", 403)
 		}
 		orgID := c.OrgID()
 
@@ -66,7 +66,7 @@ var CreateDeviceGrant = graphaction.Handler{
 
 		token, err := crypto.SecureRandomAlphanumeric(22)
 		if err != nil {
-			return items, err
+			return res, err
 		}
 		emailToken := "dg_" + token + "_" + crypto.Base58Encode([]byte(c.Host))
 
@@ -80,7 +80,7 @@ var CreateDeviceGrant = graphaction.Handler{
 			"signedById":        c.Auth.OrgUserDevice.Body["id"],
 			"pubkeyId":          crypto.GetPubkeyHashRaw(raw["pubkey"]),
 			"pubkeyUpdatedAt":   now,
-			"expiresAt":         now + deviceGrantExpirationMs(g[orgID]),
+			"expiresAt":         now + orgSettingMs(g[orgID], "deviceGrantExpirationMs"),
 			"createdAt":         now,
 			"updatedAt":         now,
 		}
@@ -96,25 +96,12 @@ var CreateDeviceGrant = graphaction.Handler{
 		}
 		graph.Put(g, graphkey.DeviceGrant(orgID, granteeID, grantID), body, now)
 
-		items.Puts = append(items.Puts, db.Put{
+		res.Items.Puts = append(res.Items.Puts, db.Put{
 			Pkey: "deviceGrant|" + p.IdentityHash, Skey: emailToken,
 			CreatedAt: now, UpdatedAt: now,
 			Body: map[string]any{"type": "deviceGrantPointer", "deviceGrantId": grantID,
 				"orgId": orgID, "createdAt": now, "updatedAt": now},
 		})
-		return items, nil
+		return res, nil
 	},
-}
-
-// deviceGrantExpirationMs is the org's configured grant lifetime.
-func deviceGrantExpirationMs(org *db.Object) int64 {
-	auth, _ := org.Body["settings"].(map[string]any)
-	authSettings, _ := auth["auth"].(map[string]any)
-	switch v := authSettings["deviceGrantExpirationMs"].(type) {
-	case float64:
-		return int64(v)
-	case int64:
-		return v
-	}
-	return 0
 }

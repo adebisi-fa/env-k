@@ -34,8 +34,21 @@ type Handler struct {
 	SkipGraphUpdatedAtCheck bool
 	Authorize               func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error
 	// Update applies the action to the org graph and returns any rows it needs to
-	// write that are not graph objects (the graph diff covers the objects).
-	Update func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (db.ObjectTransactionItems, error)
+	// write that are not graph objects (the graph diff covers the objects) plus
+	// the handler context the Response builder may need.
+	Update func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (Result, error)
+	// Response, when set, replaces the default graphDiffs response for a single
+	// (non-bulk) action: the session response of ACCEPT_DEVICE_GRANT, the
+	// loadedDeviceGrant response of LOAD_DEVICE_GRANT.
+	Response func(c *api.Context, g map[string]*db.Object, hc map[string]any, userGraph map[string]map[string]any, graphUpdatedAt, now int64) any
+}
+
+// Result is what a graph action's Update returns: non-graph rows plus anything
+// the Response builder needs that is not derivable from the graph (a fresh
+// random token, say).
+type Result struct {
+	Items          db.ObjectTransactionItems
+	HandlerContext map[string]any
 }
 
 // Bulk serves BULK_GRAPH_ACTION over the given graph-action routes.
@@ -61,6 +74,8 @@ func Single(routes map[string]Handler) api.Handler {
 
 func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.ObjectTransactionItems, error) {
 	var items db.ObjectTransactionItems
+	var handlerCtx map[string]any
+	var response func(c *api.Context, g map[string]*db.Object, hc map[string]any, userGraph map[string]map[string]any, graphUpdatedAt, now int64) any
 
 	// every graph action but the opted-out ones must be based on the caller's
 	// current view of the graph, otherwise the client would overwrite someone else
@@ -95,11 +110,15 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 				return nil, items, err
 			}
 		}
-		extra, err := h.Update(c, sub.Payload, g, c.Now)
+		res, err := h.Update(c, sub.Payload, g, c.Now)
 		if err != nil {
 			return nil, items, err
 		}
-		items = db.Merge(items, extra)
+		items = db.Merge(items, res.Items)
+		if len(subs) == 1 {
+			handlerCtx = res.HandlerContext
+			response = h.Response
+		}
 	}
 
 	graphItems := graph.GetGraphTransactionItems(prev, g, c.Now)
@@ -116,6 +135,10 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 			Key: db.DbKey{Pkey: updatedOrg.Pkey, Skey: updatedOrg.Skey},
 			Obj: toPut(updatedOrg),
 		})
+	}
+
+	if response != nil {
+		return response(c, g, handlerCtx, apiUserGraph(c, g), graphUpdatedAt, c.Now), items, nil
 	}
 
 	diffs := []jsonpatch.Op{}
@@ -175,8 +198,17 @@ func apiUserGraph(c *api.Context, g map[string]*db.Object) map[string]map[string
 	json.Unmarshal(raw, &license)
 
 	deviceID := ""
-	if c.Auth.OrgUserDevice != nil {
+	// userGraphDeviceId in handler.ts: the auth context's "device" — the real
+	// device for token auth, the invite/grant/recovery-key id otherwise.
+	switch {
+	case c.Auth.OrgUserDevice != nil:
 		deviceID, _ = c.Auth.OrgUserDevice.Body["id"].(string)
+	case c.Auth.Invite != nil:
+		deviceID, _ = c.Auth.Invite.Body["id"].(string)
+	case c.Auth.DeviceGrant != nil:
+		deviceID, _ = c.Auth.DeviceGrant.Body["id"].(string)
+	case c.Auth.RecoveryKey != nil:
+		deviceID, _ = c.Auth.RecoveryKey.Body["id"].(string)
 	}
 	return graph.GetApiUserGraph(g, c.OrgID(), c.UserID(), deviceID, license)
 }
