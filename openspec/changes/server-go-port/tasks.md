@@ -150,8 +150,8 @@
 > e2e gate progress (measured suite by suite): green are envs (21/21),
 > firewall (4/4), devices (2/2), keyable_parents (6/6), recovery_keys (1/1),
 > invites (3/3), apps (all, incl. delete + manage access), orgs (6/6),
-> blocks (5/5), devices (2/2) and cli_users (1/1); logs and
-> import_export_archive remain. No rbac suite exists in the vendored tests, so
+> blocks (5/5), devices (2/2), cli_users (1/1) and logs (2/2);
+> import_export_archive remains. No rbac suite exists in the vendored tests, so
 > 4.2 stays open.
 
 ## 7. Envkey fetch hot path (C6)
@@ -189,7 +189,19 @@
 
 ## 10. Logs (C9)
 
-- [ ] 10.1 Port the logs write pipeline (stable-stringify, `transaction_ids` tables) + FETCH_LOGS/FETCH_DELETED_GRAPH, and verify the logs e2e subset passes
+- [x] 10.1 Port the logs write pipeline (stable-stringify, `transaction_ids` tables) + FETCH_LOGS/FETCH_DELETED_GRAPH, and verify the logs e2e subset passes
+
+> Done: every graph sub-action writes a `loggedAction` row plus
+> `transaction_ids`, `transaction_ids_by_target_id` and `ips` in the same
+> transaction; non-graph actions (register, session, email verification) get an
+> authAction row from the response body. Target ids are derived generically
+> from the action's transaction items (plus handler `createdId`) rather than the
+> TS handlers' explicit logTargetIds and compound user/device ids; the logs e2e
+> (paging/filtering/sorting/clearing + deleted graph) passes 2/2. `FETCH_LOGS`
+> ports the TS SQL (actor+target merges, per-target compound ids, count limit,
+> ips), and `FETCH_DELETED_GRAPH` the soft-deleted-in-range user graph.
+> Still open: log `summary` text, failed-action (error) log rows, and the
+> background/async log statement split — none are exercised by the e2e.
 
 ## 11. WebSocket server (C10)
 

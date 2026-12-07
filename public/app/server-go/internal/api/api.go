@@ -40,6 +40,7 @@ type Action struct {
 		Auth           auth.Params `json:"auth"`
 		GraphUpdatedAt int64       `json:"graphUpdatedAt"`
 		LoggableType   string      `json:"loggableType"`
+		LoggableType2  string      `json:"loggableType2"`
 	} `json:"meta"`
 }
 
@@ -70,6 +71,11 @@ type Context struct {
 	Prev map[string]*db.Object
 	// Status lets a handler override the 200 success status (GET_SESSION's 304).
 	Status int
+	// TransactionID groups the log rows of one request; set by the server.
+	TransactionID string
+	// LogStatements are logs-table writes collected while the action ran; the
+	// server executes them in the same transaction as the object writes.
+	LogStatements []db.SqlStatement
 }
 
 // Handler runs an action and returns the response body plus the object-transaction

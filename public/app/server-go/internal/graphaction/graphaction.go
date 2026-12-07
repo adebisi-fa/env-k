@@ -12,6 +12,7 @@ import (
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
 	"github.com/envkey/envkey/public/app/server-go/internal/graph"
 	"github.com/envkey/envkey/public/app/server-go/internal/jsonpatch"
+	"github.com/envkey/envkey/public/app/server-go/internal/logs"
 )
 
 // ActionPrefix is the wire namespace of API actions.
@@ -114,6 +115,23 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 		res, err := h.Update(c, sub.Payload, g, c.Now)
 		if err != nil {
 			return nil, items, err
+		}
+		if c.Auth != nil && c.TransactionID != "" {
+			targets := logs.ChangedIDs(res.Items)
+			if created, ok := res.HandlerContext["createdId"].(string); ok && created != "" {
+				targets = append(targets, created)
+			}
+			c.LogStatements = append(c.LogStatements, logs.Statements(logs.Params{
+				C:             c,
+				ActionType:    sub.Type,
+				LoggableType:  c.Action.Meta.LoggableType,
+				LoggableType2: c.Action.Meta.LoggableType2,
+				ResponseType:  "graphDiffs",
+				OrgID:         c.OrgID(),
+				ActorID:       c.UserID(),
+				DeviceID:      c.Auth.DeviceID(),
+				TargetIDs:     targets,
+			})...)
 		}
 		items = db.Merge(items, res.Items)
 		if len(subs) == 1 {

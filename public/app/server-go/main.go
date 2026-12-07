@@ -21,6 +21,7 @@ import (
 	"github.com/envkey/envkey/public/app/server-go/internal/fetch"
 	"github.com/envkey/envkey/public/app/server-go/internal/graphaction"
 	"github.com/envkey/envkey/public/app/server-go/internal/invites"
+	"github.com/envkey/envkey/public/app/server-go/internal/logactions"
 	"github.com/envkey/envkey/public/app/server-go/internal/orgs"
 	"github.com/envkey/envkey/public/app/server-go/internal/recovery"
 	"github.com/envkey/envkey/public/app/server-go/internal/register"
@@ -63,6 +64,8 @@ var graphActions = map[string]graphaction.Handler{
 	"UPDATE_ORG_SETTINGS":   orgs.UpdateOrgSettings,
 	"SET_ORG_ALLOWED_IPS":   orgs.SetOrgAllowedIPs,
 	"FETCH_ENVS":            blob.FetchEnvs,
+	"FETCH_LOGS":            logactions.FetchLogs,
+	"FETCH_DELETED_GRAPH":   logactions.FetchDeletedGraph,
 	"UPDATE_ENVS":           envs.UpdateEnvs,
 	"CREATE_DEVICE_GRANT":   devices.CreateDeviceGrant,
 	"LOAD_DEVICE_GRANT":     devices.LoadDeviceGrant,

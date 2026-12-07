@@ -18,6 +18,8 @@ import (
 	"github.com/envkey/envkey/public/app/server-go/internal/crypto"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
 	"github.com/envkey/envkey/public/app/server-go/internal/fetch"
+	"github.com/envkey/envkey/public/app/server-go/internal/logs"
+	"github.com/envkey/envkey/public/app/server-go/internal/uid"
 )
 
 // DB is the server's database surface: the health ping plus one transaction per
@@ -106,6 +108,40 @@ func handleDBHealth(db DB) http.HandlerFunc {
 	}
 }
 
+// fallbackLogStatements logs non-graph actions (register, session, email
+// verification): TS logs these via authAction entries with the org/actor taken
+// from the auth context or the response body.
+func fallbackLogStatements(c *api.Context, resp any, items db.ObjectTransactionItems) []db.SqlStatement {
+	m, _ := resp.(map[string]any)
+	orgID, actorID, deviceID := "", "", ""
+	if c.Auth != nil {
+		orgID, actorID, deviceID = c.OrgID(), c.UserID(), c.Auth.DeviceID()
+	} else if m != nil {
+		orgID, _ = m["orgId"].(string)
+		actorID, _ = m["userId"].(string)
+		deviceID, _ = m["deviceId"].(string)
+	}
+	loggable := c.Action.Meta.LoggableType
+	if loggable == "" {
+		loggable = "authAction"
+	}
+	respType := ""
+	if m != nil {
+		respType, _ = m["type"].(string)
+	}
+	return logs.Statements(logs.Params{
+		C:             c,
+		ActionType:    c.Action.Type,
+		LoggableType:  loggable,
+		LoggableType2: c.Action.Meta.LoggableType2,
+		ResponseType:  respType,
+		OrgID:         orgID,
+		ActorID:       actorID,
+		DeviceID:      deviceID,
+		TargetIDs:     logs.ChangedIDs(items),
+	})
+}
+
 // handleRoot serves the plain-text liveness body with no content-type (Express res.end).
 func handleRoot(w http.ResponseWriter, r *http.Request) {
 	writeRaw(w, http.StatusOK, "API OK")
@@ -135,7 +171,8 @@ func handleAction(pool DB, env *api.Env, routes map[string]api.Route) http.Handl
 		defer tx.Rollback()
 
 		c := &api.Context{Ctx: r.Context(), Tx: tx, Action: &action,
-			Now: time.Now().UnixMilli(), Env: env, Host: requestHost(r), RequestIP: clientIP(r)}
+			Now: time.Now().UnixMilli(), Env: env, Host: requestHost(r), RequestIP: clientIP(r),
+			TransactionID: uid.New()}
 
 		if route.Authenticated {
 			authCtx, err := auth.Authenticate(r.Context(), tx, action.Meta.Auth,
@@ -163,7 +200,13 @@ func handleAction(pool DB, env *api.Env, routes map[string]api.Route) http.Handl
 			return
 		}
 
+		if len(c.LogStatements) == 0 {
+			c.LogStatements = fallbackLogStatements(c, resp, items)
+		}
 		stmts, err := db.ObjectTransactionStatements(items, c.Now)
+		if err == nil {
+			stmts = append(stmts, c.LogStatements...)
+		}
 		if err == nil {
 			err = db.ExecuteTransactionStatements(c.Ctx, tx, stmts)
 		}
