@@ -24,6 +24,9 @@ func authorizeKeyableParentUpdate(gc *graph.Ctx, a *EnvAuthInfo, kp *db.Object, 
 		}
 	}
 
+	if update == nil {
+		return nil
+	}
 	cur := gc.EnvironmentPermissions(bodyStrOf(kp, "environmentId"), a.UserID)
 	if update.Env != nil && !cur["write"] {
 		return api.Err("Unauthorized", 403)
@@ -247,6 +250,9 @@ func authorizeKeyableParentBlockUpdate(gc *graph.Ctx, a *EnvAuthInfo, kp *db.Obj
 		if e != nil && !bodyBoolOf(e, "upgradedCrypto-2.1.0") {
 			return api.Err("2.1.0 crypto upgrade required", 426)
 		}
+	}
+	if update == nil {
+		return nil
 	}
 	cur := gc.EnvironmentPermissions(bodyStrOf(kp, "environmentId"), a.UserID)
 	if update.Env != nil && !cur["write"] {

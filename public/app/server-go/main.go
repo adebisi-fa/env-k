@@ -24,65 +24,76 @@ import (
 	"github.com/envkey/envkey/public/app/server-go/internal/logactions"
 	"github.com/envkey/envkey/public/app/server-go/internal/migrate"
 	"github.com/envkey/envkey/public/app/server-go/internal/orgs"
+	"github.com/envkey/envkey/public/app/server-go/internal/rbacactions"
 	"github.com/envkey/envkey/public/app/server-go/internal/recovery"
 	"github.com/envkey/envkey/public/app/server-go/internal/register"
 	"github.com/envkey/envkey/public/app/server-go/internal/server"
 	"github.com/envkey/envkey/public/app/server-go/internal/sessions"
+	"github.com/envkey/envkey/public/app/server-go/internal/socket"
 )
 
 // graphActions are the ported graph actions, reachable both on their own and
 // inside a BULK_GRAPH_ACTION.
 var graphActions = map[string]graphaction.Handler{
-	"CREATE_APP":            apps.CreateApp,
-	"DELETE_APP":            apps.DeleteApp,
-	"RENAME_APP":            apps.RenameApp,
-	"UPDATE_APP_SETTINGS":   apps.UpdateAppSettings,
-	"SET_APP_ALLOWED_IPS":   apps.SetAppAllowedIPs,
-	"GRANT_APP_ACCESS":      apps.GrantAppAccess,
-	"REMOVE_APP_ACCESS":     apps.RemoveAppAccess,
-	"CREATE_BLOCK":          blocks.CreateBlock,
-	"CONNECT_BLOCK":         blocks.ConnectBlock,
-	"DELETE_BLOCK":          blocks.DeleteBlock,
-	"DISCONNECT_BLOCK":      blocks.DisconnectBlock,
-	"RENAME_BLOCK":          blocks.RenameBlock,
-	"UPDATE_BLOCK_SETTINGS": blocks.UpdateBlockSettings,
-	"CREATE_ENVIRONMENT":    envs.CreateEnvironment,
-	"CREATE_SERVER":         envs.CreateServer,
-	"CREATE_LOCAL_KEY":      envs.CreateLocalKey,
-	"CREATE_RECOVERY_KEY":   recovery.CreateRecoveryKey,
-	"LOAD_RECOVERY_KEY":     recovery.LoadRecoveryKey,
-	"REDEEM_RECOVERY_KEY":   recovery.RedeemRecoveryKey,
-	"DELETE_LOCAL_KEY":      envs.DeleteLocalKey,
-	"GENERATE_KEY":          envs.GenerateKey,
-	"RENAME_ORG":            orgs.RenameOrg,
-	"DELETE_ORG":            orgs.DeleteOrg,
-	"REMOVE_FROM_ORG":       orgs.RemoveUser,
-	"UPDATE_USER_ROLE":      orgs.UpdateUserRole,
-	"CREATE_CLI_USER":       cliusers.CreateCliUser,
-	"RENAME_CLI_USER":       cliusers.RenameCliUser,
-	"DELETE_CLI_USER":       cliusers.DeleteCliUser,
-	"RENAME_USER":           orgs.RenameUser,
-	"UPDATE_ORG_SETTINGS":   orgs.UpdateOrgSettings,
-	"SET_ORG_ALLOWED_IPS":   orgs.SetOrgAllowedIPs,
-	"FETCH_ENVS":            blob.FetchEnvs,
-	"FETCH_LOGS":            logactions.FetchLogs,
-	"FETCH_DELETED_GRAPH":   logactions.FetchDeletedGraph,
-	"UPDATE_ENVS":           envs.UpdateEnvs,
-	"CREATE_DEVICE_GRANT":   devices.CreateDeviceGrant,
-	"LOAD_DEVICE_GRANT":     devices.LoadDeviceGrant,
-	"ACCEPT_DEVICE_GRANT":   devices.AcceptDeviceGrant,
-	"REVOKE_DEVICE":         devices.RevokeDevice,
-	"REVOKE_DEVICE_GRANT":   devices.RevokeDeviceGrant,
-	"FORGET_DEVICE":         devices.ForgetDevice,
-	"CREATE_INVITE":         invites.CreateInvite,
-	"REVOKE_INVITE":         invites.RevokeInvite,
-	"LOAD_INVITE":           invites.LoadInvite,
-	"ACCEPT_INVITE":         invites.AcceptInvite,
+	"CREATE_APP":                            apps.CreateApp,
+	"DELETE_APP":                            apps.DeleteApp,
+	"RENAME_APP":                            apps.RenameApp,
+	"UPDATE_APP_SETTINGS":                   apps.UpdateAppSettings,
+	"SET_APP_ALLOWED_IPS":                   apps.SetAppAllowedIPs,
+	"GRANT_APP_ACCESS":                      apps.GrantAppAccess,
+	"REMOVE_APP_ACCESS":                     apps.RemoveAppAccess,
+	"CREATE_BLOCK":                          blocks.CreateBlock,
+	"CONNECT_BLOCK":                         blocks.ConnectBlock,
+	"DELETE_BLOCK":                          blocks.DeleteBlock,
+	"DISCONNECT_BLOCK":                      blocks.DisconnectBlock,
+	"REORDER_BLOCKS":                        blocks.ReorderBlocks,
+	"RENAME_BLOCK":                          blocks.RenameBlock,
+	"UPDATE_BLOCK_SETTINGS":                 blocks.UpdateBlockSettings,
+	"CREATE_ENVIRONMENT":                    envs.CreateEnvironment,
+	"CREATE_SERVER":                         envs.CreateServer,
+	"CREATE_LOCAL_KEY":                      envs.CreateLocalKey,
+	"CREATE_RECOVERY_KEY":                   recovery.CreateRecoveryKey,
+	"LOAD_RECOVERY_KEY":                     recovery.LoadRecoveryKey,
+	"REDEEM_RECOVERY_KEY":                   recovery.RedeemRecoveryKey,
+	"DELETE_LOCAL_KEY":                      envs.DeleteLocalKey,
+	"GENERATE_KEY":                          envs.GenerateKey,
+	"RENAME_ORG":                            orgs.RenameOrg,
+	"DELETE_ORG":                            orgs.DeleteOrg,
+	"REMOVE_FROM_ORG":                       orgs.RemoveUser,
+	"UPDATE_USER_ROLE":                      orgs.UpdateUserRole,
+	"CREATE_CLI_USER":                       cliusers.CreateCliUser,
+	"RENAME_CLI_USER":                       cliusers.RenameCliUser,
+	"DELETE_CLI_USER":                       cliusers.DeleteCliUser,
+	"RENAME_USER":                           orgs.RenameUser,
+	"STARTED_ORG_IMPORT":                    orgs.StartedOrgImport,
+	"FINISHED_ORG_IMPORT":                   orgs.FinishedOrgImport,
+	"UPDATE_ORG_SETTINGS":                   orgs.UpdateOrgSettings,
+	"SET_ORG_ALLOWED_IPS":                   orgs.SetOrgAllowedIPs,
+	"FETCH_ENVS":                            blob.FetchEnvs,
+	"FETCH_LOGS":                            logactions.FetchLogs,
+	"FETCH_DELETED_GRAPH":                   logactions.FetchDeletedGraph,
+	"UPDATE_ENVS":                           envs.UpdateEnvs,
+	"CREATE_DEVICE_GRANT":                   devices.CreateDeviceGrant,
+	"LOAD_DEVICE_GRANT":                     devices.LoadDeviceGrant,
+	"ACCEPT_DEVICE_GRANT":                   devices.AcceptDeviceGrant,
+	"REVOKE_DEVICE":                         devices.RevokeDevice,
+	"REVOKE_DEVICE_GRANT":                   devices.RevokeDeviceGrant,
+	"FORGET_DEVICE":                         devices.ForgetDevice,
+	"CREATE_INVITE":                         invites.CreateInvite,
+	"REVOKE_INVITE":                         invites.RevokeInvite,
+	"RBAC_CREATE_ENVIRONMENT_ROLE":          rbacactions.CreateEnvironmentRole,
+	"RBAC_DELETE_ENVIRONMENT_ROLE":          rbacactions.DeleteEnvironmentRole,
+	"RBAC_UPDATE_ENVIRONMENT_ROLE":          rbacactions.UpdateEnvironmentRole,
+	"RBAC_UPDATE_ENVIRONMENT_ROLE_SETTINGS": rbacactions.UpdateEnvironmentRoleSettings,
+	"RBAC_REORDER_ENVIRONMENT_ROLES":        rbacactions.ReorderEnvironmentRoles,
+	"LOAD_INVITE":                           invites.LoadInvite,
+	"ACCEPT_INVITE":                         invites.AcceptInvite,
 }
 
 // routes maps action types (without the envkey/api/ prefix) to their handlers.
 var routes = map[string]api.Route{
 	"CREATE_EMAIL_VERIFICATION": {Handler: emailverify.Create},
+	"CREATE_SESSION":            {Handler: sessions.CreateSession},
 	"GET_SESSION":               {Authenticated: true, Handler: sessions.GetSession},
 	"CLEAR_TOKEN":               {Authenticated: true, Handler: sessions.ClearToken},
 	"CLEAR_USER_TOKENS":         {Authenticated: true, Handler: sessions.ClearUserTokens},
@@ -113,6 +124,8 @@ func main() {
 	}
 
 	port := flag.Int("port", 3000, "port to listen on")
+	socketPort := flag.Int("socket-port", int(getenvInt("SOCKET_PORT", 3002)),
+		"port for the WebSocket listener (SOCKET_PORT)")
 	flag.Parse()
 
 	pool, err := db.Open()
@@ -127,6 +140,12 @@ func main() {
 		DeploymentTag:          os.Getenv("DEPLOYMENT_TAG"),
 		EmailTokenExpirationMs: getenvInt("EMAIL_TOKEN_EXPIRATION_MS", 86400000),
 	}
+
+	go func() {
+		if err := socket.Start(pool, env, *socketPort); err != nil {
+			log.Fatalf("socket server: %v", err)
+		}
+	}()
 
 	addr := fmt.Sprintf(":%d", *port)
 	log.Printf("envkey-server-go listening on %s", addr)

@@ -27,6 +27,7 @@ type fetchParams struct {
 	ActionTypes   []string `json:"actionTypes"`
 	TargetIds     []string `json:"targetIds"`
 	Error         *bool    `json:"error"`
+	SortDesc      *bool    `json:"sortDesc"`
 	UserIds       []string `json:"userIds"`
 	DeviceIds     []string `json:"deviceIds"`
 }
@@ -51,6 +52,7 @@ func fetch(c *api.Context, g map[string]*db.Object, p *fetchParams, now int64) (
 	if pageSize > 500 {
 		pageSize = 500
 	}
+	sortDesc := p.SortDesc != nil && *p.SortDesc // TS: sortDesc ? DESC : ASC
 	endsAt := now
 	if p.EndsAt != nil {
 		endsAt = *p.EndsAt
@@ -62,17 +64,17 @@ func fetch(c *api.Context, g map[string]*db.Object, p *fetchParams, now int64) (
 
 	var results []txResult
 	if len(p.UserIds) > 0 || len(p.DeviceIds) > 0 {
-		actor, err := fetchTransactionIds(c, p, startsAt, endsAt, pageSize, "actor")
+		actor, err := fetchTransactionIds(c, p, startsAt, endsAt, pageSize, "actor", sortDesc)
 		if err != nil {
 			return nil, err
 		}
-		target, err := fetchTransactionIds(c, p, startsAt, endsAt, pageSize, "target")
+		target, err := fetchTransactionIds(c, p, startsAt, endsAt, pageSize, "target", sortDesc)
 		if err != nil {
 			return nil, err
 		}
 		results = []txResult{actor, target}
 	} else {
-		r, err := fetchTransactionIds(c, p, startsAt, endsAt, pageSize, "")
+		r, err := fetchTransactionIds(c, p, startsAt, endsAt, pageSize, "", sortDesc)
 		if err != nil {
 			return nil, err
 		}
@@ -87,9 +89,12 @@ func fetch(c *api.Context, g map[string]*db.Object, p *fetchParams, now int64) (
 		totalCount += r.totalCount
 		countReached = countReached || r.reachedLim
 	}
-	// merge by createdAt DESC
+	// merge by createdAt in the requested direction
 	for i := 1; i < len(rows); i++ {
-		for j := i; j > 0 && rows[j].createdAt > rows[j-1].createdAt; j-- {
+		for j := i; j > 0; j-- {
+			if sortDesc != (rows[j].createdAt > rows[j-1].createdAt) {
+				break
+			}
 			rows[j], rows[j-1] = rows[j-1], rows[j]
 		}
 	}
@@ -108,7 +113,7 @@ func fetch(c *api.Context, g map[string]*db.Object, p *fetchParams, now int64) (
 		}
 	}
 
-	logRows, err := loadLogs(c, ids)
+	logRows, err := loadLogs(c, ids, sortDesc)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +149,7 @@ type txRow struct {
 	createdAt     int64
 }
 
-func fetchTransactionIds(c *api.Context, p *fetchParams, startsAt, endsAt int64, pageSize int, actorOrTarget string) (txResult, error) {
+func fetchTransactionIds(c *api.Context, p *fetchParams, startsAt, endsAt int64, pageSize int, actorOrTarget string, sortDesc bool) (txResult, error) {
 	var out txResult
 
 	byTarget := len(p.TargetIds) > 0 ||
@@ -165,8 +170,12 @@ func fetchTransactionIds(c *api.Context, p *fetchParams, startsAt, endsAt int64,
 	}
 	offset := limit * p.PageNum
 
+	dir := "ASC"
+	if sortDesc {
+		dir = "DESC"
+	}
 	qs := "SELECT transactionId, createdAt FROM " + table + " t" + where +
-		" ORDER BY createdAt DESC LIMIT ? OFFSET ?"
+		" ORDER BY createdAt " + dir + " LIMIT ? OFFSET ?"
 	qargs := append(append([]any{}, args...), limit, offset)
 	rows, err := c.Tx.QueryContext(c.Ctx, qs, qargs...)
 	if err != nil {
@@ -324,7 +333,7 @@ var logColumns = []string{
 	"clientName", "ip", "createdAt", "body",
 }
 
-func loadLogs(c *api.Context, transactionIDs []string) ([]map[string]any, error) {
+func loadLogs(c *api.Context, transactionIDs []string, sortDesc bool) ([]map[string]any, error) {
 	out := []map[string]any{}
 	if len(transactionIDs) == 0 {
 		return out, nil
@@ -334,9 +343,13 @@ func loadLogs(c *api.Context, transactionIDs []string) ([]map[string]any, error)
 	for _, id := range transactionIDs {
 		args = append(args, id)
 	}
+	dir := "ASC"
+	if sortDesc {
+		dir = "DESC"
+	}
 	rows, err := c.Tx.QueryContext(c.Ctx,
 		"SELECT "+strings.Join(logColumns, ", ")+" FROM logs WHERE transactionId IN "+in+
-			" ORDER BY createdAt DESC", args...)
+			" ORDER BY createdAt "+dir, args...)
 	if err != nil {
 		return nil, err
 	}

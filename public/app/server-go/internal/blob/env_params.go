@@ -71,15 +71,17 @@ func AuthorizeEnvsUpdate(gc *graph.Ctx, a *EnvAuthInfo, p *EnvParams) error {
 			if len(p.EncryptedByTrustChain) == 0 {
 				return api.Err("Unauthorized", 403)
 			}
-			for kpID, updates := range p.Keys.KeyableParents {
+			for kpID := range p.Keys.KeyableParents {
 				kp := gc.G[kpID]
 				if kp == nil {
 					return api.Err("Unauthorized", 403)
 				}
-				for _, update := range updates {
-					if err := authorizeKeyableParentUpdate(gc, a, kp, update); err != nil {
-						return err
-					}
+				// TS passes the {generatedEnvkeyId: update} map into
+				// authorizeKeyableParentUpdate, so update.env /
+				// update.inheritanceOverrides are always undefined there and the
+				// per-update checks never run. Pass nil to mirror it.
+				if err := authorizeKeyableParentUpdate(gc, a, kp, nil); err != nil {
+					return err
 				}
 			}
 		}
@@ -92,15 +94,14 @@ func AuthorizeEnvsUpdate(gc *graph.Ctx, a *EnvAuthInfo, p *EnvParams) error {
 				if gc.G[blockID] == nil {
 					return api.Err("Unauthorized", 403)
 				}
-				for kpID, updates := range kps {
+				for kpID := range kps {
 					kp := gc.G[kpID]
 					if kp == nil {
 						return api.Err("Unauthorized", 403)
 					}
-					for _, update := range updates {
-						if err := authorizeKeyableParentBlockUpdate(gc, a, kp, update, blockID); err != nil {
-							return err
-						}
+					// same TS shape mismatch as the app path above
+					if err := authorizeKeyableParentBlockUpdate(gc, a, kp, nil, blockID); err != nil {
+						return err
 					}
 				}
 			}

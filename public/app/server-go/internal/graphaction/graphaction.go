@@ -23,7 +23,9 @@ type SubAction struct {
 	Type    string          `json:"type"`
 	Payload json.RawMessage `json:"payload"`
 	Meta    struct {
-		GraphUpdatedAt int64 `json:"graphUpdatedAt"`
+		GraphUpdatedAt int64  `json:"graphUpdatedAt"`
+		LoggableType   string `json:"loggableType"`
+		LoggableType2  string `json:"loggableType2"`
 	} `json:"meta"`
 }
 
@@ -50,6 +52,9 @@ type Handler struct {
 type Result struct {
 	Items          db.ObjectTransactionItems
 	HandlerContext map[string]any
+	// LogTargets mirrors handler.ts logTargetIds; nil falls back to the
+	// generic changed-id derivation.
+	LogTargets []string
 }
 
 // Bulk serves BULK_GRAPH_ACTION over the given graph-action routes.
@@ -117,24 +122,36 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 				return nil, items, err
 			}
 		}
+		beforeSub := make(map[string]*db.Object, len(g))
+		for id, o := range g {
+			beforeSub[id] = o
+		}
 		res, err := h.Update(c, sub.Payload, g, c.Now)
 		if err != nil {
 			return nil, items, err
 		}
+		if c.Action.Type == "envkey/api/BULK_GRAPH_ACTION" ||
+			subLoggableType(c, sub) == "orgAction" {
+			c.SocketActionTypes = append(c.SocketActionTypes, sub.Type)
+		}
 		if c.Auth != nil && c.TransactionID != "" {
-			targets := logs.ChangedIDs(res.Items)
+			targets := res.LogTargets
+			if targets == nil {
+				targets = logs.ChangedIDs(res.Items)
+				targets = append(targets, graphChangedIDs(beforeSub, g)...)
+			}
 			if created, ok := res.HandlerContext["createdId"].(string); ok && created != "" {
 				targets = append(targets, created)
 			}
 			c.LogStatements = append(c.LogStatements, logs.Statements(logs.Params{
 				C:             c,
 				ActionType:    sub.Type,
-				LoggableType:  c.Action.Meta.LoggableType,
-				LoggableType2: c.Action.Meta.LoggableType2,
+				LoggableType:  subLoggableType(c, sub),
+				LoggableType2: subLoggableType2(c, sub),
 				ResponseType:  "graphDiffs",
 				OrgID:         c.OrgID(),
 				ActorID:       c.UserID(),
-				DeviceID:      c.Auth.DeviceID(),
+				DeviceID:      subLogDeviceID(c, res),
 				TargetIDs:     targets,
 			})...)
 		}
@@ -222,4 +239,69 @@ func ApiUserGraph(c *api.Context, g map[string]*db.Object) map[string]map[string
 	raw, _ := json.Marshal(auth.CommunityLicense(c.Env.NodeEnv))
 	json.Unmarshal(raw, &license)
 	return graph.GetApiUserGraph(g, c.OrgID(), c.UserID(), c.Auth.DeviceID(), license)
+}
+
+// subLoggableType is the per-sub-action meta field (bulk envelopes carry one
+// meta per sub-action); the top-level meta is the fallback.
+// subLogDeviceID is the auth device, except for the accept/redeem flows where
+// handler.ts logs the newly created device id (handlerContext.orgUserDevice).
+// graphChangedIDs lists ids whose graph object was added, removed or replaced
+// between two snapshots (handlers always replace objects instead of editing).
+func graphChangedIDs(before, after map[string]*db.Object) []string {
+	var ids []string
+	for id, o := range after {
+		if prev := before[id]; prev == nil || prev != o {
+			ids = append(ids, id)
+		}
+	}
+	for id := range before {
+		if after[id] == nil {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+func subLogDeviceID(c *api.Context, res Result) string {
+	if id, ok := res.HandlerContext["deviceId"].(string); ok && id != "" {
+		return id
+	}
+	// handler.ts logs invite/grant/recovery-key deviceId fields, not the auth
+	// object ids used elsewhere (userGraphDeviceId)
+	field := func(o *db.Object) string {
+		if o == nil {
+			return ""
+		}
+		id, _ := o.Body["deviceId"].(string)
+		return id
+	}
+	switch c.Auth.Type {
+	case "inviteAuthContext":
+		if id := field(c.Auth.Invite); id != "" {
+			return id
+		}
+	case "deviceGrantAuthContext":
+		if id := field(c.Auth.DeviceGrant); id != "" {
+			return id
+		}
+	case "recoveryKeyAuthContext":
+		if id := field(c.Auth.RecoveryKey); id != "" {
+			return id
+		}
+	}
+	return c.Auth.DeviceID()
+}
+
+func subLoggableType(c *api.Context, sub SubAction) string {
+	if sub.Meta.LoggableType != "" {
+		return sub.Meta.LoggableType
+	}
+	return c.Action.Meta.LoggableType
+}
+
+func subLoggableType2(c *api.Context, sub SubAction) string {
+	if sub.Meta.LoggableType2 != "" {
+		return sub.Meta.LoggableType2
+	}
+	return c.Action.Meta.LoggableType2
 }

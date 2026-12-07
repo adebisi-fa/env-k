@@ -261,6 +261,7 @@ var CreateInvite = graphaction.Handler{
 			}, now)
 		}
 
+		res.LogTargets = []string{userID}
 		res.HandlerContext = map[string]any{"type": "CREATE_INVITE", "inviteId": inviteID, "inviteeId": userID}
 
 		// env material for the invitee's future device, keyed (invitee, invite)
@@ -421,6 +422,7 @@ var AcceptInvite = graphaction.Handler{
 			res.Items = db.Merge(res.Items, keyItems)
 		}
 
+		res.LogTargets = []string{inviteeID, deviceID}
 		res.HandlerContext = map[string]any{"authToken": authTokenBody, "deviceId": deviceID}
 		return res, nil
 	},

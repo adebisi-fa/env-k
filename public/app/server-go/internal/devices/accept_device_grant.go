@@ -218,6 +218,7 @@ var AcceptDeviceGrant = graphaction.Handler{
 			g[bodyStr(r, "id")] = next
 		}
 
+		res.LogTargets = []string{granteeID, deviceID}
 		res.HandlerContext = map[string]any{"authToken": authTokenBody, "deviceId": deviceID}
 		return res, nil
 	},

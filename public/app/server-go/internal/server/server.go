@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
 	"github.com/envkey/envkey/public/app/server-go/internal/fetch"
 	"github.com/envkey/envkey/public/app/server-go/internal/logs"
+	"github.com/envkey/envkey/public/app/server-go/internal/socket"
 	"github.com/envkey/envkey/public/app/server-go/internal/uid"
 )
 
@@ -210,6 +212,14 @@ func handleAction(pool DB, env *api.Env, routes map[string]api.Route) http.Handl
 		if err == nil {
 			err = db.ExecuteTransactionStatements(c.Ctx, tx, stmts)
 		}
+		var updatedEnvkeys []string
+		for _, put := range items.Puts {
+			if t, _ := put.Body["type"].(string); t == "generatedEnvkey" {
+				if id, ok := put.Body["id"].(string); ok {
+					updatedEnvkeys = append(updatedEnvkeys, id)
+				}
+			}
+		}
 		if err == nil {
 			err = tx.Commit()
 		}
@@ -217,6 +227,12 @@ func handleAction(pool DB, env *api.Env, routes map[string]api.Route) http.Handl
 			writeError(w, http.StatusInternalServerError, "Error", err.Error())
 			return
 		}
+		if c.Auth != nil {
+			skipDevice := c.Auth.DeviceID()
+			socket.BroadcastOrg(c.OrgID(), c.SocketActionTypes, c.UserID(), skipDevice, nil, nil)
+			socket.BroadcastEnvkeys(c.OrgID(), updatedEnvkeys)
+		}
+
 		status := http.StatusOK
 		if c.Status != 0 {
 			status = c.Status
@@ -291,6 +307,7 @@ func handleFetch(database DB) http.HandlerFunc {
 			byComposite[fetch.Composite(&blobs[i])] = &blobs[i]
 		}
 		response := fetch.Response(generatedEnvkey, keys, byComposite)
+		logEnvkeyFetch(r, database, generatedEnvkey, keys)
 		if isHead {
 			w.WriteHeader(http.StatusOK)
 			return
@@ -323,6 +340,77 @@ func anyStrings(v any) []string {
 		}
 	}
 	return out
+}
+
+// logEnvkeyFetch writes the fetchEnvkeyAction log row (fetch_handlers/fetch.ts
+// getTargetIds + getHandlerContext): targets are app/keyable/envkey, block ids
+// and the per-key environment ids (background targets land in the same table).
+func logEnvkeyFetch(r *http.Request, database DB, generatedEnvkey *db.Object, keys []db.Object) {
+	orgID := generatedEnvkey.Pkey
+	bodyStr := func(o *db.Object, k string) string {
+		if o == nil {
+			return ""
+		}
+		v, _ := o.Body[k].(string)
+		return v
+	}
+	appID := bodyStr(generatedEnvkey, "appId")
+	keyableParentID := bodyStr(generatedEnvkey, "keyableParentId")
+	envkeyID := bodyStr(generatedEnvkey, "id")
+	actorID, deviceID := keyableParentID, ""
+	if bodyStr(generatedEnvkey, "keyableParentType") == "localKey" {
+		actorID = bodyStr(generatedEnvkey, "userId")
+		deviceID = bodyStr(generatedEnvkey, "deviceId")
+	}
+	seen := map[string]bool{}
+	var targets []string
+	add := func(id string) {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			targets = append(targets, id)
+		}
+	}
+	add(appID)
+	add(keyableParentID)
+	add(envkeyID)
+	for i := range keys {
+		key := &keys[i]
+		add(bodyStr(key, "blockId"))
+		add(bodyStr(key, "environmentId"))
+		if userID := bodyStr(key, "userId"); userID != "" {
+			if blockID := bodyStr(key, "blockId"); blockID != "" {
+				add(blockID + "|" + userID)
+			} else {
+				add(appID + "|" + userID)
+			}
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	tx, err := database.BeginTx(ctx, nil)
+	if err != nil {
+		return
+	}
+	defer tx.Rollback()
+	action := &api.Action{Type: "envkey/api/FETCH_ENVKEY"}
+	action.Meta.Client.ClientName = r.URL.Query().Get("clientName")
+	action.Meta.Client.ClientVersion = r.URL.Query().Get("clientVersion")
+	c := &api.Context{Ctx: ctx, Tx: tx, Action: action, Now: time.Now().UnixMilli(),
+		RequestIP: clientIP(r), TransactionID: uid.New()}
+	version := 0
+	if v := r.URL.Query().Get("fetchServiceVersion"); v != "" {
+		version, _ = strconv.Atoi(v)
+	}
+	stmts := logs.Statements(logs.Params{
+		C: c, ActionType: "envkey/api/FETCH_ENVKEY",
+		LoggableType: "fetchEnvkeyAction", ResponseType: "fetchResult",
+		OrgID: orgID, ActorID: actorID, DeviceID: deviceID, TargetIDs: targets,
+		Extra: map[string]any{"generatedEnvkeyId": envkeyID, "fetchServiceVersion": version},
+	})
+	if err := db.ExecuteTransactionStatements(ctx, tx, stmts); err == nil {
+		tx.Commit()
+	}
 }
 
 // handleNotFound reproduces Express finalhandler's 404 page byte-for-byte.

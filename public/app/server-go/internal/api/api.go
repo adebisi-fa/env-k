@@ -76,6 +76,10 @@ type Context struct {
 	// LogStatements are logs-table writes collected while the action ran; the
 	// server executes them in the same transaction as the object writes.
 	LogStatements []db.SqlStatement
+	// SocketActionTypes are the graph sub-action types to broadcast to org
+	// device sockets after a successful org action (handler.ts
+	// resolveUserSocketUpdates).
+	SocketActionTypes []string
 }
 
 // Handler runs an action and returns the response body plus the object-transaction

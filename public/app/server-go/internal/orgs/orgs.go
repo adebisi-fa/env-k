@@ -434,3 +434,43 @@ func listHas(v any, want string) bool {
 	}
 	return false
 }
+
+// StartedOrgImport handles STARTED_ORG_IMPORT: marks the org as importing.
+// The community fork has no billing/v1 lifecycle side effects.
+var StartedOrgImport = graphaction.Handler{
+	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
+		if !graph.NewCtx(g).HasOrgPermission(c.UserID(), "org_archive_import_export") {
+			return api.Err("Unauthorized", 403)
+		}
+		return nil
+	},
+	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (graphaction.Result, error) {
+		var res graphaction.Result
+		org := graph.Replace(g, c.OrgID())
+		org.Body["startedOrgImportAt"] = now
+		delete(org.Body, "finishedOrgImportAt")
+		org.Body["updatedAt"] = now
+		org.UpdatedAt = now
+		g[c.OrgID()] = org
+		return res, nil
+	},
+}
+
+// FinishedOrgImport handles FINISHED_ORG_IMPORT.
+var FinishedOrgImport = graphaction.Handler{
+	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
+		if !graph.NewCtx(g).HasOrgPermission(c.UserID(), "org_archive_import_export") {
+			return api.Err("Unauthorized", 403)
+		}
+		return nil
+	},
+	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (graphaction.Result, error) {
+		var res graphaction.Result
+		org := graph.Replace(g, c.OrgID())
+		org.Body["finishedOrgImportAt"] = now
+		org.Body["updatedAt"] = now
+		org.UpdatedAt = now
+		g[c.OrgID()] = org
+		return res, nil
+	},
+}

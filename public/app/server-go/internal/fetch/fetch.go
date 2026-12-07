@@ -116,11 +116,15 @@ func Response(generatedEnvkey *db.Object, keys []db.Object, blobsByComposite map
 				continue
 			}
 			var order int64
-			switch v := key.Body["orderIndex"].(type) {
-			case float64:
-				order = int64(v)
-			case int64:
-				order = v
+			if key.OrderIndex != nil {
+				order = *key.OrderIndex
+			} else {
+				switch v := key.Body["orderIndex"].(type) {
+				case float64:
+					order = int64(v)
+				case int64:
+					order = v
+				}
 			}
 			b := blockOf(blockID, order)
 			switch str(key, "envType") {

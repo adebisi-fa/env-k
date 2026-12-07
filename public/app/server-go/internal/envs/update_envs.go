@@ -63,6 +63,7 @@ var UpdateEnvs = graphaction.Handler{
 			return res, err
 		}
 		res.Items = items
+		res.LogTargets = updateEnvsLogTargets(c, g, &p)
 
 		// env material for existing generated envkeys (keys.keyableParents /
 		// blockKeyableParents) rides with UPDATE_ENVS; the generated envkey ids
@@ -181,4 +182,56 @@ func setNested(o *db.Object, field, key string, val any) {
 	}
 	cp[key] = val
 	o.Body[field] = cp
+}
+
+// updateEnvsLogTargets mirrors the logTargetIds envs.ts builds while walking
+// payload.blobs: env parents, environment roles, sub-env composites, locals
+// markers/users and the keyable parents behind locals; keys.users adds the
+// target user/device so user-scoped log queries find the action.
+func updateEnvsLogTargets(c *api.Context, g map[string]*db.Object, p *blob.EnvParams) []string {
+	ids := map[string]bool{}
+	add := func(v string) {
+		if v != "" {
+			ids[v] = true
+		}
+	}
+	if p.Blobs != nil {
+		for envParentID, pb := range p.Blobs {
+			add(envParentID)
+			for envID, update := range pb.Environments {
+				env := g[envID]
+				if update.Env != nil && env != nil {
+					add(bodyStrOf(env, "environmentRoleId"))
+					if bodyBoolOf(env, "isSub") {
+						add(envID + "|" + bodyStrOf(env, "parentEnvironmentId"))
+					}
+				}
+			}
+			for localsUserID := range pb.Locals {
+				add("locals")
+				add(localsUserID)
+			}
+		}
+	}
+	if p.Keys != nil {
+		for kpID := range p.Keys.KeyableParents {
+			add(kpID)
+		}
+		for _, kps := range p.Keys.BlockKeyableParents {
+			for kpID := range kps {
+				add(kpID)
+			}
+		}
+		for userID, devices := range p.Keys.Users {
+			add(userID)
+			for deviceID := range devices {
+				add(deviceID)
+			}
+		}
+	}
+	out := make([]string, 0, len(ids))
+	for id := range ids {
+		out = append(out, id)
+	}
+	return out
 }

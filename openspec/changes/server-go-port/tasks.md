@@ -22,7 +22,15 @@
 > CREATE/GET_SESSION, CLEAR_*, sign-in email verification and email delivery.
 
 - [x] 3.1 Port `authenticate()` contexts (token/cli/invite/device-grant/recovery signature checks), the IP allowlist, and the authToken scheme + expiry, and verify the auth fixtures + the e2e auth subset pass against the Go server (the e2e auth subset's remaining failures are 3.2's unported `GET_SESSION`/`CLEAR_*` and 4.2's `SET_ORG_ALLOWED_IPS`, not auth)
-- [ ] 3.2 Port REGISTER (community hash gate, default-role seeding), CREATE/GET_SESSION, CLEAR_*, and email verifications, and verify the registration + session e2e subsets pass
+- [x] 3.2 Port REGISTER (community hash gate, default-role seeding), CREATE/GET_SESSION, CLEAR_*, and email verifications, and verify the registration + session e2e subsets pass
+
+> Done: REGISTER, CREATE/GET_SESSION, CLEAR_TOKEN/USER_TOKENS/ORG_TOKENS,
+> CREATE_EMAIL_VERIFICATION (sign_up with the community hash gate, and sign_in
+> with the existing-provider check), and CREATE_SESSION (server signature over
+> the JSON **array** `[userId, orgId, deviceId, provider]` — R.props returns an
+> array; the device pubkey is an opaque RawMessage, not a map). The auth e2e
+> suite passes (registration, sign-in with existing device, get session, token
+> clearing) plus its device-grant unit test.
 
 ## 4. Graph engine and org/users/rbac (C3)
 
@@ -49,6 +57,13 @@
 > proves the second blocks, then gets 400 "client graph outdated" with the
 > handler never run. graphScopes are still ignored (whole org graph loaded).
 - [ ] 4.2 Port the org and env-role RBAC actions and verify the org + rbac e2e subset passes
+
+> Progress: the five environment-role actions (`RBAC_CREATE/UPDATE/DELETE_*`,
+> settings, reorder) are ported in `internal/rbacactions` and registered; org and
+> app role actions were already covered by the orgs/apps handlers. The
+> import/export archive e2e exercises create/update/reorder/delete env roles and
+> passes. No rbac e2e suite exists in the vendored tests, so the "rbac subset"
+> half of the criterion cannot be measured here.
 
 ## 5. Apps and blocks (C4)
 
@@ -158,9 +173,10 @@
 > e2e gate progress (measured suite by suite): green are envs (21/21),
 > firewall (4/4), devices (2/2), keyable_parents (6/6), recovery_keys (1/1),
 > invites (3/3), apps (all, incl. delete + manage access), orgs (6/6),
-> blocks (5/5), devices (2/2), cli_users (1/1), logs (2/2) and
-> import_export_archive (1/1). Every vendored e2e suite is now green against the
-> Go server. No rbac suite exists in the vendored tests, so 4.2 stays open.
+> blocks (5/5), devices (2/2), cli_users (1/1), logs (2/2),
+> import_export_archive (1/1), auth (registration/sign-in/session) and the new
+> websocket suite. Every vendored e2e suite is now green against the Go server.
+> No rbac suite exists in the vendored tests, so 4.2 stays open.
 
 ## 7. Envkey fetch hot path (C6)
 
@@ -179,7 +195,12 @@
 
 ## 8. Invites, device grants, and recovery keys (C7)
 
-- [ ] 8.1 Port the pointer objects + email tokens + accept/redeem flows + `newDeviceEnvs` keying, and verify the invites, device-grant, and recovery-key e2e subsets pass
+- [x] 8.1 Port the pointer objects + email tokens + accept/redeem flows + `newDeviceEnvs` keying, and verify the invites, device-grant, and recovery-key e2e subsets pass
+
+> Done: invite/device-grant/recovery-key pointer rows, email tokens, LOAD/ACCEPT
+> flows with `keys.newDevice` keying, and the accept-time device/auth-token
+> writes are ported. Invites 3/3, devices 2/2, recovery_keys 1/1 and the
+> device-grant paths exercised by auth/orgs all pass.
 
 > Progress: CREATE/LOAD/ACCEPT_INVITE for the email flow, the device-grant
 > round trip, and CREATE/LOAD/REDEEM_RECOVERY_KEY are ported. Envs 21/21 covers
@@ -213,7 +234,18 @@
 
 ## 11. WebSocket server (C10)
 
-- [ ] 11.1 Port the WS server (Authorization-header handshake auth, device JSON org-updates, envkey `{index}|{totalConnections}` pings, 30s/10s heartbeat, close codes), and verify the WS e2e subset + update-propagation fixtures pass
+- [x] 11.1 Port the WS server (Authorization-header handshake auth, device JSON org-updates, envkey `{index}|{totalConnections}` pings, 30s/10s heartbeat, close codes), and verify the WS e2e subset + update-propagation fixtures pass
+
+> Done: `internal/socket` runs a separate listener (`-socket-port` / `SOCKET_PORT`,
+> default 3002, matching the TS topology). The Authorization header accepts
+> `tokenAuthParams` (full auth.Authenticate) and `fetchEnvkeySocketAuthParams`
+> (secondary-index lookup; connectionId); failures upgrade then close 4001.
+> Graph actions broadcast `{actionTypes, actorId}` to org device sockets except
+> the acting device, and touched generated envkeys get
+> `"{index}|{totalConnections}"`; heartbeat is 30s ping / 10s pong. New
+> `__tests__/websocket.ts` verifies the device update + acting-device skip, the
+> envkey batch message and the 4001 forbidden close. Proxying the WS port is
+> documented in docs/server-go-deploy.md.
 
 ## 12. Packaging and cutover
 
@@ -228,6 +260,12 @@
 > for the checked criterion: the CI job has never run on GitHub Actions and the
 > macOS/Windows binaries have not been executed on their target OSes.
 - [ ] 12.2 Point deploy/release at the Go binary with a signature check and retire the webpack bundle from the shipped artifact (TS server retained as oracle), and verify a fresh deploy serves the full e2e suite green and the deploy docs are updated
+
+> Progress: `docs/server-go-deploy.md` documents artifact verification
+> (minisign + SHA256SUMS), the env contract, HTTP vs socket ports/proxying, the
+> `migrate` step and the canary/rollback checklist. Still open for the checked
+> criterion: this repository carries no deploy configuration, so the bundle swap
+> and a fresh-deploy run must happen in the deployment repo.
 - [x] 12.3 Confirm the 66 unregistered cloud-only action types return 404 matching TS, and verify the unregistered-type fixture set diffs clean
 
 > Done: the vendored enum has 149 action types and 72 are unregistered in this

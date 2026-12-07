@@ -11,6 +11,7 @@ import (
 	"github.com/envkey/envkey/public/app/server-go/internal/api"
 	"github.com/envkey/envkey/public/app/server-go/internal/crypto"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
+	"github.com/envkey/envkey/public/app/server-go/internal/graphkey"
 )
 
 // Pkey mirrors getEmailVerificationPkey.
@@ -31,15 +32,23 @@ func Create(c *api.Context) (any, db.ObjectTransactionItems, error) {
 	if err := json.Unmarshal(c.Action.Payload, &p); err != nil {
 		return nil, db.ObjectTransactionItems{}, api.Err("invalid payload", 400)
 	}
-	if c.Env.CommunityAuthHash == "" || p.CommunityAuth == "" ||
-		crypto.Sha256(p.CommunityAuth) != c.Env.CommunityAuthHash {
+	if p.AuthType == "sign_up" &&
+		(c.Env.CommunityAuthHash == "" || p.CommunityAuth == "" ||
+			crypto.Sha256(p.CommunityAuth) != c.Env.CommunityAuthHash) {
 		return nil, db.ObjectTransactionItems{}, api.Err("forbidden", 401)
 	}
-	if p.AuthType != "sign_up" {
+	if p.AuthType != "sign_up" && p.AuthType != "sign_in" {
 		return nil, db.ObjectTransactionItems{}, api.Err("unsupported authType", 400)
 	}
 
 	email := normalize(p.Email)
+	userID, wrongProvider, err := signInUser(c, email, p.AuthType)
+	if err != nil {
+		return nil, db.ObjectTransactionItems{}, err
+	}
+	if wrongProvider != nil {
+		return wrongProvider, db.ObjectTransactionItems{}, nil
+	}
 	token, err := crypto.SecureRandomAlphanumeric(22)
 	if err != nil {
 		return nil, db.ObjectTransactionItems{}, err
@@ -67,6 +76,9 @@ func Create(c *api.Context) (any, db.ObjectTransactionItems, error) {
 		},
 	}
 
+	if userID != "" {
+		put.Body["userId"] = userID
+	}
 	// ponytail: no email delivery yet — the dev/test flow reads the token back out
 	// of the verification row, which is what the e2e suite does too.
 	return map[string]any{"type": "success"},
@@ -127,3 +139,49 @@ func has(o *db.Object, k string) bool {
 }
 
 func isDeleted(o *db.Object) bool { return o.DeletedAt != nil && *o.DeletedAt > 0 }
+
+// signInUser resolves an existing email-provider user for a sign_in
+// verification; non-email-provider accounts yield the signInWrongProviderError
+// response unless the client passed confirmEmailProvider.
+func signInUser(c *api.Context, email, authType string) (string, any, error) {
+	if authType != "sign_in" {
+		return "", nil, nil
+	}
+	rows, err := db.Query(c.Ctx, c.Tx, db.QueryParams{Pkey: []string{"email|" + email}})
+	if err != nil {
+		return "", nil, err
+	}
+	var emailUsers []*db.Object
+	var otherProviders []map[string]any
+	for i := range rows {
+		row := &rows[i]
+		orgID, _ := row.Body["orgId"].(string)
+		userID, _ := row.Body["userId"].(string)
+		key := graphkey.OrgUser(orgID, userID)
+		user, err := db.GetDB(c.Ctx, c.Tx, key, nil, "")
+		if err != nil || user == nil || isDeleted(user) || has(user, "deactivatedAt") {
+			continue
+		}
+		if bodyStr(user, "provider") == "email" {
+			emailUsers = append(emailUsers, user)
+		} else {
+			otherProviders = append(otherProviders, map[string]any{
+				"provider":               bodyStr(user, "provider"),
+				"externalAuthProviderId": user.Body["externalAuthProviderId"],
+			})
+		}
+	}
+	if len(otherProviders) > 0 {
+		return "", map[string]any{
+			"type": "signInWrongProviderError", "error": true,
+			"errorReason": "Sign-in with email is not supported. Please choose another provider.",
+			"providers":   otherProviders,
+		}, nil
+	}
+	if len(emailUsers) == 0 {
+		return "", nil, api.Err("not found", 404)
+	}
+	body := emailUsers[0].Body
+	id, _ := body["id"].(string)
+	return id, nil, nil
+}
