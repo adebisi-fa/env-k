@@ -135,3 +135,96 @@ var ConnectBlock = graphaction.Handler{
 		return res, nil
 	},
 }
+
+// DeleteBlock handles DELETE_BLOCK: soft-deletes the block and its associations
+// and hard-deletes its encrypted keys/blobs.
+var DeleteBlock = graphaction.Handler{
+	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
+		var p struct {
+			Id string `json:"id"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return api.Err("invalid payload", 400)
+		}
+		if !graph.NewCtx(g).HasOrgPermission(c.UserID(), "blocks_delete") ||
+			g[p.Id] == nil || bodyStr(g[p.Id], "type") != "block" {
+			return api.Err("Unauthorized", 403)
+		}
+		return nil
+	},
+	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (graphaction.Result, error) {
+		var res graphaction.Result
+		var p struct {
+			Id string `json:"id"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return res, api.Err("invalid payload", 400)
+		}
+		byType := graph.GraphTypes(g)
+		ids := []string{p.Id}
+		for _, o := range byType["appBlocks"] {
+			if bodyStr(o, "blockId") == p.Id {
+				ids = append(ids, bodyStr(o, "id"))
+			}
+		}
+		for _, o := range byType["groupMemberships"] {
+			if bodyStr(o, "objectId") == p.Id {
+				ids = append(ids, bodyStr(o, "id"))
+			}
+		}
+		for _, o := range byType["appGroupBlocks"] {
+			if bodyStr(o, "blockId") == p.Id {
+				ids = append(ids, bodyStr(o, "id"))
+			}
+		}
+		for _, o := range byType["environments"] {
+			if bodyStr(o, "envParentId") == p.Id {
+				ids = append(ids, bodyStr(o, "id"))
+			}
+		}
+		graph.DeleteGraphObjects(g, ids, now)
+
+		orgID := c.OrgID()
+		res.Items.HardDeleteScopes = []db.Scope{
+			{Pkey: "encryptedBlobs|" + orgID, Scope: "env|" + p.Id},
+			{Pkey: "encryptedBlobs|" + orgID, Scope: "changeset|" + p.Id},
+			{Pkey: "encryptedKeys|" + orgID, PkeyPrefix: true, Scope: "env|" + p.Id},
+			{Pkey: "encryptedKeys|" + orgID, PkeyPrefix: true, Scope: "changeset|" + p.Id},
+		}
+		return res, nil
+	},
+}
+
+// DisconnectBlock handles DISCONNECT_BLOCK: removes one appBlock association.
+var DisconnectBlock = graphaction.Handler{
+	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
+		var p struct {
+			Id string `json:"id"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return api.Err("invalid payload", 400)
+		}
+		appBlock := g[p.Id]
+		if appBlock == nil || bodyStr(appBlock, "type") != "appBlock" {
+			return api.Err("Unauthorized", 403)
+		}
+		appID := bodyStr(appBlock, "appId")
+		ctx := graph.NewCtx(g)
+		if !ctx.HasOrgPermission(c.UserID(), "blocks_manage_connections_permitted") ||
+			!ctx.EnvParentPermissions(appID, c.UserID())["app_manage_blocks"] {
+			return api.Err("Unauthorized", 403)
+		}
+		return nil
+	},
+	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (graphaction.Result, error) {
+		var res graphaction.Result
+		var p struct {
+			Id string `json:"id"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return res, api.Err("invalid payload", 400)
+		}
+		graph.DeleteGraphObjects(g, []string{p.Id}, now)
+		return res, nil
+	},
+}

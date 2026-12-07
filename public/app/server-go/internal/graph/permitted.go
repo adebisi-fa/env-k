@@ -179,7 +179,11 @@ func (c *Ctx) PermittedObjects(userID, deviceID string) []*db.Object {
 	if orgPerms["org_manage_integrations"] {
 		permitted = append(permitted, firstOf(byType["vantaConnectedAccounts"])...)
 	}
-	return permitted
+	// helpers like PermittedBlocksForUser walk the raw graph; the TS permitted
+	// view is built from getActiveGraph, so drop anything soft-deleted here.
+	return filter(permitted, func(o *db.Object) bool {
+		return o.DeletedAt == nil || *o.DeletedAt == 0
+	})
 }
 
 func filter(objs []*db.Object, keep func(*db.Object) bool) []*db.Object {
