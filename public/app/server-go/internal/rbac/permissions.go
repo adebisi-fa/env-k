@@ -1,7 +1,15 @@
-// Package rbac ports the RBAC permission model. This increment covers the org
-// permission tables + getOrgPermissions (the piece the auth context needs); the
-// app/environment permission tables arrive with their consuming clusters.
 package rbac
+
+// roleFields is the subset of an org/app role object the permission resolver reads.
+type roleFields struct {
+	Type              string
+	IsDefault         bool
+	DefaultName       string
+	Permissions       []string
+	AddPermissions    []string
+	RemovePermissions []string
+	ExtendsRoleId     *string // nil == undefined
+}
 
 // OrgRole is the subset of the orgRole graph object getOrgPermissions reads.
 type OrgRole struct {
@@ -11,7 +19,58 @@ type OrgRole struct {
 	Permissions       []string
 	AddPermissions    []string
 	RemovePermissions []string
-	ExtendsRoleId     *string // nil == undefined
+	ExtendsRoleId     *string
+}
+
+func (r OrgRole) fields() roleFields {
+	return roleFields{r.Type, r.IsDefault, r.DefaultName, r.Permissions, r.AddPermissions, r.RemovePermissions, r.ExtendsRoleId}
+}
+
+// AppRole is the subset of the appRole graph object getAppPermissions reads.
+type AppRole struct {
+	Type              string
+	IsDefault         bool
+	DefaultName       string
+	Permissions       []string
+	AddPermissions    []string
+	RemovePermissions []string
+	ExtendsRoleId     *string
+}
+
+func (r AppRole) fields() roleFields {
+	return roleFields{r.Type, r.IsDefault, r.DefaultName, r.Permissions, r.AddPermissions, r.RemovePermissions, r.ExtendsRoleId}
+}
+
+// resolveRolePerms is the shared algorithm behind getOrgPermissions /
+// getAppPermissions: default-role lookup, the extends-chain union(add ∪ (parent −
+// remove)), custom-role permissions, and the TS '=== undefined' guard (empty-string
+// extendsRoleId → empty set).
+func resolveRolePerms(wantType string, lookup func(string) (roleFields, bool), roleId string, defaultTable map[string][]string) map[string]bool {
+	role, ok := lookup(roleId)
+	if !ok || role.Type != wantType {
+		return map[string]bool{}
+	}
+	if role.IsDefault {
+		return toSet(defaultTable[role.DefaultName])
+	}
+	if role.ExtendsRoleId != nil && *role.ExtendsRoleId != "" {
+		parent := resolveRolePerms(wantType, lookup, *role.ExtendsRoleId, defaultTable)
+		out := make(map[string]bool, len(parent))
+		for p := range parent {
+			out[p] = true
+		}
+		for _, p := range role.RemovePermissions {
+			delete(out, p)
+		}
+		for _, p := range role.AddPermissions {
+			out[p] = true
+		}
+		return out
+	}
+	if role.ExtendsRoleId == nil {
+		return toSet(role.Permissions)
+	}
+	return map[string]bool{}
 }
 
 // allOrgPermissions is Object.keys(orgPermissions) in declaration order — the
@@ -60,35 +119,15 @@ var OrgPermissionsByDefaultRole = map[string][]string{
 	"Org Owner":  allOrgPermissions,
 }
 
-// GetOrgPermissions mirrors graph/permissions.getOrgPermissions: the effective
-// org permission set for a role, resolving default roles and the extends-chain
-// (add ∪ (parent − remove)). Returns a set (order-insensitive).
+// GetOrgPermissions mirrors graph/permissions.getOrgPermissions.
 func GetOrgPermissions(graph map[string]OrgRole, orgRoleId string) map[string]bool {
-	orgRole, ok := graph[orgRoleId]
-	if !ok || orgRole.Type != "orgRole" {
-		return map[string]bool{}
-	}
-	if orgRole.IsDefault {
-		return toSet(OrgPermissionsByDefaultRole[orgRole.DefaultName])
-	}
-	if orgRole.ExtendsRoleId != nil && *orgRole.ExtendsRoleId != "" {
-		parent := GetOrgPermissions(graph, *orgRole.ExtendsRoleId)
-		out := map[string]bool{}
-		for p := range parent {
-			out[p] = true
+	return resolveRolePerms("orgRole", func(id string) (roleFields, bool) {
+		r, ok := graph[id]
+		if !ok {
+			return roleFields{}, false
 		}
-		for _, p := range orgRole.RemovePermissions {
-			delete(out, p)
-		}
-		for _, p := range orgRole.AddPermissions {
-			out[p] = true
-		}
-		return out
-	}
-	if orgRole.ExtendsRoleId == nil {
-		return toSet(orgRole.Permissions)
-	}
-	return map[string]bool{}
+		return r.fields(), true
+	}, orgRoleId, OrgPermissionsByDefaultRole)
 }
 
 func toSet(ps []string) map[string]bool {
