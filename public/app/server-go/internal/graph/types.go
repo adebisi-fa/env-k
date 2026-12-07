@@ -27,7 +27,7 @@ func GraphTypes(g map[string]*db.Object) ByType {
 func ActiveGraph(g map[string]*db.Object) map[string]*db.Object {
 	out := make(map[string]*db.Object, len(g))
 	for id, o := range g {
-		if o.DeletedAt == nil {
+		if o.DeletedAt == nil || *o.DeletedAt == 0 {
 			out[id] = o
 		}
 	}
