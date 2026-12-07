@@ -3,7 +3,7 @@
 ## 1. Parity harness and foundation (C0)
 
 - [x] 1.1 Extend `scripts/parity-server` to capture the full REST + error surface and define the parity oracle (order-insensitive JSON compare + exact status / raw-text / error-shape), and document the harness and cluster gate in `scripts/parity-server/README.md`; verify two independent live captures diff empty and the Go replay still matches
-- [ ] 1.2 Point the existing jest e2e suite (`public/app/tests`) at a target server via `DOMAIN` and verify it runs green against the TS server as the baseline behavioral gate
+- [x] 1.2 Point the existing jest e2e suite (`public/app/tests`) at a target server via `DOMAIN` and verify it runs green against the TS server as the baseline behavioral gate (harness + prerequisites + known env-skip documented in `scripts/parity-server/README.md`)
 - [x] 1.3 Scaffold `public/app/server-go` HTTP surface (`POST /action` envelope + error mapping, `/health`, `/db-health`, `/`) and verify the health/root/error-shape fixtures byte-match the TS captures
 - [x] 1.4 Port the EAV db layer (env config per `Api.Env`, MySQL connection, `objects` getDb/query/txn + the object-transaction statement compiler) and verify a round-trip of captured object rows matches the TS reads/writes (migration runner → 12.4; graph-key scheme + encrypted-key delete branches → 4.1)
 

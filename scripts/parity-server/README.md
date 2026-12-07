@@ -80,6 +80,32 @@ npx ts-node scripts/parity-server/compare.ts \
 `public/app/server-go/internal/server/server_test.go` mirrors these fixtures as
 fast `httptest` unit checks (no live server needed).
 
+## e2e behavioral gate
+
+The jest suite (`public/app/tests`) drives the server black-box over HTTPS via
+`DOMAIN` — point it at any target (TS server now, Go server per cluster).
+
+Prereqs (worktree): symlink the nested deps + build artifacts the suite needs,
+and build the `envkey-source` fetch binary:
+```bash
+ln -s <main>/public/app/node_modules        public/app/node_modules
+ln -s <main>/public/app/core/node_modules   public/app/core/node_modules
+ln -s <main>/public/app/core/build          public/app/core/build
+bash public/scripts/build_envkey_source     # → public/app/tests/envkey-source
+```
+Stack must be up: server `:3014`, nginx proxy `:2999` (`start_local_proxy`),
+`localdev-community.envkey.com` in `/etc/hosts`. Run:
+```bash
+cd public/app/tests
+DOMAIN=localdev-community.envkey.com:2999 COMMUNITY_AUTH_DEV_ONLY=dev-community-auth \
+NODE_TLS_REJECT_UNAUTHORIZED=0 REENCRYPTION_MIN_DELAY=200 REENCRYPTION_JITTER=0 \
+../../../node_modules/.bin/jest --runInBand --forceExit
+```
+Baseline vs the TS server: green except `firewall › environment ips` — the
+source-IP firewall test can't work behind the local nginx proxy (the server sees
+the proxy IP, not a controllable client IP). Treat that as a known env skip; the
+Go server must match the TS baseline on everything else.
+
 ## Notes
 
 - In a git **worktree**, symlink the main checkout's deps first:
