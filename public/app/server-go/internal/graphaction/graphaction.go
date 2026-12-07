@@ -1,0 +1,201 @@
+// Package graphaction runs graph actions: the mutations a client sends as
+// BULK_GRAPH_ACTION, applied to a freshly loaded org graph and answered with the
+// RFC 6902 diff of the caller's user graph.
+package graphaction
+
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/envkey/envkey/public/app/server-go/internal/api"
+	"github.com/envkey/envkey/public/app/server-go/internal/auth"
+	"github.com/envkey/envkey/public/app/server-go/internal/db"
+	"github.com/envkey/envkey/public/app/server-go/internal/graph"
+	"github.com/envkey/envkey/public/app/server-go/internal/jsonpatch"
+)
+
+// ActionPrefix is the wire namespace of API actions.
+const actionPrefix = "envkey/api/"
+
+// SubAction is one graph action: its own type, payload and graphUpdatedAt.
+type SubAction struct {
+	Type    string          `json:"type"`
+	Payload json.RawMessage `json:"payload"`
+	Meta    struct {
+		GraphUpdatedAt int64 `json:"graphUpdatedAt"`
+	} `json:"meta"`
+}
+
+// Handler is a ported graph action. Authorize rejects with an api.Err when the
+// caller may not perform the action. Update applies it to the org graph: it must
+// replace every object it changes (never edit one in place) so the diff against
+// the pre-action snapshot can see the change, and set UpdatedAt to now.
+type Handler struct {
+	SkipGraphUpdatedAtCheck bool
+	Authorize               func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error
+	Update                  func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) error
+}
+
+// Bulk serves BULK_GRAPH_ACTION over the given graph-action routes.
+func Bulk(routes map[string]Handler) api.Handler {
+	return func(c *api.Context) (any, db.ObjectTransactionItems, error) {
+		var subs []SubAction
+		if err := json.Unmarshal(c.Action.Payload, &subs); err != nil {
+			return nil, db.ObjectTransactionItems{}, api.Err("invalid payload", 400)
+		}
+		return run(c, routes, subs)
+	}
+}
+
+// Single serves one graph action sent on its own (the client batches most of them,
+// but a few flows send a single action).
+func Single(routes map[string]Handler) api.Handler {
+	return func(c *api.Context) (any, db.ObjectTransactionItems, error) {
+		sub := SubAction{Type: c.Action.Type, Payload: c.Action.Payload}
+		sub.Meta.GraphUpdatedAt = c.Action.Meta.GraphUpdatedAt
+		return run(c, routes, []SubAction{sub})
+	}
+}
+
+func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.ObjectTransactionItems, error) {
+	var items db.ObjectTransactionItems
+
+	// every graph action but the opted-out ones must be based on the caller's
+	// current view of the graph, otherwise the client would overwrite someone else
+	for _, sub := range subs {
+		h, ok := routes[strings.TrimPrefix(sub.Type, actionPrefix)]
+		if !ok {
+			return nil, items, api.Err("no handler supplied", 500)
+		}
+		if h.SkipGraphUpdatedAtCheck {
+			continue
+		}
+		if sub.Meta.GraphUpdatedAt != graphUpdatedAt(c) {
+			return nil, items, api.Err("client graph outdated", 400)
+		}
+	}
+
+	// ponytail: graphScopes are ignored, so the whole org graph is loaded every
+	// time. Port the scoped queries when the load shows up in profiles.
+	g, err := graph.GetOrgGraph(c.Ctx, c.Tx, orgID(c))
+	if err != nil {
+		return nil, items, err
+	}
+	prev := make(map[string]*db.Object, len(g))
+	for id, o := range g {
+		prev[id] = o
+	}
+
+	for _, sub := range subs {
+		h := routes[strings.TrimPrefix(sub.Type, actionPrefix)]
+		if h.Authorize != nil {
+			if err := h.Authorize(c, sub.Payload, g); err != nil {
+				return nil, items, err
+			}
+		}
+		if err := h.Update(c, sub.Payload, g, c.Now); err != nil {
+			return nil, items, err
+		}
+	}
+
+	items = graph.GetGraphTransactionItems(prev, g, c.Now)
+	changed := len(items.Puts) > 0 || len(items.SoftDeleteKeys) > 0 || len(items.Updates) > 0
+
+	userGraph := apiUserGraph(c, prev)
+	graphUpdatedAt := graphUpdatedAt(c)
+
+	if changed {
+		graphUpdatedAt = c.Now
+		updatedOrg := refreshOrg(c, g, c.Now)
+		items.Updates = append(items.Updates, db.KeyUpdate{
+			Key: db.DbKey{Pkey: updatedOrg.Pkey, Skey: updatedOrg.Skey},
+			Obj: toPut(updatedOrg),
+		})
+	}
+
+	diffs := []jsonpatch.Op{}
+	if changed {
+		diffs = jsonpatch.CreatePatch(userGraph, apiUserGraph(c, g))
+	}
+
+	return map[string]any{
+		"type":           "graphDiffs",
+		"diffs":          diffs,
+		"graphUpdatedAt": graphUpdatedAt,
+		"timestamp":      c.Now,
+	}, items, nil
+}
+
+func orgID(c *api.Context) string {
+	id, _ := c.Auth.Org.Body["id"].(string)
+	return id
+}
+
+func graphUpdatedAt(c *api.Context) int64 {
+	switch v := c.Auth.Org.Body["graphUpdatedAt"].(type) {
+	case float64:
+		return int64(v)
+	case int64:
+		return v
+	}
+	return 0
+}
+
+// refreshOrg rewrites the org's derived counters, as the server does after every
+// graph update, and puts the new object back in the graph.
+func refreshOrg(c *api.Context, g map[string]*db.Object, now int64) *db.Object {
+	org := g[orgID(c)]
+	next := *org
+	body := make(map[string]any, len(org.Body)+4)
+	for k, v := range org.Body {
+		body[k] = v
+	}
+	body["deviceLikeCount"] = graph.NumActiveDeviceLike(g, now)
+	body["activeUserOrInviteCount"] = graph.NumActiveOrInvitedUsers(g, now)
+	body["graphUpdatedAt"] = now
+	body["updatedAt"] = now
+	next.Body = body
+	next.UpdatedAt = now
+	g[orgID(c)] = &next
+	return &next
+}
+
+func toPut(o *db.Object) db.Put {
+	return db.Put{
+		Pkey: o.Pkey, Skey: o.Skey, Body: o.Body, Data: o.Data,
+		CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt, DeletedAt: o.DeletedAt,
+		OrderIndex: o.OrderIndex, SecondaryIndex: o.SecondaryIndex,
+		TertiaryIndex: o.TertiaryIndex,
+	}
+}
+
+// Clone returns a copy of a graph object for a handler to modify and replace.
+func Clone(o *db.Object) *db.Object {
+	cp := *o
+	body := make(map[string]any, len(o.Body)+1)
+	for k, v := range o.Body {
+		body[k] = v
+	}
+	cp.Body = body
+	return &cp
+}
+
+func apiUserGraph(c *api.Context, g map[string]*db.Object) map[string]map[string]any {
+	license := map[string]any{}
+	raw, _ := json.Marshal(auth.CommunityLicense(c.Env.NodeEnv))
+	json.Unmarshal(raw, &license)
+
+	deviceID := ""
+	if c.Auth.OrgUserDevice != nil {
+		deviceID, _ = c.Auth.OrgUserDevice.Body["id"].(string)
+	}
+	return graph.GetApiUserGraph(g, orgID(c), userID(c), deviceID, license)
+}
+
+func userID(c *api.Context) string {
+	if c.Auth.User == nil {
+		return ""
+	}
+	id, _ := c.Auth.User.Body["id"].(string)
+	return id
+}

@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 
+	"github.com/envkey/envkey/public/app/server-go/internal/auth"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
 )
 
@@ -34,6 +35,9 @@ type Action struct {
 			ClientName    string `json:"clientName"`
 			ClientVersion string `json:"clientVersion"`
 		} `json:"client"`
+		Auth           auth.Params `json:"auth"`
+		GraphUpdatedAt int64       `json:"graphUpdatedAt"`
+		LoggableType   string      `json:"loggableType"`
 	} `json:"meta"`
 }
 
@@ -53,8 +57,16 @@ type Context struct {
 	Action *Action
 	Now    int64
 	Env    *Env
+	Auth   *auth.Context
 }
 
 // Handler runs an action and returns the response body plus the object-transaction
 // items to commit atomically with it.
 type Handler func(*Context) (any, db.ObjectTransactionItems, error)
+
+// Route is a registered action: its handler plus whether the server must
+// authenticate the request (meta.auth) before running it.
+type Route struct {
+	Handler       Handler
+	Authenticated bool
+}

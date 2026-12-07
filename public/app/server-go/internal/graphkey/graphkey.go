@@ -11,7 +11,11 @@ func graphKey(orgID, typ string, ids ...string) db.DbKey {
 	for _, id := range ids {
 		skey += "|" + id
 	}
-	return db.DbKey{Pkey: orgID, Skey: skey}
+	key := db.DbKey{Pkey: orgID, Skey: skey}
+	if len(ids) > 0 {
+		key.SecondaryIndex = ids[len(ids)-1]
+	}
+	return key
 }
 
 func Org(orgID string) db.DbKey { return graphKey(orgID, "org") }

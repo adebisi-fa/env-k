@@ -10,16 +10,31 @@ import (
 	"strconv"
 
 	"github.com/envkey/envkey/public/app/server-go/internal/api"
+	"github.com/envkey/envkey/public/app/server-go/internal/apps"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
 	"github.com/envkey/envkey/public/app/server-go/internal/emailverify"
+	"github.com/envkey/envkey/public/app/server-go/internal/graphaction"
 	"github.com/envkey/envkey/public/app/server-go/internal/register"
 	"github.com/envkey/envkey/public/app/server-go/internal/server"
 )
 
+// graphActions are the ported graph actions, reachable both on their own and
+// inside a BULK_GRAPH_ACTION.
+var graphActions = map[string]graphaction.Handler{
+	"CREATE_APP": apps.CreateApp,
+}
+
 // routes maps action types (without the envkey/api/ prefix) to their handlers.
-var routes = map[string]api.Handler{
-	"CREATE_EMAIL_VERIFICATION": emailverify.Create,
-	"REGISTER":                  register.Register,
+var routes = map[string]api.Route{
+	"CREATE_EMAIL_VERIFICATION": {Handler: emailverify.Create},
+	"REGISTER":                  {Handler: register.Register},
+	"BULK_GRAPH_ACTION":         {Authenticated: true, Handler: graphaction.Bulk(graphActions)},
+}
+
+func init() {
+	for name := range graphActions {
+		routes[name] = api.Route{Authenticated: true, Handler: graphaction.Single(graphActions)}
+	}
 }
 
 func main() {

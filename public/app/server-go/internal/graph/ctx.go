@@ -97,6 +97,28 @@ func (c *Ctx) OrgRoleOf(userID string) *db.Object {
 	return c.G[bodyStr(user, "orgRoleId")]
 }
 
+// HasOrgPermission mirrors authz.hasOrgPermission: the user must be an active
+// orgUser or cliUser whose org role grants the permission.
+func (c *Ctx) HasOrgPermission(userID, permission string) bool {
+	user := c.G[userID]
+	if user == nil {
+		return false
+	}
+	switch bodyStr(user, "type") {
+	case "orgUser", "cliUser":
+	default:
+		return false
+	}
+	if bodyInt(user, "deactivatedAt") != 0 || isDeleted(user) {
+		return false
+	}
+	role := c.OrgRoleOf(userID)
+	if role == nil || bodyStr(role, "type") != "orgRole" {
+		return false
+	}
+	return c.OrgPermissions(bodyStr(role, "id"))[permission]
+}
+
 // --- set helpers (permission sets are map[string]bool) ---
 
 func toSet(ps []string) map[string]bool {

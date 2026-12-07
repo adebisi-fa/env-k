@@ -17,6 +17,9 @@ type DBTX interface {
 // DbKey identifies an object row (mirrors Api.Db.DbKey).
 type DbKey struct {
 	Pkey, Skey string
+	// SecondaryIndex is the graph object's last id, the column every graph-keyed
+	// row is also indexed by (graph_key.ts sets it from the trailing id).
+	SecondaryIndex string
 }
 
 // Object is a decoded `objects` row: the parsed body plus the db columns

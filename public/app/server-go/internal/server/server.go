@@ -8,11 +8,13 @@ import (
 	"html"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/envkey/envkey/public/app/server-go/internal/api"
+	"github.com/envkey/envkey/public/app/server-go/internal/auth"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
 )
 
@@ -28,7 +30,7 @@ const actionPrefix = "envkey/api/"
 
 // Handler builds the root HTTP handler. routes maps action types (without the
 // envkey/api/ prefix) to their handlers.
-func Handler(db DB, env *api.Env, routes map[string]api.Handler) http.Handler {
+func Handler(db DB, env *api.Env, routes map[string]api.Route) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", handleOK)
 	mux.HandleFunc("GET /db-health", handleDBHealth(db))
@@ -40,6 +42,19 @@ func Handler(db DB, env *api.Env, routes map[string]api.Handler) http.Handler {
 	// rather than net/http's default 405.
 	mux.HandleFunc("/", handleNotFound)
 	return mux
+}
+
+// clientIP is the requester address the server authorizes IP allowlists against:
+// the nginx proxy's X-Forwarded-For when present, else the socket peer.
+func clientIP(r *http.Request) string {
+	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
+		return strings.TrimSpace(strings.Split(fwd, ",")[0])
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }
 
 // handleOK serves the {"type":"success"} health endpoint.
@@ -84,13 +99,13 @@ func handleRoot(w http.ResponseWriter, r *http.Request) {
 // handleAction decodes the action envelope, runs the registered handler inside one
 // transaction, and commits the handler's object-transaction items with it — the
 // TS handler.ts flow, minus the log statements (later cluster).
-func handleAction(pool DB, env *api.Env, routes map[string]api.Handler) http.HandlerFunc {
+func handleAction(pool DB, env *api.Env, routes map[string]api.Route) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		var action api.Action
 		_ = json.Unmarshal(body, &action)
 
-		handler, ok := routes[strings.TrimPrefix(action.Type, actionPrefix)]
+		route, ok := routes[strings.TrimPrefix(action.Type, actionPrefix)]
 		if !ok {
 			log.Printf("unrouted action: %s", action.Type)
 			writeError(w, http.StatusNotFound, "Error", "No handler matched the API action type")
@@ -106,7 +121,23 @@ func handleAction(pool DB, env *api.Env, routes map[string]api.Handler) http.Han
 
 		c := &api.Context{Ctx: r.Context(), Tx: tx, Action: &action,
 			Now: time.Now().UnixMilli(), Env: env}
-		resp, items, err := handler(c)
+
+		if route.Authenticated {
+			authCtx, err := auth.Authenticate(r.Context(), tx, action.Meta.Auth,
+				clientIP(r), c.Now, env.NodeEnv)
+			if err != nil {
+				var authErr *auth.ApiError
+				if errors.As(err, &authErr) {
+					writeError(w, authErr.Code, "Error", authErr.Message)
+					return
+				}
+				writeError(w, http.StatusInternalServerError, "Error", err.Error())
+				return
+			}
+			c.Auth = authCtx
+		}
+
+		resp, items, err := route.Handler(c)
 		if err != nil {
 			var apiErr *api.Error
 			if errors.As(err, &apiErr) {

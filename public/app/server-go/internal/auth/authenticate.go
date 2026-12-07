@@ -23,16 +23,16 @@ func apiErr(code int, msg string) *ApiError { return &ApiError{Message: msg, Cod
 
 // Params is the union of Api.Auth.ApiAuthParams fields (parsed from the payload).
 type Params struct {
-	Type         string
-	Token        string
-	UserID       string
-	OrgID        string
-	DeviceID     string
-	Signature    string
-	IdentityHash string
-	EmailToken   string
-	ProviderID   string
-	Secret       string
+	Type         string `json:"type"`
+	Token        string `json:"token"`
+	UserID       string `json:"userId"`
+	OrgID        string `json:"orgId"`
+	DeviceID     string `json:"deviceId"`
+	Signature    string `json:"signature"`
+	IdentityHash string `json:"identityHash"`
+	EmailToken   string `json:"emailToken"`
+	ProviderID   string `json:"providerId"`
+	Secret       string `json:"secret"`
 }
 
 // License is the community license (static; community never enforces limits).
