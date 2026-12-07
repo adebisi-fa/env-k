@@ -69,3 +69,11 @@ func bodyBool(o *db.Object, k string) bool {
 	b, _ := o.Body[k].(bool)
 	return b
 }
+
+func bodyStr(o *db.Object, k string) string {
+	if o == nil {
+		return ""
+	}
+	s, _ := o.Body[k].(string)
+	return s
+}

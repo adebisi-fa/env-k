@@ -135,7 +135,7 @@ func handleAction(pool DB, env *api.Env, routes map[string]api.Route) http.Handl
 		defer tx.Rollback()
 
 		c := &api.Context{Ctx: r.Context(), Tx: tx, Action: &action,
-			Now: time.Now().UnixMilli(), Env: env, Host: requestHost(r)}
+			Now: time.Now().UnixMilli(), Env: env, Host: requestHost(r), RequestIP: clientIP(r)}
 
 		if route.Authenticated {
 			authCtx, err := auth.Authenticate(r.Context(), tx, action.Meta.Auth,

@@ -19,6 +19,7 @@ import (
 	"github.com/envkey/envkey/public/app/server-go/internal/envs"
 	"github.com/envkey/envkey/public/app/server-go/internal/graphaction"
 	"github.com/envkey/envkey/public/app/server-go/internal/invites"
+	"github.com/envkey/envkey/public/app/server-go/internal/orgs"
 	"github.com/envkey/envkey/public/app/server-go/internal/register"
 	"github.com/envkey/envkey/public/app/server-go/internal/server"
 	"github.com/envkey/envkey/public/app/server-go/internal/sessions"
@@ -27,19 +28,26 @@ import (
 // graphActions are the ported graph actions, reachable both on their own and
 // inside a BULK_GRAPH_ACTION.
 var graphActions = map[string]graphaction.Handler{
-	"CREATE_APP":          apps.CreateApp,
-	"CREATE_BLOCK":        blocks.CreateBlock,
-	"CREATE_ENVIRONMENT":  envs.CreateEnvironment,
-	"CREATE_SERVER":       envs.CreateServer,
-	"GENERATE_KEY":        envs.GenerateKey,
-	"FETCH_ENVS":          blob.FetchEnvs,
-	"UPDATE_ENVS":         envs.UpdateEnvs,
-	"CREATE_DEVICE_GRANT": devices.CreateDeviceGrant,
-	"LOAD_DEVICE_GRANT":   devices.LoadDeviceGrant,
-	"ACCEPT_DEVICE_GRANT": devices.AcceptDeviceGrant,
-	"CREATE_INVITE":       invites.CreateInvite,
-	"LOAD_INVITE":         invites.LoadInvite,
-	"ACCEPT_INVITE":       invites.AcceptInvite,
+	"CREATE_APP":            apps.CreateApp,
+	"RENAME_APP":            apps.RenameApp,
+	"UPDATE_APP_SETTINGS":   apps.UpdateAppSettings,
+	"CREATE_BLOCK":          blocks.CreateBlock,
+	"RENAME_BLOCK":          blocks.RenameBlock,
+	"UPDATE_BLOCK_SETTINGS": blocks.UpdateBlockSettings,
+	"CREATE_ENVIRONMENT":    envs.CreateEnvironment,
+	"CREATE_SERVER":         envs.CreateServer,
+	"GENERATE_KEY":          envs.GenerateKey,
+	"RENAME_ORG":            orgs.RenameOrg,
+	"UPDATE_ORG_SETTINGS":   orgs.UpdateOrgSettings,
+	"SET_ORG_ALLOWED_IPS":   orgs.SetOrgAllowedIPs,
+	"FETCH_ENVS":            blob.FetchEnvs,
+	"UPDATE_ENVS":           envs.UpdateEnvs,
+	"CREATE_DEVICE_GRANT":   devices.CreateDeviceGrant,
+	"LOAD_DEVICE_GRANT":     devices.LoadDeviceGrant,
+	"ACCEPT_DEVICE_GRANT":   devices.AcceptDeviceGrant,
+	"CREATE_INVITE":         invites.CreateInvite,
+	"LOAD_INVITE":           invites.LoadInvite,
+	"ACCEPT_INVITE":         invites.AcceptInvite,
 }
 
 // routes maps action types (without the envkey/api/ prefix) to their handlers.

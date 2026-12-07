@@ -63,6 +63,8 @@ type Context struct {
 	// Host is the request Host without a default port; it is encoded into invite
 	// and device-grant tokens (extractIpHost).
 	Host string
+	// RequestIP is the caller's IP (extractIpHost), used by firewall actions.
+	RequestIP string
 	// Status lets a handler override the 200 success status (GET_SESSION's 304).
 	Status int
 }
