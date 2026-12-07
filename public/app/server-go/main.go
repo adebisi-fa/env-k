@@ -39,6 +39,7 @@ var graphActions = map[string]graphaction.Handler{
 	"CREATE_SERVER":         envs.CreateServer,
 	"GENERATE_KEY":          envs.GenerateKey,
 	"RENAME_ORG":            orgs.RenameOrg,
+	"RENAME_USER":           orgs.RenameUser,
 	"UPDATE_ORG_SETTINGS":   orgs.UpdateOrgSettings,
 	"SET_ORG_ALLOWED_IPS":   orgs.SetOrgAllowedIPs,
 	"FETCH_ENVS":            blob.FetchEnvs,

@@ -146,3 +146,37 @@ func bodyStr(o *db.Object, k string) string {
 	s, _ := o.Body[k].(string)
 	return s
 }
+
+// RenameUser handles RENAME_USER (canManageOrgUser on the target).
+var RenameUser = graphaction.Handler{
+	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
+		var p struct {
+			Id string `json:"id"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return api.Err("invalid payload", 400)
+		}
+		if !graph.NewCtx(g).CanManageOrgUser(c.UserID(), p.Id) {
+			return api.Err("Unauthorized", 403)
+		}
+		return nil
+	},
+	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (graphaction.Result, error) {
+		var res graphaction.Result
+		var p struct {
+			Id        string `json:"id"`
+			FirstName string `json:"firstName"`
+			LastName  string `json:"lastName"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return res, api.Err("invalid payload", 400)
+		}
+		user := graph.Replace(g, p.Id)
+		user.Body["firstName"] = p.FirstName
+		user.Body["lastName"] = p.LastName
+		user.Body["updatedAt"] = now
+		user.UpdatedAt = now
+		g[p.Id] = user
+		return res, nil
+	},
+}
