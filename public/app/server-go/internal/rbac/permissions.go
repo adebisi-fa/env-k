@@ -27,6 +27,8 @@ func (r OrgRole) fields() roleFields {
 }
 
 // AppRole is the subset of the appRole graph object getAppPermissions reads.
+// HasFullEnvironmentPermissions is read by the environment-permission resolver,
+// not the app-permission resolver.
 type AppRole struct {
 	Type              string
 	IsDefault         bool
@@ -35,6 +37,8 @@ type AppRole struct {
 	AddPermissions    []string
 	RemovePermissions []string
 	ExtendsRoleId     *string
+
+	HasFullEnvironmentPermissions bool
 }
 
 func (r AppRole) fields() roleFields {

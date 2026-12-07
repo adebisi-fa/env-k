@@ -1,117 +1,79 @@
 package graph
 
-import (
-	"github.com/envkey/envkey/public/app/server-go/internal/db"
-	"github.com/envkey/envkey/public/app/server-go/internal/rbac"
-)
+import "github.com/envkey/envkey/public/app/server-go/internal/db"
 
-// AppUserGrantsByComposite indexes appUserGrants by "userId|appId" (mirrors
-// indexed_graph.getAppUserGrantsByComposite). Deleted grants are kept; callers
-// check deletion at use, matching the TS.
-func AppUserGrantsByComposite(g map[string]*db.Object) map[string]*db.Object {
-	m := map[string]*db.Object{}
-	for _, o := range g {
-		if bodyStr(o, "type") == "appUserGrant" {
-			m[bodyStr(o, "userId")+"|"+bodyStr(o, "appId")] = o
-		}
-	}
-	return m
-}
-
-// AppRolesFromGraph builds the map getAppPermissions needs.
-func AppRolesFromGraph(g map[string]*db.Object) map[string]rbac.AppRole {
-	out := map[string]rbac.AppRole{}
-	for _, o := range g {
-		if bodyStr(o, "type") != "appRole" {
-			continue
-		}
-		role := rbac.AppRole{
-			Type:              "appRole",
-			IsDefault:         bodyBool(o, "isDefault"),
-			DefaultName:       bodyStr(o, "defaultName"),
-			Permissions:       bodyStrSlice(o, "permissions"),
-			AddPermissions:    bodyStrSlice(o, "addPermissions"),
-			RemovePermissions: bodyStrSlice(o, "removePermissions"),
-		}
-		if e := bodyStr(o, "extendsRoleId"); e != "" {
-			role.ExtendsRoleId = &e
-		}
-		out[bodyStr(o, "id")] = role
-	}
-	return out
-}
-
-// GetAppRoleForUserOrInvitee resolves the app role a user holds for an app:
-// the org role's autoAppRoleId (org admin/owner see every app), else a direct
-// appUserGrant. The team/group path (getAppUserGroupAssoc) is a later layer — it
-// needs groupMemberships/appUserGroups/appGroupUsers and a teams fixture to
-// validate against; the current permitted-graph fixture has no groups.
-func GetAppRoleForUserOrInvitee(g map[string]*db.Object, grants map[string]*db.Object, appId, userID string) *db.Object {
-	user := g[userID]
+// AppRoleForUser resolves the app role a user holds for an app: the org role's
+// autoAppRoleId (org admin/owner see every app), else a direct appUserGrant.
+// Mirrors getAppRoleForUserOrInvitee. The team/group path (getAppUserGroupAssoc:
+// groupMemberships / appUserGroups / appGroupUsers) is a later layer — it needs a
+// teams fixture to validate against; the current permitted-graph fixture has none.
+func (c *Ctx) AppRoleForUser(appID, userID string) *db.Object {
+	user := c.G[userID]
 	if user == nil {
 		return nil
 	}
-	orgRole := g[bodyStr(user, "orgRoleId")]
-	var appRoleId string
+	orgRole := c.G[bodyStr(user, "orgRoleId")]
+	var appRoleID string
 	if auto := bodyStr(orgRole, "autoAppRoleId"); auto != "" {
-		appRoleId = auto
-	} else if grant := grants[userID+"|"+appId]; grant != nil && !isDeleted(grant) {
-		appRoleId = bodyStr(grant, "appRoleId")
+		appRoleID = auto
+	} else if grant := c.AppUserGrants[userID+"|"+appID]; grant != nil && !isDeleted(grant) {
+		appRoleID = bodyStr(grant, "appRoleId")
 	}
-	if appRoleId == "" {
+	if appRoleID == "" {
 		return nil
 	}
-	return g[appRoleId]
+	return c.G[appRoleID]
 }
 
-// GetEnvParentPermissions returns the app permissions a user has on an app
-// (envParent.type == "app"). The block branch (connected-app permission
-// intersection) is a later layer.
-func GetEnvParentPermissions(g map[string]*db.Object, grants map[string]*db.Object, envParentID, userID string) map[string]bool {
-	ep := g[envParentID]
-	if ep == nil || bodyStr(ep, "type") != "app" {
+// EnvParentPermissions returns the app permissions a user has on an app or block
+// (mirrors getEnvParentPermissions).
+func (c *Ctx) EnvParentPermissions(envParentID, userID string) map[string]bool {
+	ep := c.G[envParentID]
+	if ep == nil {
 		return map[string]bool{}
 	}
-	appRole := GetAppRoleForUserOrInvitee(g, grants, envParentID, userID)
-	if appRole == nil {
-		return map[string]bool{}
+	switch bodyStr(ep, "type") {
+	case "app":
+		appRole := c.AppRoleForUser(envParentID, userID)
+		if appRole == nil {
+			return map[string]bool{}
+		}
+		return c.AppPermissions(bodyStr(appRole, "id"))
+	case "block":
+		return c.ConnectedAppPermissionsIntersectionForBlock(envParentID, userID)
 	}
-	return rbac.GetAppPermissions(AppRolesFromGraph(g), bodyStr(appRole, "id"))
+	return map[string]bool{}
 }
 
-// --- local body readers (graph objects are decoded db rows) ---
-
-func bodyStr(o *db.Object, k string) string {
-	if o == nil {
-		return ""
-	}
-	s, _ := o.Body[k].(string)
-	return s
-}
-
-func bodyBool(o *db.Object, k string) bool {
-	if o == nil {
-		return false
-	}
-	b, _ := o.Body[k].(bool)
-	return b
-}
-
-func bodyStrSlice(o *db.Object, k string) []string {
-	if o == nil {
-		return nil
-	}
-	raw, ok := o.Body[k].([]any)
-	if !ok {
-		return nil
-	}
-	out := make([]string, 0, len(raw))
-	for _, v := range raw {
-		if s, ok := v.(string); ok {
-			out = append(out, s)
+// ConnectedAppsForBlock lists the apps connected to a block by an appBlock
+// association. Group-based connections (getAppBlockGroupAssoc) are a later layer.
+func (c *Ctx) ConnectedAppsForBlock(blockID string) []*db.Object {
+	var out []*db.Object
+	for _, o := range c.G {
+		if bodyStr(o, "type") == "app" && c.AppBlocks[bodyStr(o, "id")+"|"+blockID] != nil {
+			out = append(out, o)
 		}
 	}
 	return out
 }
 
-func isDeleted(o *db.Object) bool { return o != nil && o.DeletedAt != nil && *o.DeletedAt > 0 }
+// ConnectedAppPermissionsIntersectionForBlock intersects the user's app
+// permissions across every app connected to the block.
+func (c *Ctx) ConnectedAppPermissionsIntersectionForBlock(blockID, userID string) map[string]bool {
+	var intersection map[string]bool
+	for _, app := range c.ConnectedAppsForBlock(blockID) {
+		perms := map[string]bool{}
+		if appRole := c.AppRoleForUser(bodyStr(app, "id"), userID); appRole != nil {
+			perms = c.AppPermissions(bodyStr(appRole, "id"))
+		}
+		if intersection == nil {
+			intersection = perms
+		} else {
+			intersection = intersect(intersection, perms)
+		}
+	}
+	if intersection == nil {
+		return map[string]bool{}
+	}
+	return intersection
+}
