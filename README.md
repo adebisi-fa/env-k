@@ -69,7 +69,7 @@ The installer requires [minisign](https://jedisct1.github.io/minisign/) and veri
 > [!WARNING]
 > **TBD fork releases:** no `cli-v*` release has been published yet (no tag has been pushed), so the default URLs 404 today. Until the first release is published, either [build the Go CLI from source](public/app/client/cli-go/README.md#build--run--test) or use the final upstream release of `envkey-desktop` from [envkey/envkey releases](https://github.com/envkey/envkey/releases) (frozen — upstream is no longer releasing).
 
-The first time you open the app, the [CLI](https://docs-v2.envkey.com/docs/cli-overview) and the [envkey-source](https://docs-v2.envkey.com/docs/envkey-source) integration tool are installed for you. The desktop installer puts the bundled CLI on `PATH` as **`envkey` only**; the curl installer above installs `envk` and adds the `envkey` alias. Both tools can also be installed individually on a server.
+The first time you open the app, the [CLI](https://docs-v2.envkey.com/docs/cli-overview) and the [envkey-source](https://docs-v2.envkey.com/docs/envkey-source) integration tool are installed for you. The desktop installer writes the bundled CLI as **`envkey` only** into `~/bin`; it does not edit `PATH`, so add `~/bin` if the app prompts that it is missing. The curl installer above installs `envk` and adds the `envkey` alias. Both tools can also be installed individually on a server.
 
 Here's a [quick overview on verifying releases with minisign](https://docs-v2.envkey.com/docs/verifying-releases).
 

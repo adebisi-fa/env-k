@@ -154,7 +154,7 @@ echo "    reason: envkey-source is a separate tool (unchanged) and not part of t
 echo "  - minisign -V / tar -xzf / ./envk --version in docs/cli-migration.md"
 echo "    reason: needs a downloaded signed release artifact; none is published yet"
 echo "  - inline \`envk\` examples in README.md's notable-commands table"
-echo "    reason: docs_check executes fenced bash blocks only; these are members of groups covered by the parity corpus"
+echo "    reason: docs_check executes fenced bash-block examples plus the dedicated text-mode commit check; this table is neither"
 echo "  - developer build/test/release commands in public/app/client/cli-go/README.md"
 echo "    reason: host tooling, not CLI examples; go build runs here and the parity/release gates cover the rest"
 

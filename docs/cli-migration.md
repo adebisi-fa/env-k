@@ -34,8 +34,10 @@ restart.
 The Go binary is `envk`. The curl installer installs it under that name and
 also provides `envkey` beside it — a symlink, or a copy on git-bash, where
 symlinks are unreliable. The desktop startup installer installs the bundled
-CLI as `envkey` only, so desktop users may not have `envk` on `PATH`. Every
-documented command uses `envk`; `envkey` behaves identically.
+CLI as `envkey` only, in `~/bin`, and does not edit `PATH`; add `~/bin` if the
+app prompts that it is missing, otherwise desktop users may not have `envkey`
+(and never `envk`) on `PATH`. Every documented command uses `envk`; `envkey`
+behaves identically.
 
 ## What changed
 
@@ -47,8 +49,9 @@ documented command uses `envk`; `envkey` behaves identically.
   clients are unchanged.
 - Same `--json` auto mode, output shapes, config files, and crypto. Exit codes
   match on the ported non-interactive paths; interactive prompts are not ported
-  yet, so commands that prompt in the TypeScript CLI (for example `envs commit`
-  without `--json`) print their pending changes and exit 1 instead.
+  yet. Commands that prompt in the TypeScript CLI exit 1 instead: `envs commit`
+  without `--json` prints its pending changes, while others (for example
+  `apps create` with no name) exit 1 without pending output.
 
 ## What is not in this release
 
