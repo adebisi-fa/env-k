@@ -56,7 +56,13 @@ Language-specific wrappers are also available for:
 
 ## Install
 
-Fork installers (the envk desktop app, CLI, and `envkey-source`) will be published as fork release artifacts.
+Fork installers (the envk desktop app, CLI, and `envkey-source`) will be published as fork release artifacts. The CLI is a Go build, published on the fork's GitHub Releases under `cli-v<ver>` tags as `envk_<ver>_<os>_<arch>.tar.gz` plus a detached `.minisig` (linux/amd64, darwin/amd64, darwin/arm64, windows/amd64).
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/adebisi-fa/env-k/main/public/app/client/cli/install.sh | bash
+```
+
+The installer requires [minisign](https://jedisct1.github.io/minisign/) and verifies the tarball against the fork key (`minisign-fork.pub`, key id `5B0C12D37F8E6311`) before extracting anything. It installs `envk` and creates the `envkey` alias next to it (a symlink, or a copy on git-bash). `ENVKEY_CLI_VERSION` and `ENVKEY_CLI_BASE_URL` override the version and the release download root.
 
 > [!WARNING]
 > **TBD fork releases:** the fork's release page does not exist yet. Until fork releases are published, either [build from source](#development) or use the final upstream release of `envkey-desktop` from [envkey/envkey releases](https://github.com/envkey/envkey/releases) (frozen — upstream is no longer releasing).

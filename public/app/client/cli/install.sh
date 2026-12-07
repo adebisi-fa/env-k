@@ -1,20 +1,37 @@
 #!/usr/bin/env bash
 
-# Overrides: ENVKEY_CLI_BASE_URL, ENVKEY_CLI_BUCKET and ENVKEY_CLI_VERSION
+# Installs the envk CLI from the fork's signed Go release artifacts and creates
+# the `envkey` compatibility alias next to it (a symlink where symlinks work).
+#
+# Overrides:
+#   ENVKEY_CLI_BASE_URL  release download root, containing cli-v<version>/
+#                        (default: the fork's GitHub Releases)
+#   ENVKEY_CLI_VERSION   release version (default: 2.5.0, the current fork line)
+#
+# Verification is mandatory: the tarball signature is checked with the fork
+# minisign key BEFORE anything is extracted. A missing minisign, a missing
+# signature or a bad signature aborts the install. Upstream-signed artifacts
+# are NOT accepted.
 
 set -e
 
-SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
+# Fork key: signs every envk release artifact. Keep in sync with
+# minisign-fork.pub at the repository root.
+FORK_MINISIGN_PUBKEY=RWQRY45/0xIMW3fXl1/FMObUEpz52SoCyJp2+bwGEBcsddlnPu12gnpk
+# Keep in sync with coreproc.CLIVersion: release tags are cli-v<version>.
+DEFAULT_VERSION=2.5.0
+DEFAULT_BASE_URL=https://github.com/adebisi-fa/env-k/releases/download
 
 PLATFORM=
 ARCH=
-BUCKET=
-VERSION=
-# Fork key: signs every fork artifact. The upstream key stays trusted, but
-# only for the pinned upstream release the fork mirrors (below).
-MINISIGN_PUBKEY=RWQRY45/0xIMW3fXl1/FMObUEpz52SoCyJp2+bwGEBcsddlnPu12gnpk
-UPSTREAM_MINISIGN_PUBKEY=RWQ5lgVbbidOxaoIEsqZjbI6hHdS5Ri/SrDk9rNFFgiQZ4COuk6Li2HK
-PINNED_UPSTREAM_VERSION=2.5.0
+IS_DOCKER=false
+INSTALL_DIR=
+
+TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/envk-install.XXXXXX")
+cleanup () {
+  rm -rf "$TMP_DIR"
+}
+trap cleanup EXIT
 
 # Set platform
 case "$(uname -s)" in
@@ -26,148 +43,147 @@ case "$(uname -s)" in
    PLATFORM='linux'
    ;;
 
- FreeBSD)
-   PLATFORM='freebsd'
-   ;;
-
  CYGWIN*|MINGW*|MSYS*)
    PLATFORM='windows'
    ;;
 
  *)
-   echo "Platform may or may not be supported. Will attempt to install."
-   PLATFORM='linux'
+   echo "Error: unsupported platform $(uname -s). Supported: Linux, macOS, Windows (git-bash)." >&2
+   exit 1
    ;;
 esac
 
-# Set architecture
-if [[ "$(uname -m)" == 'x86_64' ]]; then
-  ARCH="amd64"
-elif [[ "$(uname -m)" == armv5* ]]; then
-  ARCH="armv5"
-elif [[ "$(uname -m)" == armv6* ]]; then
-  ARCH="armv6"
-elif [[ "$(uname -m)" == armv7* ]]; then
-  ARCH="armv7"
-elif [[ "$(uname -m)" == 'arm64' || "$(uname -m)" == 'aarch64' ]]; then
-  ARCH="arm64"
-else
-  ARCH="386"
-fi
+# Set architecture. Only the cross-compiled Go release targets are supported.
+case "$(uname -m)" in
+ x86_64|amd64)
+   ARCH='amd64'
+   ;;
+ arm64|aarch64)
+   ARCH='arm64'
+   ;;
+ *)
+   echo "Error: unsupported architecture $(uname -m). Supported: x86_64/amd64, arm64/aarch64." >&2
+   exit 1
+   ;;
+esac
 
-if [[ "$(cat /proc/1/cgroup 2> /dev/null | grep docker | wc -l)" > 0 ]] || [ -f /.dockerenv ]; then
+if [ -f /.dockerenv ] || grep -qs docker /proc/1/cgroup 2> /dev/null; then
   IS_DOCKER=true
-else
-  IS_DOCKER=false
-fi
-
-# Set Bucket
-if [[ -z "${ENVKEY_CLI_BUCKET}" ]]; then
-  BUCKET=envkey-releases
-else
-  BUCKET=$ENVKEY_CLI_BUCKET
-  echo "Using custom bucket $BUCKET"
 fi
 
 # Set Base URL
-if [[ -z "${ENVKEY_CLI_BASE_URL}" ]]; then
-  BASE_URL="https://$BUCKET.s3.amazonaws.com"
+if [ -z "${ENVKEY_CLI_BASE_URL}" ]; then
+  BASE_URL="$DEFAULT_BASE_URL"
 else
   BASE_URL=${ENVKEY_CLI_BASE_URL%/}
   echo "Using custom base URL $BASE_URL"
 fi
 
 # Set Version
-if [[ -z "${ENVKEY_CLI_VERSION}" ]]; then  
-  VERSION=$(curl -s "$BASE_URL/latest/cli-version.txt")
+if [ -z "${ENVKEY_CLI_VERSION}" ]; then
+  VERSION=$DEFAULT_VERSION
 else
   VERSION=$ENVKEY_CLI_VERSION
   echo "Using custom version $VERSION"
 fi
+case "$VERSION" in
+  ''|*[!0-9A-Za-z.+-]*)
+    echo "Error: invalid version '$VERSION'." >&2
+    exit 1
+    ;;
+esac
+
+BINARY=envk
+ALIAS=envkey
+if [ "$PLATFORM" = 'windows' ]; then
+  BINARY=envk.exe
+  ALIAS=envkey.exe
+fi
+ARTIFACT="envk_${VERSION}_${PLATFORM}_${ARCH}.tar.gz"
+URL="$BASE_URL/cli-v$VERSION/$ARTIFACT"
 
 welcome_envkey () {
-  echo "envkey CLI $VERSION Quick Install"
+  echo "envk CLI $VERSION Quick Install"
   echo "Copyright (c) 2022 Envkey Inc. - MIT License"
   echo ""
 }
 
-cleanup () {  
-  echo "Cleaning up..."
-  cd "$SCRIPT_DIR"
-  rm -rf envkey_cli_install_tmp
-}
-
 download_envkey () {
-  echo "Downloading EnvKey CLI binary for ${PLATFORM}-${ARCH}"
-  url="$BASE_URL/cli/release_artifacts/$VERSION/envkey-cli_${VERSION}_${PLATFORM}_${ARCH}.tar.gz"
-
-  mkdir envkey_cli_install_tmp
-  cd envkey_cli_install_tmp
-
-  echo "Downloading CLI tarball from ${url}"
-  curl -s -L -o envkey-cli.tar.gz "${url}"
-
-  # fail closed: no minisign, no install
-  if ! [ -x "$(command -v minisign)" ]; then
+  # fail closed: no minisign, no install (checked before any download)
+  if ! command -v minisign > /dev/null 2>&1; then
     echo "Error: minisign is not installed. Refusing to install an unverified artifact -- install minisign and re-run." >&2
-    cleanup
     exit 1
   fi
+
+  echo "Downloading envk CLI binary for ${PLATFORM}-${ARCH}"
+  echo "Downloading CLI tarball from ${URL}"
+
   echo "minisign is installed--verifying artifact signature"
-  curl -s -L -o envkey-cli.tar.gz.minisig "${url}.minisig"
-  verified=false
-  if minisign -Vm envkey-cli.tar.gz -P "$MINISIGN_PUBKEY"; then
-    verified=true
-  elif [ "$VERSION" = "$PINNED_UPSTREAM_VERSION" ] && minisign -Vm envkey-cli.tar.gz -P "$UPSTREAM_MINISIGN_PUBKEY"; then
-    verified=true
-  fi
-  if [ "$verified" != true ]; then
-    echo "Error: envkey-cli.tar.gz signature invalid. Exiting with error." >&2
-    cleanup
+
+  if ! curl -fsSL -o "$TMP_DIR/$ARTIFACT" "$URL"; then
+    echo "Error: failed to download $URL" >&2
     exit 1
   fi
-  echo envkey-cli.tar.gz verified
+  if ! curl -fsSL -o "$TMP_DIR/$ARTIFACT.minisig" "$URL.minisig"; then
+    echo "Error: failed to download $URL.minisig -- unsigned artifacts are refused." >&2
+    exit 1
+  fi
 
-  tar xzf envkey-cli.tar.gz 1> /dev/null
+  # Fork key only. There is no upstream-key fallback.
+  if ! minisign -Vm "$TMP_DIR/$ARTIFACT" -P "$FORK_MINISIGN_PUBKEY"; then
+    echo "Error: $ARTIFACT signature invalid. Refusing to install." >&2
+    exit 1
+  fi
+  echo "$ARTIFACT verified"
 
-  if [ "$PLATFORM" == "darwin" ] || $IS_DOCKER ; then
-    if [[ -d /usr/local/bin ]]; then
-      mv -f ./envkey /usr/local/bin/
-      { mv -f ./envkey-keytar.node /usr/local/bin/ 2> /dev/null; } || true;
-      echo "EnvKey CLI is installed in /usr/local/bin"
-    else
+  mkdir "$TMP_DIR/extract"
+  tar -xzf "$TMP_DIR/$ARTIFACT" -C "$TMP_DIR/extract"
+  if [ ! -f "$TMP_DIR/extract/$BINARY" ]; then
+    echo "Error: $ARTIFACT does not contain $BINARY." >&2
+    exit 1
+  fi
+  chmod 0755 "$TMP_DIR/extract/$BINARY"
+
+  if [ "$PLATFORM" = 'darwin' ] || [ "$IS_DOCKER" = true ]; then
+    if [ ! -d /usr/local/bin ]; then
       echo >&2 'Error: /usr/local/bin does not exist. Create this directory with appropriate permissions, then re-install.'
-      cleanup
       exit 1
     fi
-  elif [ "$PLATFORM" == "windows" ]; then
+    mv -f "$TMP_DIR/extract/$BINARY" /usr/local/bin/
+    ln -sfn envk /usr/local/bin/envkey
+    INSTALL_DIR=/usr/local/bin
+    echo "envk CLI is installed in /usr/local/bin"
+  elif [ "$PLATFORM" = 'windows' ]; then
     # ensure $HOME/bin exists (it's in PATH but not present in default git-bash install)
-    mkdir "$HOME/bin" 2> /dev/null
-    mv ./envkey.exe "$HOME/bin/"
-    mv ./envkey-keytar.node "$HOME/bin/"
-    echo "EnvKey CLI is installed in '$HOME/bin'"
+    mkdir -p "$HOME/bin"
+    mv -f "$TMP_DIR/extract/envk.exe" "$HOME/bin/"
+    # git-bash cannot create symlinks without extra privileges: the ruling is a
+    # copy for the envkey alias.
+    cp -f "$HOME/bin/envk.exe" "$HOME/bin/envkey.exe"
+    INSTALL_DIR=$HOME/bin
+    echo "envk CLI is installed in $HOME/bin (envkey.exe is a copy, not a symlink)"
   else
-    CAN_I_RUN_SUDO=$(sudo -n uptime 2>&1|grep "load"|wc -l)
-    if [ "${CAN_I_RUN_SUDO}" -gt 0 ]; then
-      sudo mv ./envkey /usr/local/bin/
-      { sudo mv ./envkey-keytar.node /usr/local/bin/ 2> /dev/null; } || true;
+    if sudo -n true 2> /dev/null; then
+      sudo mv -f "$TMP_DIR/extract/$BINARY" /usr/local/bin/
+      sudo ln -sfn envk /usr/local/bin/envkey
     else
-      mv ./envkey /usr/local/bin/
-      { mv ./envkey/envkey-keytar.node /usr/local/bin/ 2> /dev/null; } || true;
+      mv -f "$TMP_DIR/extract/$BINARY" /usr/local/bin/
+      ln -sfn envk /usr/local/bin/envkey
     fi
-    echo "EnvKey CLI is installed in /usr/local/bin"
+    INSTALL_DIR=/usr/local/bin
+    echo "envk CLI is installed in /usr/local/bin"
   fi
 }
 
 welcome_envkey
 download_envkey
-cleanup
 
-echo "stat /usr/local/bin/envkey"
-stat /usr/local/bin/envkey
-
-echo "which envkey"
-which envkey
+echo "stat $INSTALL_DIR/$BINARY"
+stat "$INSTALL_DIR/$BINARY"
+echo "stat $INSTALL_DIR/$ALIAS"
+stat "$INSTALL_DIR/$ALIAS"
 
 echo "Installation complete. Info:"
-envkey -h
+echo "envk --version:   $("$INSTALL_DIR/$BINARY" --version)"
+echo "envkey --version: $("$INSTALL_DIR/$ALIAS" --version)"
+echo "Run 'envk --help' (or 'envkey --help') to get started."
