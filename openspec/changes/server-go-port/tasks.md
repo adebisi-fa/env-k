@@ -56,7 +56,14 @@
 > `TestConcurrentGraphUpdateConflict` holds the lock in one transaction and
 > proves the second blocks, then gets 400 "client graph outdated" with the
 > handler never run. graphScopes are still ignored (whole org graph loaded).
-- [ ] 4.2 Port the org and env-role RBAC actions and verify the org + rbac e2e subset passes
+- [x] 4.2 Port the org and env-role RBAC actions and verify the org + rbac e2e subset passes
+
+> Done: the five environment-role actions (`RBAC_CREATE/UPDATE/DELETE_*`,
+> settings, reorder) are ported in `internal/rbacactions` and registered; org and
+> app role actions are cloud-only in this fork (still 404, matching TS). New
+> `__tests__/rbac.ts` (2 tests) covers create with defaultAllApps environments +
+> appRoleEnvironmentRoles, rename/settings update, full reorder, delete, and a
+> Basic user being refused with 403 — green against Go.
 
 > Progress: the five environment-role actions (`RBAC_CREATE/UPDATE/DELETE_*`,
 > settings, reorder) are ported in `internal/rbacactions` and registered; org and

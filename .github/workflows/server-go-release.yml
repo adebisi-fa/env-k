@@ -71,3 +71,50 @@ jobs:
           name: envkey-server-go
           path: dist/server-go/*
           if-no-files-found: error
+
+  smoke:
+    name: smoke (${{ matrix.os }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: envkey-server-linux-amd64
+          - os: macos-13 # x86_64
+            artifact: envkey-server-darwin-amd64
+          - os: macos-14 # arm64
+            artifact: envkey-server-darwin-arm64
+          - os: windows-latest
+            artifact: envkey-server-windows-amd64.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: envkey-server-go
+          path: dist
+
+      - name: Start the binary and check /health
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="dist/${{ matrix.artifact }}"
+          chmod +x "$bin" 2>/dev/null || true
+          NODE_ENV=development \
+          COMMUNITY_AUTH_HASH=ci COMMUNITY_AUTH_DEV_ONLY=ci \
+          DATABASE_HOST=127.0.0.1 DATABASE_PORT=3306 DATABASE_NAME=ci \
+          DATABASE_CREDENTIALS_JSON='{"user":"ci","password":""}' \
+            "./$bin" -port 3111 -socket-port 3112 &
+          pid=$!
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3111/health; then
+              echo
+              kill "$pid" 2>/dev/null || true
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "server did not answer /health" >&2
+          kill "$pid" 2>/dev/null || true
+          exit 1

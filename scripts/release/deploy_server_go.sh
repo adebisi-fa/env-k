@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Install a verified envkey-server-go artifact (change server-go-port, 12.2).
+#
+#   scripts/release/deploy_server_go.sh <artifact> [install-dir]
+#
+# Verifies the .minisig next to the artifact against minisign-fork.pub, installs
+# the binary, runs `migrate`, and (START=1) starts it and waits for /health.
+# ALLOW_UNSIGNED=1 is a development escape hatch; production must leave it unset.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+ARTIFACT="${1:?usage: deploy_server_go.sh <artifact> [install-dir]}"
+INSTALL_DIR="${2:-/opt/envkey-server-go}"
+BIN_NAME="${BIN_NAME:-envkey-server-go}"
+PUBKEY="${MINISIGN_PUBKEY:-$(sed -n '2p' "$ROOT/minisign-fork.pub")}"
+PORT="${PORT:-3000}"
+SOCKET_PORT="${SOCKET_PORT:-3002}"
+
+if [ "${ALLOW_UNSIGNED:-}" != "1" ]; then
+  if [ ! -f "$ARTIFACT.minisig" ]; then
+    echo "error: $ARTIFACT.minisig missing; refusing unsigned deploy" >&2
+    exit 1
+  fi
+  minisign -Vm "$ARTIFACT" -P "$PUBKEY" >/dev/null
+  echo "signature verified: $ARTIFACT"
+else
+  echo "WARNING: ALLOW_UNSIGNED=1, skipping signature verification" >&2
+fi
+
+mkdir -p "$INSTALL_DIR"
+install -m 0755 "$ARTIFACT" "$INSTALL_DIR/$BIN_NAME"
+echo "installed $INSTALL_DIR/$BIN_NAME"
+
+# schema first: greenfield/adopt/increments, serialized with GET_LOCK
+"$INSTALL_DIR/$BIN_NAME" migrate
+echo "migrations applied"
+
+if [ "${START:-}" = "1" ]; then
+  setsid "$INSTALL_DIR/$BIN_NAME" -port "$PORT" -socket-port "$SOCKET_PORT" \
+    >"${LOG_FILE:-$INSTALL_DIR/server.log}" 2>&1 < /dev/null &
+  pid=$!
+  for _ in $(seq 1 30); do
+    if curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then
+      echo "started pid $pid (http :$PORT, socket :$SOCKET_PORT)"
+      exit 0
+    fi
+    sleep 1
+  done
+  echo "error: server did not answer /health" >&2
+  exit 1
+fi
