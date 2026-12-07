@@ -236,3 +236,27 @@ func (c *Ctx) CanManageRoleOf(currentUserID, targetOrgRoleID string) (*db.Object
 	}
 	return nil, currentRole, true
 }
+
+// canAuthorize reports whether the user is an active user (self-removal gate).
+func (c *Ctx) CanAuthorize(userID string) bool {
+	_, _, ok := c.authorizeUser(userID, []string{"orgUser", "cliUser"})
+	return ok
+}
+
+// AuthorizeActiveUser is the exported authorizeUser for callers outside this
+// package (active orgUser or cliUser with a resolvable org role).
+func (c *Ctx) AuthorizeActiveUser(userID string) (*db.Object, *db.Object, bool) {
+	return c.authorizeUser(userID, []string{"orgUser", "cliUser"})
+}
+
+// Nonzero reports whether a JSON number-like body value is non-zero.
+func Nonzero(v any) bool { return nonzero(v) }
+
+// BodyBool reports a boolean body value.
+func BodyBool(o *db.Object, k string) bool {
+	if o == nil {
+		return false
+	}
+	b, _ := o.Body[k].(bool)
+	return b
+}

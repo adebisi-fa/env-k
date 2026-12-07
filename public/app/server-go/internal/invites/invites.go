@@ -507,3 +507,62 @@ func orgSettingMs(org *db.Object, key string) int64 {
 	authSettings, _ := settings["auth"].(map[string]any)
 	return numOf(authSettings[key])
 }
+
+// RevokeInvite handles REVOKE_INVITE: removes the pending invitee and its
+// association rows, with the usual token/key cleanup.
+var RevokeInvite = graphaction.Handler{
+	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
+		var p struct {
+			Id string `json:"id"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return api.Err("invalid payload", 400)
+		}
+		ctx := graph.NewCtx(g)
+		_, currentRole, ok := ctx.AuthorizeActiveUser(c.UserID())
+		if !ok {
+			return api.Err("Unauthorized", 403)
+		}
+		invite := g[p.Id]
+		if invite == nil || bodyStr(invite, "type") != "invite" ||
+			bodyInt(invite, "acceptedAt") != 0 || bodyInt(invite, "expiresAt") <= c.Now {
+			return api.Err("Unauthorized", 403)
+		}
+		target := g[bodyStr(invite, "inviteeId")]
+		if target == nil {
+			return api.Err("Unauthorized", 403)
+		}
+		allManage, _ := currentRole.Body["canManageAllOrgRoles"].(bool)
+		allInvite, _ := currentRole.Body["canInviteAllOrgRoles"].(bool)
+		targetRole := bodyStr(target, "orgRoleId")
+		if !(allManage || listHasRole(currentRole.Body["canManageOrgRoleIds"], targetRole) ||
+			(bodyStr(invite, "invitedByUserId") == c.UserID() &&
+				(allInvite || listHasRole(currentRole.Body["canInviteOrgRoleIds"], targetRole)))) {
+			return api.Err("Unauthorized", 403)
+		}
+		return nil
+	},
+	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (graphaction.Result, error) {
+		var res graphaction.Result
+		var p struct {
+			Id string `json:"id"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return res, api.Err("invalid payload", 400)
+		}
+		inviteeID := bodyStr(g[p.Id], "inviteeId")
+		graph.NewCtx(g).DeleteUserGraph(inviteeID, now)
+		res.Items = db.Merge(res.Items, graph.DeleteUsersItems(c.OrgID(), []string{inviteeID}))
+		return res, nil
+	},
+}
+
+func listHasRole(v any, want string) bool {
+	list, _ := v.([]any)
+	for _, x := range list {
+		if s, ok := x.(string); ok && s == want {
+			return true
+		}
+	}
+	return false
+}

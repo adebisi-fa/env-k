@@ -180,3 +180,90 @@ var RenameUser = graphaction.Handler{
 		return res, nil
 	},
 }
+
+// DeleteOrg handles DELETE_ORG: erases every org row and its key material.
+var DeleteOrg = graphaction.Handler{
+	Authorize: func(c *api.Context, _ json.RawMessage, g map[string]*db.Object) error {
+		if !c.Auth.OrgPermissions["org_delete"] {
+			return api.Err("Unauthorized", 403)
+		}
+		return nil
+	},
+	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (graphaction.Result, error) {
+		var res graphaction.Result
+		orgID := c.OrgID()
+		for _, o := range g {
+			if o.Pkey == "billing" {
+				continue
+			}
+			res.Items.SoftDeleteKeys = append(res.Items.SoftDeleteKeys,
+				db.DbKey{Pkey: o.Pkey, Skey: o.Skey})
+		}
+		// the whole org's key material goes with it (the TS set-diff reduces to
+		// this for a full delete)
+		res.Items.HardDeleteScopes = append(res.Items.HardDeleteScopes,
+			db.Scope{Pkey: "encryptedKeys|" + orgID, PkeyPrefix: true},
+			db.Scope{Pkey: "encryptedBlobs|" + orgID, PkeyPrefix: true},
+			db.Scope{Pkey: "envkey|", PkeyPrefix: true})
+		return res, nil
+	},
+}
+
+// RemoveUser handles REMOVE_USER: removes or deactivates a user (self-removal or
+// org_manage_users over the target's role).
+var RemoveUser = graphaction.Handler{
+	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
+		var p struct {
+			Id string `json:"id"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return api.Err("invalid payload", 400)
+		}
+		if !canRemoveFromOrg(graph.NewCtx(g), c.UserID(), p.Id) {
+			return api.Err("Unauthorized", 403)
+		}
+		return nil
+	},
+	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (graphaction.Result, error) {
+		var res graphaction.Result
+		var p struct {
+			Id string `json:"id"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return res, api.Err("invalid payload", 400)
+		}
+		graph.NewCtx(g).DeleteUserGraph(p.Id, now)
+		res.Items = db.Merge(res.Items, graph.DeleteUsersItems(c.OrgID(), []string{p.Id}))
+		return res, nil
+	},
+}
+
+// canRemoveFromOrg mirrors authz.canRemoveFromOrg.
+func canRemoveFromOrg(ctx *graph.Ctx, currentUserID, targetUserID string) bool {
+	if !ctx.CanManageOrgUser(currentUserID, targetUserID) &&
+		!(currentUserID == targetUserID && ctx.CanAuthorize(currentUserID)) {
+		return false
+	}
+	target := ctx.G[targetUserID]
+	if target == nil {
+		return false
+	}
+	role := ctx.G[bodyStr(target, "orgRoleId")]
+	if role == nil {
+		return false
+	}
+	if isDefault, _ := role.Body["isDefault"].(bool); isDefault &&
+		bodyStr(role, "defaultName") == "Org Owner" &&
+		(graph.BodyBool(target, "isCreator") || graph.Nonzero(target.Body["inviteAcceptedAt"])) {
+		owners := 0
+		for _, u := range graph.GraphTypes(ctx.G)["orgUsers"] {
+			if bodyStr(u, "orgRoleId") == bodyStr(role, "id") {
+				owners++
+			}
+		}
+		if owners == 1 {
+			return false
+		}
+	}
+	return true
+}

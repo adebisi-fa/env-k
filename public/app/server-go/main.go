@@ -52,6 +52,8 @@ var graphActions = map[string]graphaction.Handler{
 	"DELETE_LOCAL_KEY":      envs.DeleteLocalKey,
 	"GENERATE_KEY":          envs.GenerateKey,
 	"RENAME_ORG":            orgs.RenameOrg,
+	"DELETE_ORG":            orgs.DeleteOrg,
+	"REMOVE_USER":           orgs.RemoveUser,
 	"RENAME_USER":           orgs.RenameUser,
 	"UPDATE_ORG_SETTINGS":   orgs.UpdateOrgSettings,
 	"SET_ORG_ALLOWED_IPS":   orgs.SetOrgAllowedIPs,
@@ -64,6 +66,7 @@ var graphActions = map[string]graphaction.Handler{
 	"REVOKE_DEVICE_GRANT":   devices.RevokeDeviceGrant,
 	"FORGET_DEVICE":         devices.ForgetDevice,
 	"CREATE_INVITE":         invites.CreateInvite,
+	"REVOKE_INVITE":         invites.RevokeInvite,
 	"LOAD_INVITE":           invites.LoadInvite,
 	"ACCEPT_INVITE":         invites.AcceptInvite,
 }
