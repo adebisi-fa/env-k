@@ -17,6 +17,7 @@ import (
 	"github.com/envkey/envkey/public/app/server-go/internal/graphaction"
 	"github.com/envkey/envkey/public/app/server-go/internal/register"
 	"github.com/envkey/envkey/public/app/server-go/internal/server"
+	"github.com/envkey/envkey/public/app/server-go/internal/sessions"
 )
 
 // graphActions are the ported graph actions, reachable both on their own and
@@ -31,6 +32,8 @@ var graphActions = map[string]graphaction.Handler{
 // routes maps action types (without the envkey/api/ prefix) to their handlers.
 var routes = map[string]api.Route{
 	"CREATE_EMAIL_VERIFICATION": {Handler: emailverify.Create},
+	"GET_SESSION":               {Authenticated: true, Handler: sessions.GetSession},
+	"CLEAR_TOKEN":               {Authenticated: true, Handler: sessions.ClearToken},
 	"REGISTER":                  {Handler: register.Register},
 	"BULK_GRAPH_ACTION":         {Authenticated: true, Handler: graphaction.Bulk(graphActions)},
 }

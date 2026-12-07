@@ -61,6 +61,8 @@ type Context struct {
 	// Host is the request Host without a default port; it is encoded into invite
 	// and device-grant tokens (extractIpHost).
 	Host string
+	// Status lets a handler override the 200 success status (GET_SESSION's 304).
+	Status int
 }
 
 // Handler runs an action and returns the response body plus the object-transaction

@@ -171,7 +171,11 @@ func handleAction(pool DB, env *api.Env, routes map[string]api.Route) http.Handl
 			writeError(w, http.StatusInternalServerError, "Error", err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, resp)
+		status := http.StatusOK
+		if c.Status != 0 {
+			status = c.Status
+		}
+		writeJSON(w, status, resp)
 	}
 }
 
