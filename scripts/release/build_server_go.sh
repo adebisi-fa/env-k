@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Cross-compile the Go API server (change server-go-port, task 12.1) and sign
+# every artifact with minisign.
+#
+#   scripts/release/build_server_go.sh
+#   VERSION=2.5.0 OUT_DIR=/tmp/server MINISIGN_SECRET_KEY=/path/to/minisign.key \
+#     scripts/release/build_server_go.sh
+#
+# Outputs <out>/envkey-server-<os>-<arch>[.exe], a .minisig next to each binary
+# when signed, and SHA256SUMS. The CI job is
+# .github/workflows/server-go-release.yml.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+PKG_DIR="$ROOT/public/app/server-go"
+OUT_DIR="${OUT_DIR:-$ROOT/dist/server-go}"
+VERSION="${VERSION:-$(git -C "$ROOT" describe --always --dirty 2>/dev/null || echo dev)}"
+TARGETS="${TARGETS:-linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64}"
+MINISIGN_SECRET_KEY="${MINISIGN_SECRET_KEY:-}"
+
+mkdir -p "$OUT_DIR"
+
+echo "building envkey-server $VERSION into $OUT_DIR"
+for target in $TARGETS; do
+  os="${target%/*}"
+  arch="${target#*/}"
+  ext=""
+  [ "$os" = "windows" ] && ext=".exe"
+  bin="$OUT_DIR/envkey-server-$os-$arch$ext"
+
+  echo "  $os/$arch"
+  (
+    cd "$PKG_DIR"
+    CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
+      go build -trimpath -ldflags "-s -w" -o "$bin" .
+  )
+
+  if [ -n "$MINISIGN_SECRET_KEY" ]; then
+    minisign -Sm "$bin" -s "$MINISIGN_SECRET_KEY" \
+      -t "envkey-server $VERSION $os/$arch"
+  fi
+done
+
+(
+  cd "$OUT_DIR"
+  sha256sum envkey-server-* > SHA256SUMS
+)
+
+if [ -n "$MINISIGN_SECRET_KEY" ]; then
+  echo "signed artifacts verified with:"
+  echo "  minisign -Vm <artifact> -P $(sed -n '2p' "$ROOT/minisign-fork.pub")"
+else
+  echo "MINISIGN_SECRET_KEY not set: artifacts built unsigned"
+fi

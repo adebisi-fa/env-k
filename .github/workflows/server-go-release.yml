@@ -1,0 +1,73 @@
+# Go API server release job (change server-go-port, task 12.1).
+#
+# Cross-compiles the portable server for linux/amd64+arm64, darwin/amd64+arm64
+# and windows/amd64, signs each binary with minisign and uploads the artifacts.
+#
+# Secret: SERVER_MINISIGN_SECRET_KEY = base64 of the minisign .sec file (same
+# fork signer as the desktop artifacts; public key is minisign-fork.pub). Without
+# the secret the job still builds and uploads unsigned binaries.
+#
+# HONESTY: like cli-parity.yml this workflow has never run on GitHub Actions;
+# task 12.1 is proven locally only (all five targets cross-compile, the linux
+# binary runs, and a throwaway key proves the sign/verify path). A green CI run
+# requires a push.
+name: server-go-release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version label for the artifact names (default: short sha)"
+        required: false
+        default: ""
+        type: string
+  push:
+    tags:
+      - "server-v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: cross-compile + sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache-dependency-path: public/app/server-go/go.sum
+
+      - name: Install minisign
+        run: sudo apt-get update && sudo apt-get install -y minisign
+
+      - name: Build + sign
+        env:
+          SERVER_MINISIGN_SECRET_KEY: ${{ secrets.SERVER_MINISIGN_SECRET_KEY }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -n "${SERVER_MINISIGN_SECRET_KEY:-}" ]; then
+            key="$(mktemp)"
+            printf '%s' "$SERVER_MINISIGN_SECRET_KEY" | base64 -d > "$key"
+            chmod 600 "$key"
+            export MINISIGN_SECRET_KEY="$key"
+          fi
+          VERSION="${VERSION:-${GITHUB_REF_NAME:-${GITHUB_SHA::12}}}"
+          TARGETS="linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64" \
+            scripts/release/build_server_go.sh
+          if [ -n "${MINISIGN_SECRET_KEY:-}" ]; then
+            for f in dist/server-go/envkey-server-*; do
+              case "$f" in *.minisig) continue ;; esac
+              minisign -Vm "$f" -P "$(sed -n '2p' minisign-fork.pub)"
+            done
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: envkey-server-go
+          path: dist/server-go/*
+          if-no-files-found: error

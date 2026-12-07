@@ -218,6 +218,15 @@
 ## 12. Packaging and cutover
 
 - [ ] 12.1 Add a cross-compile release job (`CGO_ENABLED=0`, win/mac-x64/mac-arm64/linux) producing the signed server binary + `.minisig`, and verify CI artifacts run on each target OS
+
+> Progress: `scripts/release/build_server_go.sh` cross-compiles linux/amd64 +
+> arm64, darwin/amd64 + arm64 and windows/amd64 with `CGO_ENABLED=0`, signs each
+> with minisign and writes SHA256SUMS; `.github/workflows/server-go-release.yml`
+> runs it on tags/workflow_dispatch (secret `SERVER_MINISIGN_SECRET_KEY`, same
+> fork signer as desktop). Verified locally: all five targets build, signatures
+> verify with a throwaway key, and the linux binary serves /health. Still open
+> for the checked criterion: the CI job has never run on GitHub Actions and the
+> macOS/Windows binaries have not been executed on their target OSes.
 - [ ] 12.2 Point deploy/release at the Go binary with a signature check and retire the webpack bundle from the shipped artifact (TS server retained as oracle), and verify a fresh deploy serves the full e2e suite green and the deploy docs are updated
 - [x] 12.3 Confirm the 66 unregistered cloud-only action types return 404 matching TS, and verify the unregistered-type fixture set diffs clean
 
