@@ -354,7 +354,8 @@ func queryOne(ctx context.Context, db DBTX, qs string, args []any) (*Object, err
 func scanGetRow(rows *sql.Rows) (*Object, error) {
 	var (
 		o                             Object
-		body, dataCol                 string
+		body                          string
+		dataCol                       sql.NullString
 		deletedAt, orderIndex         sql.NullInt64
 		secondaryIndex, tertiaryIndex sql.NullString
 	)
@@ -365,8 +366,8 @@ func scanGetRow(rows *sql.Rows) (*Object, error) {
 	if err := json.Unmarshal([]byte(body), &o.Body); err != nil {
 		return nil, err
 	}
-	if dataCol != "" {
-		o.Data = json.RawMessage(dataCol)
+	if dataCol.Valid {
+		o.Data = json.RawMessage(dataCol.String)
 	}
 	applyNulls(&o, deletedAt, orderIndex, secondaryIndex, tertiaryIndex)
 	return &o, nil
