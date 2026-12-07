@@ -67,6 +67,18 @@ case "$(uname -m)" in
    ;;
 esac
 
+# Only targets the release matrix builds: ARM64 ships for macOS only. Linux and
+# Windows ARM64 are future targets; fail closed here rather than requesting an
+# artifact that does not exist.
+case "${PLATFORM}/${ARCH}" in
+ linux/amd64|darwin/amd64|darwin/arm64|windows/amd64)
+   ;;
+ *)
+   echo "Error: unsupported target ${PLATFORM}/${ARCH} in this release. Supported targets: linux/amd64, darwin/amd64, darwin/arm64, windows/amd64." >&2
+   exit 1
+   ;;
+esac
+
 if [ -f /.dockerenv ] || grep -qs docker /proc/1/cgroup 2> /dev/null; then
   IS_DOCKER=true
 fi
