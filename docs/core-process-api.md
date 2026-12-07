@@ -473,20 +473,12 @@ State persistence (`local-state` writes) is the final-review fix.
 | Surface | Go behavior |
 | --- | --- |
 | `GET /alive` (19047), `GET /alive` (19049), `GET /v1-alive` | `200 {"cliVersion":"<CLI version>"}` |
+| `GET /v1-upgrade-status` | `200 {}` (no v1 upgrade state exists yet) |
 | `GET /stop` | `200 "Stopping local server..."`, then graceful listener shutdown; authenticated in token mode |
 | `GET /state` | authenticated; merges the persisted TS proc/account/client state (device keystore + `local-state`), supports `clientId`, `accountIdOrCliKey` and repeated `keys`; locked device → `200` `Client.lockedState` checked before `clientId`, then missing `clientId` → `400`. Fresh install with no keystore serves empty defaults (TS would generate a device key; documented gap) |
 | `POST /action` | authenticated; implements `SET_UI_LAST_SELECTED_URL`, `UPDATE_ENTRY_VAL`, `REFRESH_SESSION` (GET_SESSION + trust verification), `FETCH_ENVS` (API fetch + device-key/decryption), `COMMIT_ENVS` (encrypted UPDATE_ENVS + graph diffs + keyable verification). Other actions → `501 {"error":"Not implemented: action …","code":"not_implemented"}`. Every successful dispatch queues the TS-compatible `local-state` write |
 | `POST /log`, `POST /report-error` | authenticated support routes: append UI log batches to the desktop log file; spawn the installed CLI's error-report command |
 | `ws://...:19048` | authenticated push channel: `{"type":"diffs","diffs":…}` for `cli`/`v1` clients' final diffs (so an open UI sees another client's change), `{"type":"closing"}` on shutdown. The acting UI's own async actions are **not** pushed back — its HTTP response already carries the same diffs, and replaying them is not idempotent (`add /-`). Inbound frames are read and discarded (the TS registers no message handler). `update` (a full-state refetch trigger, not cosmetic), `envActionStatus` and `importStatus` are not emitted: the Go core does not port the background refresh loop that emits `update`, so account additions/removals from such a refresh won't reach the open UI until it reconnects |
-
-| Surface | Go behavior |
-| --- | --- |
-| `GET /alive` (19047), `GET /alive` (19049), `GET /v1-alive` | `200 {"cliVersion":"<CLI version>"}` |
-| `GET /v1-upgrade-status` | `200 {}` (no v1 upgrade state exists yet) |
-| `GET /stop` | `200 "Stopping local server..."`, then graceful listener shutdown |
-| `GET /state` | UA-authenticated; merges the persisted TS proc/account/client state (device keystore + `local-state`), supports `clientId`, `accountIdOrCliKey` and repeated `keys`; locked device → `200` `Client.lockedState` checked before `clientId`, then missing `clientId` → `400`. Fresh install with no keystore serves empty defaults (TS would generate a device key; documented gap) |
-| `POST /action` | UA-authenticated; implements `SET_UI_LAST_SELECTED_URL`, `UPDATE_ENTRY_VAL`, `REFRESH_SESSION` (GET_SESSION + trust verification), `FETCH_ENVS` (API fetch + device-key/decryption), `COMMIT_ENVS` (encrypted UPDATE_ENVS + graph diffs + keyable verification). Other actions → `501 {"error":"Not implemented: action …","code":"not_implemented"}` |
-| `ws://...:19048` | UA-authenticated push channel: `{"type":"diffs","diffs":…}` for `cli`/`v1` clients' final diffs (so an open UI sees another client's change), `{"type":"closing"}` on shutdown. The acting UI's own async actions are **not** pushed back — its HTTP response already carries the same diffs, and replaying them is not idempotent (`add /-`). Inbound frames are read and discarded (the TS registers no message handler). `update` (a full-state refetch trigger, not cosmetic), `envActionStatus` and `importStatus` are not emitted: the Go core does not port the background refresh loop that emits `update`, so account additions/removals from such a refresh won't reach the open UI until it reconnects |
 
 The state/action subset is trace-driven and proven by the committed desktop-UI
 recording + replay harness in `scripts/parity/ui_session/` (login/bootstrap →

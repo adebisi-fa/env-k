@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"sync"
 
 	"github.com/envkey/envkey/public/app/client/cli-go/internal/state"
@@ -142,14 +143,26 @@ func (p *persister) write() {
 	store.mu.Lock()
 	dk := store.deviceKey
 	configDir := store.configDir
-	snapshot := store.persistedStateLocked()
+	var plain []byte
+	var marshalErr error
+	// Marshal the snapshot while holding store.mu: actions mutate nested maps
+	// (orgUserAccounts, accountStates) in place under the same lock, so
+	// encoding shared state outside it is a data race. Only the immutable
+	// bytes leave the lock.
+	if dk != nil && dk.Key != "" && configDir != "" {
+		plain, marshalErr = json.Marshal(store.persistedStateLocked())
+	}
 	store.mu.Unlock()
 
 	// file_store.ts put(): no-op when the device key is missing or locked.
 	if dk == nil || dk.Key == "" || configDir == "" {
 		return
 	}
-	if err := state.WriteLocalState(configDir, dk, snapshot); err != nil {
+	if marshalErr != nil {
+		p.logf("core process persist: encoding local state: %v", marshalErr)
+		return
+	}
+	if err := state.WriteLocalStateBytes(configDir, dk, plain); err != nil {
 		p.logf("core process persist: %v", err)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/envkey/envkey/public/app/client/cli-go/internal/state"
@@ -132,6 +133,53 @@ func TestPersistCommitClearsPendingAfterRestart(t *testing.T) {
 	}
 	if got := pendingCount(readPersisted(t, dir), testUserID); got != 0 {
 		t.Fatalf("post-commit persisted pending = %d, want 0", got)
+	}
+}
+
+// Regression (final-review re-review): writes must not read shared state
+// outside store.mu. Actions mutate orgUserAccounts/accountStates nested maps
+// in place under that lock; encoding the snapshot after unlocking raced with
+// them (json marshal read vs mapassign) and could panic the core. Run with
+// `go test -race`.
+func TestPersistConcurrentActionAndWrite(t *testing.T) {
+	f := newTestFixture(t)
+	f.store.configDir = t.TempDir()
+	f.store.deviceKey = &state.DeviceKey{
+		Auth: "abcdefghijklmnopqrstuv",
+		Key:  "abcdefghijklmnopqrstuv",
+	}
+	p := newPersister(f.store, func(string, ...any) {})
+	p.start()
+	defer p.flush()
+
+	const iterations = 250
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < iterations; i++ {
+			// Same shape as handleAction: lock, mutate nested auth/account
+			// maps in place, unlock.
+			f.store.mu.Lock()
+			_, _ = f.store.refreshSession(testUserID, map[string]any{"omitGraphUpdatedAt": true}, nil, f.api)
+			f.store.mu.Unlock()
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < iterations; i++ {
+			p.write()
+		}
+	}()
+	wg.Wait()
+
+	// The writer produced a readable store with the latest auth state.
+	persisted, err := loadPersistedState(f.store.configDir, f.store.deviceKey)
+	if err != nil {
+		t.Fatalf("loading persisted state: %v", err)
+	}
+	if got := numberString(asMap(asMap(persisted["orgUserAccounts"])[testUserID])["lastAuthAt"]); got != "120" {
+		t.Fatalf("persisted lastAuthAt = %q, want 120", got)
 	}
 }
 

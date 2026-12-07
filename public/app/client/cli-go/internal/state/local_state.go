@@ -107,6 +107,17 @@ func WriteLocalState(dir string, dk *DeviceKey, value any) error {
 	if err != nil {
 		return fmt.Errorf("encoding local state: %w", err)
 	}
+	return WriteLocalStateBytes(dir, dk, plain)
+}
+
+// WriteLocalStateBytes is WriteLocalState for an already-encoded JSON state.
+// The core process marshals its snapshot while holding the state lock (the
+// maps are mutated in place by actions) and passes the bytes here, so the
+// shared state is never read outside that lock.
+func WriteLocalStateBytes(dir string, dk *DeviceKey, plain []byte) error {
+	if dk == nil || dk.Key == "" {
+		return ErrLocked
+	}
 	encrypted, err := json.Marshal(crypto.EncryptSymmetric(plain, []byte(dk.Key)))
 	if err != nil {
 		return fmt.Errorf("encoding encrypted local state: %w", err)

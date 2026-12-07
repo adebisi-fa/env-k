@@ -464,7 +464,9 @@ npm `conf` 7.1.2 (`public/app/package.json: "conf": "^7.1.2"`) with
 `{nonce,data}`: NaCl secretbox over `JSON.stringify(persistedState)` with key
 `sha256(deviceKey.key)`. `STATE_PERSISTENCE_KEYS` keeps
 `orgUserAccounts`, `defaultAccountId`, `defaultDeviceName`, locks, and other
-non-UI state; `clientStates`/`accountStates` are not persisted.
+non-UI state; each `accountStates` entry is persisted reduced to
+`pendingEnvUpdates`, `pendingEnvsUpdatedAt` and `pendingInvites`, while
+`clientStates` is not persisted.
 
 `whoami` reads only `orgUserAccounts[<id>]` (`email`, `deviceName`, `userId`,
 `orgId`, `orgName`, `hostUrl`, `token` presence), `defaultAccountId`, and
