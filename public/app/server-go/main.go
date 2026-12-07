@@ -13,6 +13,7 @@ import (
 	"github.com/envkey/envkey/public/app/server-go/internal/apps"
 	"github.com/envkey/envkey/public/app/server-go/internal/blob"
 	"github.com/envkey/envkey/public/app/server-go/internal/blocks"
+	"github.com/envkey/envkey/public/app/server-go/internal/cliusers"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
 	"github.com/envkey/envkey/public/app/server-go/internal/devices"
 	"github.com/envkey/envkey/public/app/server-go/internal/emailverify"
@@ -53,7 +54,11 @@ var graphActions = map[string]graphaction.Handler{
 	"GENERATE_KEY":          envs.GenerateKey,
 	"RENAME_ORG":            orgs.RenameOrg,
 	"DELETE_ORG":            orgs.DeleteOrg,
-	"REMOVE_USER":           orgs.RemoveUser,
+	"REMOVE_FROM_ORG":       orgs.RemoveUser,
+	"UPDATE_USER_ROLE":      orgs.UpdateUserRole,
+	"CREATE_CLI_USER":       cliusers.CreateCliUser,
+	"RENAME_CLI_USER":       cliusers.RenameCliUser,
+	"DELETE_CLI_USER":       cliusers.DeleteCliUser,
 	"RENAME_USER":           orgs.RenameUser,
 	"UPDATE_ORG_SETTINGS":   orgs.UpdateOrgSettings,
 	"SET_ORG_ALLOWED_IPS":   orgs.SetOrgAllowedIPs,
@@ -78,6 +83,7 @@ var routes = map[string]api.Route{
 	"CLEAR_TOKEN":               {Authenticated: true, Handler: sessions.ClearToken},
 	"CLEAR_USER_TOKENS":         {Authenticated: true, Handler: sessions.ClearUserTokens},
 	"CLEAR_ORG_TOKENS":          {Authenticated: true, Handler: sessions.ClearOrgTokens},
+	"AUTHENTICATE_CLI_KEY":      {Handler: cliusers.AuthenticateCliKey},
 	"CHECK_ENVKEY":              {Handler: fetch.CheckEnvkey},
 	"REGISTER":                  {Handler: register.Register},
 	"BULK_GRAPH_ACTION":         {Authenticated: true, Handler: graphaction.Bulk(graphActions)},

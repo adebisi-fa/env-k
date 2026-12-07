@@ -267,3 +267,141 @@ func canRemoveFromOrg(ctx *graph.Ctx, currentUserID, targetUserID string) bool {
 	}
 	return true
 }
+
+// UpdateUserRole handles UPDATE_USER_ROLE: changes the target's org role, drops
+// grants/groups when switching to an auto-app-role, removes orphaned local keys,
+// and drops the recovery key when the role loses org_generate_recovery_key.
+var UpdateUserRole = graphaction.Handler{
+	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
+		var p struct {
+			Id        string `json:"id"`
+			OrgRoleId string `json:"orgRoleId"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return api.Err("invalid payload", 400)
+		}
+		if !canUpdateUserRole(graph.NewCtx(g), g, c.UserID(), p.Id, p.OrgRoleId) {
+			return api.Err("Unauthorized", 403)
+		}
+		return nil
+	},
+	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (graphaction.Result, error) {
+		var res graphaction.Result
+		var p struct {
+			Id        string `json:"id"`
+			OrgRoleId string `json:"orgRoleId"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return res, api.Err("invalid payload", 400)
+		}
+		byType := graph.GraphTypes(g)
+		target := g[p.Id]
+		oldRole := g[bodyStr(target, "orgRoleId")]
+		newRole := g[p.OrgRoleId]
+
+		var deleteIDs []string
+		if bodyStr(oldRole, "autoAppRoleId") == "" && bodyStr(newRole, "autoAppRoleId") != "" {
+			for _, grant := range byType["appUserGrants"] {
+				if bodyStr(grant, "userId") == p.Id {
+					deleteIDs = append(deleteIDs, bodyStr(grant, "id"))
+				}
+			}
+			for _, m := range byType["groupMemberships"] {
+				if bodyStr(m, "objectId") == p.Id {
+					deleteIDs = append(deleteIDs, bodyStr(m, "id"))
+				}
+			}
+			for _, ag := range byType["appGroupUsers"] {
+				if bodyStr(ag, "userId") == p.Id {
+					deleteIDs = append(deleteIDs, bodyStr(ag, "id"))
+				}
+			}
+		}
+
+		next := graph.Replace(g, p.Id)
+		next.Body["orgRoleId"] = p.OrgRoleId
+		next.Body["orgRoleUpdatedAt"] = now
+		next.Body["updatedAt"] = now
+		next.UpdatedAt = now
+		g[p.Id] = next
+
+		// orphaned local keys: keys whose app is no longer accessible
+		for _, lk := range byType["localKeys"] {
+			if bodyStr(lk, "userId") != p.Id {
+				continue
+			}
+			if graph.NewCtx(g).AppRoleForUser(bodyStr(lk, "appId"), p.Id) == nil {
+				deleteIDs = append(deleteIDs, bodyStr(lk, "id"))
+			}
+		}
+		if oldPerms := graph.NewCtx(g).OrgPermissions(bodyStr(oldRole, "id")); oldPerms["org_generate_recovery_key"] &&
+			!graph.NewCtx(g).OrgPermissions(p.OrgRoleId)["org_generate_recovery_key"] {
+			for _, rk := range byType["recoveryKeys"] {
+				if bodyStr(rk, "userId") == p.Id && rk.DeletedAt == nil {
+					deleteIDs = append(deleteIDs, bodyStr(rk, "id"))
+				}
+			}
+		}
+		graph.DeleteGraphObjects(g, deleteIDs, now)
+		return res, nil
+	},
+}
+
+// canUpdateUserRole mirrors authz.canUpdateUserRole.
+func canUpdateUserRole(ctx *graph.Ctx, g map[string]*db.Object, currentUserID, targetID, newOrgRoleID string) bool {
+	_, currentRole, ok := ctx.AuthorizeActiveUser(currentUserID)
+	if !ok {
+		return false
+	}
+	target := g[targetID]
+	if target == nil {
+		return false
+	}
+	newRole := g[newOrgRoleID]
+	if newRole == nil || bodyStr(newRole, "type") != "orgRole" {
+		return false
+	}
+	managePerm := "org_manage_users"
+	if bodyStr(target, "type") == "cliUser" {
+		managePerm = "org_manage_cli_users"
+	}
+	perms := ctx.OrgPermissions(bodyStr(currentRole, "id"))
+	allManage, _ := currentRole.Body["canManageAllOrgRoles"].(bool)
+	allInvite, _ := currentRole.Body["canInviteAllOrgRoles"].(bool)
+	oldRole := bodyStr(target, "orgRoleId")
+	can := perms[managePerm] &&
+		(allManage || listHas(currentRole.Body["canManageOrgRoleIds"], oldRole)) &&
+		(allManage || listHas(currentRole.Body["canManageOrgRoleIds"], newOrgRoleID) ||
+			allInvite || listHas(currentRole.Body["canInviteOrgRoleIds"], newOrgRoleID))
+	if !can {
+		return false
+	}
+	// cannot remove the last remaining human owner
+	if bodyStr(target, "type") == "orgUser" &&
+		(graph.BodyBool(target, "isCreator") || graph.Nonzero(target.Body["inviteAcceptedAt"])) {
+		role := g[oldRole]
+		if isDefault, _ := role.Body["isDefault"].(bool); isDefault &&
+			bodyStr(role, "defaultName") == "Org Owner" {
+			owners := 0
+			for _, u := range graph.GraphTypes(g)["orgUsers"] {
+				if bodyStr(u, "orgRoleId") == bodyStr(role, "id") {
+					owners++
+				}
+			}
+			if owners == 1 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func listHas(v any, want string) bool {
+	list, _ := v.([]any)
+	for _, x := range list {
+		if s, ok := x.(string); ok && s == want {
+			return true
+		}
+	}
+	return false
+}
