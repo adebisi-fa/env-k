@@ -23,6 +23,17 @@ func GraphTypes(g map[string]*db.Object) ByType {
 	return byType
 }
 
+// ActiveGraph drops soft-deleted objects (getActiveGraph).
+func ActiveGraph(g map[string]*db.Object) map[string]*db.Object {
+	out := make(map[string]*db.Object, len(g))
+	for id, o := range g {
+		if o.DeletedAt == nil {
+			out[id] = o
+		}
+	}
+	return out
+}
+
 // Org returns the single org object (grouped.orgs[0]).
 func (b ByType) Org() *db.Object {
 	if o := b["orgs"]; len(o) > 0 {

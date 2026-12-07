@@ -306,6 +306,11 @@ func Merge(a, b ObjectTransactionItems) ObjectTransactionItems {
 	a.Puts = append(a.Puts, b.Puts...)
 	a.SoftDeleteKeys = append(a.SoftDeleteKeys, b.SoftDeleteKeys...)
 	a.HardDeleteKeys = append(a.HardDeleteKeys, b.HardDeleteKeys...)
+	a.SoftDeleteScopes = append(a.SoftDeleteScopes, b.SoftDeleteScopes...)
+	a.HardDeleteScopes = append(a.HardDeleteScopes, b.HardDeleteScopes...)
+	a.HardDeleteSecondaryIndexScopes = append(a.HardDeleteSecondaryIndexScopes, b.HardDeleteSecondaryIndexScopes...)
+	a.HardDeleteTertiaryIndexScopes = append(a.HardDeleteTertiaryIndexScopes, b.HardDeleteTertiaryIndexScopes...)
+	a.OrderUpdateScopes = append(a.OrderUpdateScopes, b.OrderUpdateScopes...)
 	a.Updates = append(a.Updates, b.Updates...)
 	return a
 }

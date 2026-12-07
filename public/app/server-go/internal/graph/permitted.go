@@ -12,7 +12,7 @@ import "github.com/envkey/envkey/public/app/server-go/internal/db"
 // ported). The permitted-graph fixture contains none, so parity holds until one
 // appears — add them together with the authz port.
 func (c *Ctx) PermittedObjects(userID, deviceID string) []*db.Object {
-	byType := GraphTypes(c.G)
+	byType := GraphTypes(ActiveGraph(c.G))
 
 	user := c.G[userID]
 	var orgRole *db.Object

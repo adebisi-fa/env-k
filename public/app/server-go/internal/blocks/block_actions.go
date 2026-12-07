@@ -7,6 +7,8 @@ import (
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
 	"github.com/envkey/envkey/public/app/server-go/internal/graph"
 	"github.com/envkey/envkey/public/app/server-go/internal/graphaction"
+	"github.com/envkey/envkey/public/app/server-go/internal/graphkey"
+	"github.com/envkey/envkey/public/app/server-go/internal/uid"
 )
 
 // RenameBlock handles RENAME_BLOCK: blocks_rename, or app_rename on every
@@ -76,6 +78,60 @@ var UpdateBlockSettings = graphaction.Handler{
 		block.Body["updatedAt"] = now
 		block.UpdatedAt = now
 		g[p.Id] = block
+		return res, nil
+	},
+}
+
+// ConnectBlock handles CONNECT_BLOCK: the appBlock association. The
+// encryptedKeysScope set-diff is deferred (see DeleteApp).
+var ConnectBlock = graphaction.Handler{
+	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
+		var p struct {
+			AppId   string `json:"appId"`
+			BlockId string `json:"blockId"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return api.Err("invalid payload", 400)
+		}
+		ctx := graph.NewCtx(g)
+		if g[p.AppId] == nil || g[p.BlockId] == nil {
+			return api.Err("Unauthorized", 403)
+		}
+		if ctx.AppBlocks[p.AppId+"|"+p.BlockId] != nil {
+			return api.Err("Unauthorized", 403)
+		}
+		if !ctx.HasOrgPermission(c.UserID(), "blocks_manage_connections_permitted") ||
+			!ctx.EnvParentPermissions(p.AppId, c.UserID())["app_manage_blocks"] {
+			return api.Err("Unauthorized", 403)
+		}
+		for _, env := range ctx.ConnectedBlockEnvironmentsForApp(p.AppId, p.BlockId, "", "") {
+			if !ctx.EnvironmentPermissions(bodyStr(env, "id"), c.UserID())["write"] {
+				return api.Err("Unauthorized", 403)
+			}
+		}
+		return nil
+	},
+	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (graphaction.Result, error) {
+		var res graphaction.Result
+		var p struct {
+			AppId      string `json:"appId"`
+			BlockId    string `json:"blockId"`
+			OrderIndex any    `json:"orderIndex"`
+			ImportId   string `json:"importId"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return res, api.Err("invalid payload", 400)
+		}
+		id := uid.New()
+		body := map[string]any{
+			"type": "appBlock", "id": id, "appId": p.AppId, "blockId": p.BlockId,
+			"orderIndex": p.OrderIndex, "createdAt": now, "updatedAt": now,
+		}
+		if p.ImportId != "" {
+			body["importId"] = p.ImportId
+		}
+		graph.Put(g, graphkey.AppBlock(c.OrgID(), p.AppId, p.BlockId, id), body, now)
+		res.HandlerContext = map[string]any{"type": "CONNECT_BLOCK", "createdId": id}
 		return res, nil
 	},
 }

@@ -29,10 +29,12 @@ import (
 // inside a BULK_GRAPH_ACTION.
 var graphActions = map[string]graphaction.Handler{
 	"CREATE_APP":            apps.CreateApp,
+	"DELETE_APP":            apps.DeleteApp,
 	"RENAME_APP":            apps.RenameApp,
 	"UPDATE_APP_SETTINGS":   apps.UpdateAppSettings,
 	"SET_APP_ALLOWED_IPS":   apps.SetAppAllowedIPs,
 	"CREATE_BLOCK":          blocks.CreateBlock,
+	"CONNECT_BLOCK":         blocks.ConnectBlock,
 	"RENAME_BLOCK":          blocks.RenameBlock,
 	"UPDATE_BLOCK_SETTINGS": blocks.UpdateBlockSettings,
 	"CREATE_ENVIRONMENT":    envs.CreateEnvironment,
