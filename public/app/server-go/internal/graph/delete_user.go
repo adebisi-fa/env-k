@@ -109,8 +109,11 @@ func (c *Ctx) DeleteUserGraph(userID string, now int64) []string {
 	if rk := activeRecoveryKeyForUser(c.G, userID); rk != nil {
 		deleteIDs = append(deleteIDs, bodyStr(rk, "id"))
 	}
+	// unaccepted grants the user issued go away unconditionally (graph.ts
+	// pendingOrExpiredGranterDeviceGrants). Accepted grants stay: the device's
+	// trust chain still points at them.
 	for _, dg := range byType["deviceGrants"] {
-		if bodyStr(dg, "grantedByUserId") == userID || bodyStr(dg, "granteeId") == userID {
+		if bodyStr(dg, "grantedByUserId") == userID && !nonzero(dg.Body["acceptedAt"]) {
 			deleteIDs = append(deleteIDs, bodyStr(dg, "id"))
 		}
 	}
@@ -146,6 +149,23 @@ func (c *Ctx) DeleteUserGraph(userID string, now int64) []string {
 				deviceLike++
 			}
 		}
+		// graph.ts also drops the user's invites and grants issued to them
+		// when nothing still depends on their pubkey.
+		inviteCount := 0
+		for _, inv := range byType["invites"] {
+			if bodyStr(inv, "inviteeId") == userID && !nonzero(inv.Body["acceptedAt"]) {
+				deleteIDs = append(deleteIDs, bodyStr(inv, "id"))
+				inviteCount++
+			}
+		}
+		for _, dg := range byType["deviceGrants"] {
+			if bodyStr(dg, "granteeId") == userID && !nonzero(dg.Body["acceptedAt"]) {
+				deleteIDs = append(deleteIDs, bodyStr(dg, "id"))
+				deviceLike++
+			}
+		}
+		userCount += inviteCount
+		deviceLike += inviteCount
 	} else {
 		next := Replace(c.G, userID)
 		next.Body["deactivatedAt"] = now

@@ -9,6 +9,8 @@ TARGET = os.environ.get("TARGET", "http://127.0.0.1:3014")
 LOG_PATH = os.environ.get("LOG", "/tmp/opencode/proxy-bodies.log")
 LOG = open(LOG_PATH, "a", buffering=1)
 LAST_ORG = {"id": ""}
+import threading
+DUMP_LOCK = threading.Lock()
 INTEREST = {"envkey/api/UPDATE_ENVS", "envkey/api/CREATE_INVITE",
             "envkey/api/ACCEPT_INVITE", "envkey/api/UPDATE_USER_ROLE",
             "envkey/api/LOAD_INVITE", "envkey/api/FETCH_ENVS"}
@@ -65,6 +67,7 @@ class H(http.server.BaseHTTPRequestHandler):
                             q = ("SELECT pkey, skey, JSON_EXTRACT(body,'$.encryptedById'), FROM_UNIXTIME(createdAt/1000) FROM objects WHERE pkey LIKE 'encryptedKeys|%s%%'"
                                  % org)
                             try:
+                              with DUMP_LOCK:
                                 out = subprocess.run(["docker","exec","envkey_community_mysql8",
                                     "mysql","-u","root","envkey_development_community","-N","-e",q],
                                     capture_output=True, text=True, timeout=10).stdout
@@ -99,7 +102,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_DELETE(self): self._forward("DELETE")
     def log_message(self, *a): pass
 
-httpd = http.server.HTTPServer(("0.0.0.0", 2997), H)
+httpd = http.server.ThreadingHTTPServer(("0.0.0.0", 2997), H)
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 ctx.load_cert_chain("/tmp/opencode/nginx-go/certs/localhost.pem", "/tmp/opencode/nginx-go/certs/localhost-key.pem")
 httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)

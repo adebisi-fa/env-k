@@ -258,7 +258,7 @@ func canRemoveFromOrg(ctx *graph.Ctx, currentUserID, targetUserID string) bool {
 		(graph.BodyBool(target, "isCreator") || graph.Nonzero(target.Body["inviteAcceptedAt"])) {
 		owners := 0
 		for _, u := range graph.GraphTypes(ctx.G)["orgUsers"] {
-			if bodyStr(u, "orgRoleId") == bodyStr(role, "id") {
+			if graph.ActiveOrgUser(u) && bodyStr(u, "orgRoleId") == bodyStr(role, "id") {
 				owners++
 			}
 		}
@@ -413,7 +413,7 @@ func canUpdateUserRole(ctx *graph.Ctx, g map[string]*db.Object, currentUserID, t
 			bodyStr(role, "defaultName") == "Org Owner" {
 			owners := 0
 			for _, u := range graph.GraphTypes(g)["orgUsers"] {
-				if bodyStr(u, "orgRoleId") == bodyStr(role, "id") {
+				if graph.ActiveOrgUser(u) && bodyStr(u, "orgRoleId") == bodyStr(role, "id") {
 					owners++
 				}
 			}

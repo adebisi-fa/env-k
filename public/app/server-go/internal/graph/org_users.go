@@ -112,6 +112,24 @@ func (c *Ctx) SignedByIDs(deviceID string, nonLocal bool) []string {
 	return ids
 }
 
+// ActiveOrgUser mirrors getActiveOrgUsers membership: not deleted, not
+// deactivated, and accepted (or the creator).
+func ActiveOrgUser(o *db.Object) bool {
+	if o == nil || (o.DeletedAt != nil && *o.DeletedAt != 0) {
+		return false
+	}
+	if nonzero(o.Body["deactivatedAt"]) {
+		return false
+	}
+	return bodyBool(o, "isCreator") || nonzero(o.Body["inviteAcceptedAt"])
+}
+
+// ActiveOrgUserDevice mirrors getActiveOrgUserDevicesByUserId membership.
+func ActiveOrgUserDevice(o *db.Object) bool {
+	return o != nil && (o.DeletedAt == nil || *o.DeletedAt == 0) &&
+		!nonzero(o.Body["deactivatedAt"])
+}
+
 // DeviceIsImmediatelyDeletable mirrors getDeviceIsImmediatelyDeletable: nothing
 // (envs, locals, keyable objects) still encrypted or signed by the device.
 func (c *Ctx) DeviceIsImmediatelyDeletable(deviceID string) bool {
@@ -198,14 +216,14 @@ func (c *Ctx) CanRevokeDevice(currentUserID, deviceID string) bool {
 	if isDefault, _ := role.Body["isDefault"].(bool); isDefault && bodyStr(role, "defaultName") == "Org Owner" {
 		owners := 0
 		for _, u := range GraphTypes(c.G)["orgUsers"] {
-			if bodyStr(u, "orgRoleId") == bodyStr(role, "id") {
+			if ActiveOrgUser(u) && bodyStr(u, "orgRoleId") == bodyStr(role, "id") {
 				owners++
 			}
 		}
 		if owners == 1 {
 			devices := 0
 			for _, d := range GraphTypes(c.G)["orgUserDevices"] {
-				if bodyStr(d, "userId") == bodyStr(targetUser, "id") && d.DeletedAt == nil {
+				if bodyStr(d, "userId") == bodyStr(targetUser, "id") && ActiveOrgUserDevice(d) {
 					devices++
 				}
 			}

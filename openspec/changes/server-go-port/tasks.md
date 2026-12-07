@@ -120,12 +120,25 @@
 > run-to-run. The user-scope set-diff (`CurrentKeys`/`DiffKeys`) is wired into
 > UPDATE_USER_ROLE.
 >
+> remove-user fix (traced with client-side trust instrumentation): Go's
+> `DeleteUserGraph` deleted *every* device grant touching the user and counted
+> deactivated users as owners. TS only deletes **unaccepted** grants the user
+> issued (and, on immediate deletion, unaccepted invites/grants issued to
+> them); accepted grants must survive because the device's trust chain points
+> at them. It also counts owners from `getActiveOrgUsers` (active + accepted or
+> creator), so a deactivated owner must not make the last owner removable. Go
+> now matches in `DeleteUserGraph`, `canRemoveFromOrg`, `canUpdateUserRole` and
+> `canRevokeDevice` (`ActiveOrgUser`/`ActiveOrgUserDevice`). Verified: orgs
+> 6/6 green (including remove user, all self/other/CLI/owner removal cases).
+> `pubkeyRevocationRequests` remain unported but are dead in current TS (the
+> creating code is commented out; the only enabled assertion is "none created
+> when immediately revocable", which holds).
+>
 > e2e gate progress (measured suite by suite): green are envs (21/21),
 > firewall (4/4), devices (2/2), keyable_parents (6/6), recovery_keys (1/1),
-> invites (3/3) and apps (all, incl. delete + manage access). orgs is 5/6
-> (delete org/rename user/settings/rename/update role green; remove-user needs
-> the pubkey-revocation subsystem), blocks 4/5 (block keyable parents), and
-> cli_users/logs/import_export_archive remain.
+> invites (3/3), apps (all, incl. delete + manage access) and orgs (6/6);
+> blocks 4/5 (block keyable parents), and cli_users/logs/import_export_archive
+> remain. No rbac suite exists in the vendored tests, so 4.2 stays open.
 
 ## 7. Envkey fetch hot path (C6)
 
