@@ -21,6 +21,7 @@ import (
 	"github.com/envkey/envkey/public/app/server-go/internal/graphaction"
 	"github.com/envkey/envkey/public/app/server-go/internal/invites"
 	"github.com/envkey/envkey/public/app/server-go/internal/orgs"
+	"github.com/envkey/envkey/public/app/server-go/internal/recovery"
 	"github.com/envkey/envkey/public/app/server-go/internal/register"
 	"github.com/envkey/envkey/public/app/server-go/internal/server"
 	"github.com/envkey/envkey/public/app/server-go/internal/sessions"
@@ -43,6 +44,9 @@ var graphActions = map[string]graphaction.Handler{
 	"CREATE_ENVIRONMENT":    envs.CreateEnvironment,
 	"CREATE_SERVER":         envs.CreateServer,
 	"CREATE_LOCAL_KEY":      envs.CreateLocalKey,
+	"CREATE_RECOVERY_KEY":   recovery.CreateRecoveryKey,
+	"LOAD_RECOVERY_KEY":     recovery.LoadRecoveryKey,
+	"REDEEM_RECOVERY_KEY":   recovery.RedeemRecoveryKey,
 	"DELETE_LOCAL_KEY":      envs.DeleteLocalKey,
 	"GENERATE_KEY":          envs.GenerateKey,
 	"RENAME_ORG":            orgs.RenameOrg,
