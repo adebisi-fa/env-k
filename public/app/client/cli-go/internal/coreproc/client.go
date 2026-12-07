@@ -15,12 +15,16 @@ import (
 	"github.com/envkey/envkey/public/app/client/cli-go/internal/state"
 )
 
-const (
-	// CLIVersion is the frozen oracle version the CLI reports to the core
-	// process and to the desktop shell (`--version`, `/alive`). The Go binary
-	// is a drop-in replacement for 2.5.0 behavior.
-	CLIVersion = "2.5.0"
-)
+// CLIVersion is the frozen oracle version the CLI reports to the core
+// process and to the desktop shell (`--version`, `/alive`). The Go binary is a
+// drop-in replacement for 2.5.0 behavior.
+//
+// It is a var, not a const, so release builds can stamp it with
+// `-ldflags -X .../internal/coreproc.CLIVersion=<ver>`. The literal below
+// stays the single source of the release version:
+// scripts/release/build_cli_artifacts.sh parses it, and the release workflow
+// derives artifact names from it.
+var CLIVersion = "2.5.0"
 
 // Action is Client.Action.ClientAction / Api.Action.EnvkeyAction.
 type Action struct {

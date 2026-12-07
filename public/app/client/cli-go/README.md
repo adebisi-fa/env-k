@@ -314,6 +314,55 @@ Scoped parity gaps and decisions:
 - **`--json` table/list quirks.** `rbac app-roles --json` mirrors the TS array
   spread (`{"ok":true,"0":{...},"1":{...}}`); no fixture covers that form.
 
+## Release artifacts (task 5.1)
+
+`scripts/release/build_cli_artifacts.sh` builds, signs and verifies the four
+release targets: `windows/amd64`, `darwin/amd64`, `darwin/arm64`,
+`linux/amd64`. Every build sets `CGO_ENABLED=0`; each archive contains only the
+static binary `envk` (`envk.exe` on Windows) at its root:
+
+```
+envk_<ver>_<os>_<arch>.tar.gz
+envk_<ver>_<os>_<arch>.tar.gz.minisig
+```
+
+**Version.** `<ver>` is `coreproc.CLIVersion` in
+`internal/coreproc/client.go` (2.5.0, frozen for TS-oracle parity; the
+fork-line bump is a separate, deferred decision). That literal is the single
+source: the script parses it and stamps it with
+`-ldflags -X .../internal/coreproc.CLIVersion=<ver>`, and the release workflow
+refuses a `cli-v<ver>` tag that disagrees with it.
+
+**Build/sign locally** (fork key at `~/.minisign-envk/envk-fork.sec`, mode
+0600, empty passphrase — never commit or copy it into the repo):
+
+```
+MINISIGN_SECRET_KEY_FILE=~/.minisign-envk/envk-fork.sec \
+  scripts/release/build_cli_artifacts.sh        # all four -> dist/
+# one target:
+MINISIGN_SECRET_KEY_FILE=~/.minisign-envk/envk-fork.sec \
+  scripts/release/build_cli_artifacts.sh --target linux/amd64 --out /tmp/envk-release
+```
+
+Signing is mandatory and fails closed: without a key the script exits before
+building, and a failed signature verification leaves nothing in `--out`.
+
+**Verify a download** against the committed fork public key:
+
+```
+minisign -V -p minisign-fork.pub -m envk_2.5.0_linux_amd64.tar.gz
+tar -xzf envk_2.5.0_linux_amd64.tar.gz envk
+./envk --version        # 2.5.0
+```
+
+**CI** — `.github/workflows/cli-release.yml`: tag push `cli-v<ver>` or manual
+dispatch. Required repository secret `MINISIGN_SECRET_KEY` = the fork secret
+key file content; when absent the build leg fails before building (a red run,
+never an unsigned artifact). All four targets cross-compile on `ubuntu-latest`;
+only linux is executed (`--version` plus the full-corpus parity gate).
+Windows/macOS execution is PENDING-HOST and proven statically instead (archive
+layout, `file` format, `go version -m` GOOS/GOARCH/`CGO_ENABLED=0`).
+
 ## TS state compatibility (exact)
 
 TS sources: `public/app/core/src/lib/client_store/{file_store,key_store,index}.ts`,
