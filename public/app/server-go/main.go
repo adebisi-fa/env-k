@@ -12,6 +12,7 @@ import (
 	"github.com/envkey/envkey/public/app/server-go/internal/api"
 	"github.com/envkey/envkey/public/app/server-go/internal/apps"
 	"github.com/envkey/envkey/public/app/server-go/internal/blob"
+	"github.com/envkey/envkey/public/app/server-go/internal/blocks"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
 	"github.com/envkey/envkey/public/app/server-go/internal/devices"
 	"github.com/envkey/envkey/public/app/server-go/internal/emailverify"
@@ -26,6 +27,8 @@ import (
 // inside a BULK_GRAPH_ACTION.
 var graphActions = map[string]graphaction.Handler{
 	"CREATE_APP":          apps.CreateApp,
+	"CREATE_BLOCK":        blocks.CreateBlock,
+	"CREATE_ENVIRONMENT":  envs.CreateEnvironment,
 	"FETCH_ENVS":          blob.FetchEnvs,
 	"UPDATE_ENVS":         envs.UpdateEnvs,
 	"CREATE_DEVICE_GRANT": devices.CreateDeviceGrant,
