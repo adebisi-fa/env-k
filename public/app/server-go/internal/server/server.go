@@ -15,7 +15,9 @@ import (
 
 	"github.com/envkey/envkey/public/app/server-go/internal/api"
 	"github.com/envkey/envkey/public/app/server-go/internal/auth"
+	"github.com/envkey/envkey/public/app/server-go/internal/crypto"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
+	"github.com/envkey/envkey/public/app/server-go/internal/fetch"
 )
 
 // DB is the server's database surface: the health ping plus one transaction per
@@ -23,6 +25,7 @@ import (
 type DB interface {
 	PingContext(ctx context.Context) error
 	BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
 // actionPrefix is the wire namespace of API actions ("envkey/api/REGISTER").
@@ -36,7 +39,7 @@ func Handler(db DB, env *api.Env, routes map[string]api.Route) http.Handler {
 	mux.HandleFunc("GET /db-health", handleDBHealth(db))
 	mux.HandleFunc("GET /{$}", handleRoot)
 	mux.HandleFunc("/action", handleAction(db, env, routes))
-	mux.HandleFunc("/fetch", handleFetch)
+	mux.HandleFunc("/fetch", handleFetch(db))
 	// "/" is the least-specific pattern: it catches everything the routes above
 	// don't, including method mismatches — matching Express's finalhandler 404
 	// rather than net/http's default 405.
@@ -179,15 +182,104 @@ func handleAction(pool DB, env *api.Env, routes map[string]api.Route) http.Handl
 	}
 }
 
-func handleFetch(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodHead {
-		// HEAD /fetch: bare 404, no body, no content-type (matches the TS server).
-		w.WriteHeader(http.StatusNotFound)
-		return
+// handleFetch serves GET/HEAD /fetch: the envkey bearer read path. Mirrors the
+// TS fetch route + FETCH_ENVKEY handler for the non-block paths.
+func handleFetch(database DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		isHead := r.Method == http.MethodHead
+		notFound := func() {
+			if isHead {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			writeError(w, http.StatusNotFound, "Not found", "Not found")
+		}
+		envkeyIDPart := r.URL.Query().Get("envkeyIdPart")
+		if envkeyIDPart == "" || strings.Contains(envkeyIDPart, "-") {
+			notFound()
+			return
+		}
+		ctx := r.Context()
+		generatedEnvkey, err := db.GetDBBySecondaryIndex(ctx, database, envkeyIDPart, nil, "")
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Error", err.Error())
+			return
+		}
+		if generatedEnvkey == nil || generatedEnvkey.DeletedAt != nil ||
+			bodyStrOf(generatedEnvkey, "envkeyIdPartHash") != crypto.Sha256(envkeyIDPart) {
+			notFound()
+			return
+		}
+		if ips := anyStrings(generatedEnvkey.Body["allowedIps"]); ips != nil &&
+			!auth.IPMatchesAny(clientIP(r), ips) {
+			notFound()
+			return
+		}
+		keys, err := db.Query(ctx, database, db.QueryParams{Pkey: []string{"envkey|" + envkeyIDPart}})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Error", err.Error())
+			return
+		}
+		orgID := generatedEnvkey.Pkey
+		scopes := make([]string, 0, len(keys))
+		seen := map[string]bool{}
+		for i := range keys {
+			envParentID := bodyStrOf(&keys[i], "blockId")
+			if envParentID == "" {
+				envParentID = bodyStrOf(&keys[i], "envParentId")
+			}
+			scope := "env|" + envParentID + "|" + bodyStrOf(&keys[i], "environmentId") + "|env"
+			if !seen[scope] {
+				seen[scope] = true
+				scopes = append(scopes, scope)
+			}
+		}
+		var blobs []db.Object
+		if len(scopes) > 0 {
+			blobs, err = db.Query(ctx, database, db.QueryParams{
+				Pkey: []string{"encryptedBlobs|" + orgID}, Scope: scopes})
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "Error", err.Error())
+				return
+			}
+		}
+		byComposite := map[string]*db.Object{}
+		for i := range blobs {
+			byComposite[fetch.Composite(&blobs[i])] = &blobs[i]
+		}
+		response := fetch.Response(generatedEnvkey, keys, byComposite)
+		if isHead {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		writeJSON(w, http.StatusOK, response)
 	}
-	// The real fetch hot path lands in a later cluster; without an envkeyIdPart
-	// the TS server 404s with this envelope.
-	writeError(w, http.StatusNotFound, "Not found", "Not found")
+}
+
+func bodyStrOf(o *db.Object, k string) string {
+	if o == nil {
+		return ""
+	}
+	s, _ := o.Body[k].(string)
+	return s
+}
+
+// anyStrings flattens a JSON string array (allowedIps round-trips as []any).
+func anyStrings(v any) []string {
+	list, ok := v.([]any)
+	if !ok {
+		if ss, ok := v.([]string); ok {
+			return ss
+		}
+		return nil
+	}
+	out := make([]string, 0, len(list))
+	for _, x := range list {
+		if s, ok := x.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // handleNotFound reproduces Express finalhandler's 404 page byte-for-byte.

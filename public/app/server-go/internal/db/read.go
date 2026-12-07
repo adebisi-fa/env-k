@@ -405,7 +405,9 @@ func scanQueryRow(rows *sql.Rows, withData bool) (*Object, error) {
 }
 
 func applyNulls(o *Object, deletedAt, orderIndex sql.NullInt64, secondaryIndex, tertiaryIndex sql.NullString) {
-	if deletedAt.Valid {
+	// deletedAt 0 means active (the TS checks truthiness); keep it nil so
+	// `DeletedAt != nil` reads as `deletedAt` in the ported checks.
+	if deletedAt.Valid && deletedAt.Int64 != 0 {
 		v := deletedAt.Int64
 		o.DeletedAt = &v
 	}
@@ -428,7 +430,8 @@ func applyNulls(o *Object, deletedAt, orderIndex sql.NullInt64, secondaryIndex, 
 // checked). The TS server round-trips the stored JSON string, so key order is
 // whatever the writer sent; decoding into a map would re-sort keys, so these
 // keys are kept as raw bytes and re-emitted verbatim.
-var opaqueBodyKeys = []string{"pubkey", "signedTrustedRoot", "encryptedPrivkey"}
+var opaqueBodyKeys = []string{"pubkey", "signedTrustedRoot", "encryptedPrivkey",
+	"encryptedByPubkey", "encryptedByTrustChain"}
 
 func decodeBody(body string) (map[string]any, error) {
 	var m map[string]any

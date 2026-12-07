@@ -18,11 +18,17 @@ func (okDB) PingContext(context.Context) error { return nil }
 func (okDB) BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error) {
 	return nil, errors.New("no db in unit tests")
 }
+func (okDB) QueryContext(context.Context, string, ...any) (*sql.Rows, error) {
+	return nil, errors.New("no db in unit tests")
+}
 
 type errDB struct{}
 
 func (errDB) PingContext(context.Context) error { return errors.New("db down") }
 func (errDB) BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error) {
+	return nil, errors.New("db down")
+}
+func (errDB) QueryContext(context.Context, string, ...any) (*sql.Rows, error) {
 	return nil, errors.New("db down")
 }
 

@@ -108,6 +108,20 @@ type EnvParentBlobs struct {
 	Locals       map[string]*EnvUpdate `json:"locals"`
 }
 
+// EncryptedDataWrapper is the client's {data: EncryptedData} envelope.
+type EncryptedDataWrapper struct {
+	Data json.RawMessage `json:"data"`
+}
+
+// GeneratedEnvkeyUpdate is one keys.keyableParents[envkey] entry: the env
+// material encrypted for a generated envkey, by env type.
+type GeneratedEnvkeyUpdate struct {
+	Env                  *EncryptedDataWrapper            `json:"env"`
+	InheritanceOverrides map[string]*EncryptedDataWrapper `json:"inheritanceOverrides"`
+	LocalOverrides       *EncryptedDataWrapper            `json:"localOverrides"`
+	SubEnv               *EncryptedDataWrapper            `json:"subEnv"`
+}
+
 // EnvKeys is the keys half of EnvParams. Users is userId → deviceId →
 // envParentId → updates; NewDevice is envParentId → updates, remapped to a
 // (userId, deviceId) pair per action type by the caller (invite/grant/accept
@@ -115,10 +129,10 @@ type EnvParentBlobs struct {
 type EnvKeys struct {
 	Users     map[string]map[string]map[string]*DeviceEnvParams `json:"users"`
 	NewDevice map[string]*DeviceEnvParams                       `json:"newDevice"`
-	// KeyableParents / BlockKeyableParents are parsed but not yet ported
-	// (generated envkeys arrive with the keyable-parents cluster).
-	KeyableParents      map[string]map[string]map[string]*EnvUpdate `json:"keyableParents"`
-	BlockKeyableParents map[string]map[string]map[string]*EnvUpdate `json:"blockKeyableParents"`
+	// KeyableParents is keyableParentId → generatedEnvkeyIdOrPlaceholder →
+	// update. BlockKeyableParents adds a blockId level.
+	KeyableParents      map[string]map[string]*GeneratedEnvkeyUpdate            `json:"keyableParents"`
+	BlockKeyableParents map[string]map[string]map[string]*GeneratedEnvkeyUpdate `json:"blockKeyableParents"`
 }
 
 // EnvParams is Api.Net.EnvParams — the payload of UPDATE_ENVS and every other

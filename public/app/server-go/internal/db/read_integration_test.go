@@ -50,8 +50,8 @@ func TestReadIntegration(t *testing.T) {
 		if o.CreatedAt != 1000 || o.UpdatedAt != 2000 {
 			t.Errorf("timestamps = %d/%d", o.CreatedAt, o.UpdatedAt)
 		}
-		if o.DeletedAt == nil || *o.DeletedAt != 0 {
-			t.Errorf("deletedAt = %v, want 0", o.DeletedAt)
+		if o.DeletedAt != nil {
+			t.Errorf("deletedAt = %v, want nil (0 = active, TS truthiness)", *o.DeletedAt)
 		}
 		if o.OrderIndex == nil || *o.OrderIndex != 7 {
 			t.Errorf("orderIndex = %v", o.OrderIndex)
