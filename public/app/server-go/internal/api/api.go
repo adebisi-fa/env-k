@@ -58,11 +58,31 @@ type Context struct {
 	Now    int64
 	Env    *Env
 	Auth   *auth.Context
+	// Host is the request Host without a default port; it is encoded into invite
+	// and device-grant tokens (extractIpHost).
+	Host string
 }
 
 // Handler runs an action and returns the response body plus the object-transaction
 // items to commit atomically with it.
 type Handler func(*Context) (any, db.ObjectTransactionItems, error)
+
+// UserID and OrgID are the authenticated caller's ids; empty when unauthenticated.
+func (c *Context) UserID() string {
+	if c.Auth == nil || c.Auth.User == nil {
+		return ""
+	}
+	id, _ := c.Auth.User.Body["id"].(string)
+	return id
+}
+
+func (c *Context) OrgID() string {
+	if c.Auth == nil || c.Auth.Org == nil {
+		return ""
+	}
+	id, _ := c.Auth.Org.Body["id"].(string)
+	return id
+}
 
 // Route is a registered action: its handler plus whether the server must
 // authenticate the request (meta.auth) before running it.

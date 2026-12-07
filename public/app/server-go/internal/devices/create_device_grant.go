@@ -1,0 +1,120 @@
+// Package devices ports the device-grant graph actions.
+package devices
+
+import (
+	"encoding/json"
+
+	"github.com/envkey/envkey/public/app/server-go/internal/api"
+	"github.com/envkey/envkey/public/app/server-go/internal/crypto"
+	"github.com/envkey/envkey/public/app/server-go/internal/db"
+	"github.com/envkey/envkey/public/app/server-go/internal/graph"
+	"github.com/envkey/envkey/public/app/server-go/internal/graphaction"
+	"github.com/envkey/envkey/public/app/server-go/internal/graphkey"
+	"github.com/envkey/envkey/public/app/server-go/internal/uid"
+)
+
+// CreateDeviceGrant handles CREATE_DEVICE_GRANT: the grant a signed-in user
+// issues so a colleague can add a device, plus the pointer row the grantee's
+// email token resolves to.
+var CreateDeviceGrant = graphaction.Handler{
+	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
+		var p struct {
+			GranteeId string `json:"granteeId"`
+		}
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return api.Err("invalid payload", 400)
+		}
+		// The community license reports maxDevices -1, so the device cap the TS
+		// authorizer checks never binds here; the license is static.
+		if !graph.NewCtx(g).CanCreateDeviceGrant(c.UserID(), p.GranteeId) {
+			return api.Err("Unauthorized", 403)
+		}
+		return nil
+	},
+
+	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (db.ObjectTransactionItems, error) {
+		var items db.ObjectTransactionItems
+		var p struct {
+			GranteeId    string `json:"granteeId"`
+			IdentityHash string `json:"identityHash"`
+		}
+		// raw per key so crypto material is stored byte-for-byte as the client sent
+		// it (and hashed that way), not re-serialised
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal(payload, &p); err != nil {
+			return items, api.Err("invalid payload", 400)
+		}
+		if err := json.Unmarshal(payload, &raw); err != nil {
+			return items, api.Err("invalid payload", 400)
+		}
+		granteeID := p.GranteeId
+		target := g[granteeID]
+		if target == nil {
+			return items, api.Err("Unauthorized", 403)
+		}
+		orgID := c.OrgID()
+
+		// an expired grant for the same user is replaced, not kept alongside
+		var expiredIDs []string
+		for _, dg := range graph.ExpiredDeviceGrantsByGrantee(g, now)[granteeID] {
+			expiredIDs = append(expiredIDs, dg.Body["id"].(string))
+		}
+		// ponytail: the TS also queues hardDeleteEncryptedKeyParams for the
+		// replaced grants; the encrypted-key delete branch is unported, so those
+		// rows linger until it lands. Port with the encrypted-key cluster.
+		graph.DeleteGraphObjects(g, expiredIDs, now)
+
+		token, err := crypto.SecureRandomAlphanumeric(22)
+		if err != nil {
+			return items, err
+		}
+		emailToken := "dg_" + token + "_" + crypto.Base58Encode([]byte(c.Host))
+
+		grantID, deviceID := uid.New(), uid.New()
+		body := map[string]any{
+			"type": "deviceGrant", "id": grantID,
+			"orgId":             orgID,
+			"deviceId":          deviceID,
+			"grantedByUserId":   c.UserID(),
+			"grantedByDeviceId": c.Auth.OrgUserDevice.Body["id"],
+			"signedById":        c.Auth.OrgUserDevice.Body["id"],
+			"pubkeyId":          crypto.GetPubkeyHashRaw(raw["pubkey"]),
+			"pubkeyUpdatedAt":   now,
+			"expiresAt":         now + deviceGrantExpirationMs(g[orgID]),
+			"createdAt":         now,
+			"updatedAt":         now,
+		}
+		for _, k := range []string{"pubkey", "encryptedPrivkey", "granteeId", "identityHash", "signedTrustedRoot"} {
+			if v, ok := raw[k]; ok {
+				body[k] = v
+			}
+		}
+		for _, k := range []string{"provider", "uid", "externalAuthProviderId"} {
+			if v, ok := target.Body[k]; ok {
+				body[k] = v
+			}
+		}
+		graph.Put(g, graphkey.DeviceGrant(orgID, granteeID, grantID), body, now)
+
+		items.Puts = append(items.Puts, db.Put{
+			Pkey: "deviceGrant|" + p.IdentityHash, Skey: emailToken,
+			CreatedAt: now, UpdatedAt: now,
+			Body: map[string]any{"type": "deviceGrantPointer", "deviceGrantId": grantID,
+				"orgId": orgID, "createdAt": now, "updatedAt": now},
+		})
+		return items, nil
+	},
+}
+
+// deviceGrantExpirationMs is the org's configured grant lifetime.
+func deviceGrantExpirationMs(org *db.Object) int64 {
+	auth, _ := org.Body["settings"].(map[string]any)
+	authSettings, _ := auth["auth"].(map[string]any)
+	switch v := authSettings["deviceGrantExpirationMs"].(type) {
+	case float64:
+		return int64(v)
+	case int64:
+		return v
+	}
+	return 0
+}

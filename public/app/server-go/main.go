@@ -12,6 +12,7 @@ import (
 	"github.com/envkey/envkey/public/app/server-go/internal/api"
 	"github.com/envkey/envkey/public/app/server-go/internal/apps"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
+	"github.com/envkey/envkey/public/app/server-go/internal/devices"
 	"github.com/envkey/envkey/public/app/server-go/internal/emailverify"
 	"github.com/envkey/envkey/public/app/server-go/internal/graphaction"
 	"github.com/envkey/envkey/public/app/server-go/internal/register"
@@ -21,7 +22,8 @@ import (
 // graphActions are the ported graph actions, reachable both on their own and
 // inside a BULK_GRAPH_ACTION.
 var graphActions = map[string]graphaction.Handler{
-	"CREATE_APP": apps.CreateApp,
+	"CREATE_APP":          apps.CreateApp,
+	"CREATE_DEVICE_GRANT": devices.CreateDeviceGrant,
 }
 
 // routes maps action types (without the envkey/api/ prefix) to their handlers.

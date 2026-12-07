@@ -44,15 +44,27 @@ func Handler(db DB, env *api.Env, routes map[string]api.Route) http.Handler {
 	return mux
 }
 
-// clientIP is the requester address the server authorizes IP allowlists against:
-// the nginx proxy's X-Forwarded-For when present, else the socket peer.
+// clientIP mirrors extractIpHost: the raw x-forwarded-for header when present,
+// else the socket peer. The header is not split on commas, matching the TS.
 func clientIP(r *http.Request) string {
 	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-		return strings.TrimSpace(strings.Split(fwd, ",")[0])
+		return fwd
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
+	}
+	return host
+}
+
+// requestHost is the Host header with a default port dropped, as extractIpHost
+// cleans it (express req.host strips the port, which the tokens encode).
+func requestHost(r *http.Request) string {
+	host := r.Host
+	if i := strings.LastIndex(host, ":"); i >= 0 {
+		if port := host[i+1:]; port == "80" || port == "443" {
+			return host[:i]
+		}
 	}
 	return host
 }
@@ -120,7 +132,7 @@ func handleAction(pool DB, env *api.Env, routes map[string]api.Route) http.Handl
 		defer tx.Rollback()
 
 		c := &api.Context{Ctx: r.Context(), Tx: tx, Action: &action,
-			Now: time.Now().UnixMilli(), Env: env}
+			Now: time.Now().UnixMilli(), Env: env, Host: requestHost(r)}
 
 		if route.Authenticated {
 			authCtx, err := auth.Authenticate(r.Context(), tx, action.Meta.Auth,

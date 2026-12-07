@@ -33,7 +33,9 @@ type SubAction struct {
 type Handler struct {
 	SkipGraphUpdatedAtCheck bool
 	Authorize               func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error
-	Update                  func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) error
+	// Update applies the action to the org graph and returns any rows it needs to
+	// write that are not graph objects (the graph diff covers the objects).
+	Update func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (db.ObjectTransactionItems, error)
 }
 
 // Bulk serves BULK_GRAPH_ACTION over the given graph-action routes.
@@ -77,7 +79,7 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 
 	// ponytail: graphScopes are ignored, so the whole org graph is loaded every
 	// time. Port the scoped queries when the load shows up in profiles.
-	g, err := graph.GetOrgGraph(c.Ctx, c.Tx, orgID(c))
+	g, err := graph.GetOrgGraph(c.Ctx, c.Tx, c.OrgID())
 	if err != nil {
 		return nil, items, err
 	}
@@ -93,12 +95,15 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 				return nil, items, err
 			}
 		}
-		if err := h.Update(c, sub.Payload, g, c.Now); err != nil {
+		extra, err := h.Update(c, sub.Payload, g, c.Now)
+		if err != nil {
 			return nil, items, err
 		}
+		items = db.Merge(items, extra)
 	}
 
-	items = graph.GetGraphTransactionItems(prev, g, c.Now)
+	graphItems := graph.GetGraphTransactionItems(prev, g, c.Now)
+	items = db.Merge(items, graphItems)
 	changed := len(items.Puts) > 0 || len(items.SoftDeleteKeys) > 0 || len(items.Updates) > 0
 
 	userGraph := apiUserGraph(c, prev)
@@ -126,11 +131,6 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 	}, items, nil
 }
 
-func orgID(c *api.Context) string {
-	id, _ := c.Auth.Org.Body["id"].(string)
-	return id
-}
-
 func graphUpdatedAt(c *api.Context) int64 {
 	switch v := c.Auth.Org.Body["graphUpdatedAt"].(type) {
 	case float64:
@@ -144,7 +144,7 @@ func graphUpdatedAt(c *api.Context) int64 {
 // refreshOrg rewrites the org's derived counters, as the server does after every
 // graph update, and puts the new object back in the graph.
 func refreshOrg(c *api.Context, g map[string]*db.Object, now int64) *db.Object {
-	org := g[orgID(c)]
+	org := g[c.OrgID()]
 	next := *org
 	body := make(map[string]any, len(org.Body)+4)
 	for k, v := range org.Body {
@@ -156,7 +156,7 @@ func refreshOrg(c *api.Context, g map[string]*db.Object, now int64) *db.Object {
 	body["updatedAt"] = now
 	next.Body = body
 	next.UpdatedAt = now
-	g[orgID(c)] = &next
+	g[c.OrgID()] = &next
 	return &next
 }
 
@@ -169,17 +169,6 @@ func toPut(o *db.Object) db.Put {
 	}
 }
 
-// Clone returns a copy of a graph object for a handler to modify and replace.
-func Clone(o *db.Object) *db.Object {
-	cp := *o
-	body := make(map[string]any, len(o.Body)+1)
-	for k, v := range o.Body {
-		body[k] = v
-	}
-	cp.Body = body
-	return &cp
-}
-
 func apiUserGraph(c *api.Context, g map[string]*db.Object) map[string]map[string]any {
 	license := map[string]any{}
 	raw, _ := json.Marshal(auth.CommunityLicense(c.Env.NodeEnv))
@@ -189,13 +178,5 @@ func apiUserGraph(c *api.Context, g map[string]*db.Object) map[string]map[string
 	if c.Auth.OrgUserDevice != nil {
 		deviceID, _ = c.Auth.OrgUserDevice.Body["id"].(string)
 	}
-	return graph.GetApiUserGraph(g, orgID(c), userID(c), deviceID, license)
-}
-
-func userID(c *api.Context) string {
-	if c.Auth.User == nil {
-		return ""
-	}
-	id, _ := c.Auth.User.Body["id"].(string)
-	return id
+	return graph.GetApiUserGraph(g, c.OrgID(), c.UserID(), deviceID, license)
 }

@@ -16,15 +16,16 @@ import (
 // environment role and one includedAppRole per default app role.
 var CreateApp = graphaction.Handler{
 	Authorize: func(c *api.Context, _ json.RawMessage, g map[string]*db.Object) error {
-		if !graph.NewCtx(g).HasOrgPermission(c.Auth.User.Body["id"].(string), "apps_create") {
-			return api.Err("unauthorized", 401)
+		if !graph.NewCtx(g).HasOrgPermission(c.UserID(), "apps_create") {
+			return api.Err("Unauthorized", 403)
 		}
 		return nil
 	},
-	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) error {
+	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (db.ObjectTransactionItems, error) {
+		var items db.ObjectTransactionItems
 		var p map[string]any
 		if err := json.Unmarshal(payload, &p); err != nil {
-			return api.Err("invalid payload", 400)
+			return items, api.Err("invalid payload", 400)
 		}
 		orgID, _ := c.Auth.Org.Body["id"].(string)
 		appID := uid.New()
@@ -44,14 +45,14 @@ var CreateApp = graphaction.Handler{
 				appBody[k] = v
 			}
 		}
-		add(g, graphkey.App(orgID, appID), appBody, now)
+		graph.Put(g, graphkey.App(orgID, appID), appBody, now)
 
 		for _, role := range byType["environmentRoles"] {
 			if !bodyBool(role, "defaultAllApps") {
 				continue
 			}
 			id := uid.New()
-			add(g, graphkey.Environment(orgID, appID, id), map[string]any{
+			graph.Put(g, graphkey.Environment(orgID, appID, id), map[string]any{
 				"type": "environment", "id": id,
 				"envParentId":          appID,
 				"environmentRoleId":    role.Body["id"],
@@ -68,7 +69,7 @@ var CreateApp = graphaction.Handler{
 				continue
 			}
 			id := uid.New()
-			add(g, graphkey.IncludedAppRole(orgID, appID, id), map[string]any{
+			graph.Put(g, graphkey.IncludedAppRole(orgID, appID, id), map[string]any{
 				"type": "includedAppRole", "id": id,
 				"appId":     appID,
 				"appRoleId": role.Body["id"],
@@ -76,17 +77,8 @@ var CreateApp = graphaction.Handler{
 				"updatedAt": now,
 			}, now)
 		}
-		return nil
+		return items, nil
 	},
-}
-
-func add(g map[string]*db.Object, key db.DbKey, body map[string]any, now int64) {
-	o := &db.Object{Pkey: key.Pkey, Skey: key.Skey, Body: body,
-		CreatedAt: now, UpdatedAt: now}
-	if key.SecondaryIndex != "" {
-		o.SecondaryIndex = &key.SecondaryIndex
-	}
-	g[body["id"].(string)] = o
 }
 
 func bodyBool(o *db.Object, k string) bool {

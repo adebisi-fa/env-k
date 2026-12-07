@@ -61,11 +61,6 @@ func Seed(p *Payload, now int64) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	var pubkey crypto.Pubkey
-	if err := json.Unmarshal(p.Device.Pubkey, &pubkey); err != nil {
-		return nil, err
-	}
-
 	ids := uid.N(3)
 	userID, orgID, deviceID := ids[0], ids[1], ids[2]
 	email := strings.ToLower(strings.TrimSpace(p.User.Email))
@@ -196,7 +191,7 @@ func Seed(p *Payload, now int64) (*Session, error) {
 		"type": "orgUserDevice", "id": deviceID, "userId": userID,
 		"isRoot": true, "name": p.Device.Name,
 		"pubkey":               p.Device.Pubkey,
-		"pubkeyId":             crypto.GetPubkeyHash(pubkey),
+		"pubkeyId":             crypto.GetPubkeyHashRaw(p.Device.Pubkey),
 		"signedTrustedRoot":    p.Device.SignedTrustedRoot,
 		"trustedRootUpdatedAt": now, "pubkeyUpdatedAt": now,
 		"approvedByType": "creator", "approvedAt": now,

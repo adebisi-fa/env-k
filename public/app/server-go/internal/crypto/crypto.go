@@ -7,6 +7,7 @@
 package crypto
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -109,6 +110,17 @@ type Pubkey struct {
 type PubkeyKeys struct {
 	SigningKey    string `json:"signingKey"`
 	EncryptionKey string `json:"encryptionKey"`
+}
+
+// GetPubkeyHashRaw hashes the pubkey exactly as the client sent it: compacting the
+// request's JSON is what JSON.stringify(JSON.parse(body)) produces. Re-marshalling a
+// decoded struct would reorder keys and so change the hash.
+func GetPubkeyHashRaw(raw json.RawMessage) string {
+	var buf bytes.Buffer
+	if err := json.Compact(&buf, raw); err != nil {
+		return Sha256(string(raw))
+	}
+	return Sha256(buf.String())
 }
 
 // GetPubkeyHash is core's getPubkeyHash: sha256(JSON.stringify(pubkey)).
