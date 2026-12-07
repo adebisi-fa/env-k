@@ -36,7 +36,27 @@ func (o Op) MarshalJSON() ([]byte, error) {
 }
 
 // CreatePatch returns the operations that turn input into output.
-func CreatePatch(input, output any) []Op { return diffAny(input, output, "") }
+func CreatePatch(input, output any) []Op {
+	return diffAny(normalize(input), normalize(output), "")
+}
+
+// normalize re-materialises typed inputs (map[string]map[string]any, int64,
+// json.RawMessage ...) as the plain decoded JSON shapes rfc6902 diffs. Without
+// it a typed map is "other" to objectType and the patch degenerates into a
+// whole-graph root replace, which immer cannot apply to its draft root.
+// ponytail: two JSON round trips per diff; revisit with reflection if this ever
+// shows up in profiles.
+func normalize(v any) any {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return v
+	}
+	var out any
+	if err := json.Unmarshal(b, &out); err != nil {
+		return v
+	}
+	return out
+}
 
 // UnmarshalJSON reads a patch as it was serialized, so a test can compare
 // against a captured patch: "value" is only present on add/replace ops.

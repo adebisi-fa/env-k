@@ -141,6 +141,22 @@ func TestCreateAppIntegration(t *testing.T) {
 	}
 	if ops, ok := result["diffs"].([]jsonpatch.Op); !ok || len(ops) == 0 {
 		t.Errorf("no diffs in %v", result["diffs"])
+	} else {
+		// the client applies diffs with immer, which cannot replace the draft
+		// root — a root replace means the patch degenerated (typed-map diff bug)
+		addedApp := false
+		for _, op := range ops {
+			if op.Path == "" {
+				t.Errorf("root replace op in diffs: %v", ops)
+				break
+			}
+			if v, ok := op.Value.(map[string]any); ok && v["type"] == "app" {
+				addedApp = true
+			}
+		}
+		if !addedApp {
+			t.Error("diffs do not add the new app object")
+		}
 	}
 
 	kinds := map[string]int{}
