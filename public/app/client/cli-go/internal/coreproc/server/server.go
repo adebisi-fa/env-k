@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"syscall"
@@ -29,6 +30,20 @@ import (
 	"github.com/envkey/envkey/public/app/client/cli-go/internal/state"
 	"github.com/gorilla/mux"
 )
+
+// Auth modes selected by startup configuration.
+const (
+	// AuthModeUA is the default 2.5.0 contract: the EnvKey-Client User-Agent
+	// token on authenticated routes, with /alive and /stop open.
+	AuthModeUA = "ua"
+	// AuthModeToken is the opt-in browser seam: Authorization: Bearer on
+	// HTTP, ?token= (or the same header) on the WebSocket handshake, and
+	// every route except /alive authenticated.
+	AuthModeToken = "token"
+)
+
+// AuthModeEnv is the startup configuration variable for the auth mode.
+const AuthModeEnv = "ENVK_CORE_AUTH_MODE"
 
 // Config is one server instance. Zero ports bind an ephemeral port (tests);
 // CLI production uses DefaultConfig.
@@ -42,12 +57,21 @@ type Config struct {
 	Keyring state.Keyring
 	// Version is the cliVersion reported by /alive and the status routes.
 	Version string
+	// AuthMode is "ua" (default) or "token"; empty means ua.
+	AuthMode string
+	// LogFilePath receives POST /log batches (empty:
+	// ~/.envkey/logs/core.log, the desktop daemon log).
+	LogFilePath string
+	// RunErrorReport invokes the installed CLI's error-report command
+	// (nil: the platform default `envkey core report-error` spawn).
+	RunErrorReport func(message, user, email string) error
 	// Logf receives request and lifecycle lines (nil: log.Printf).
 	Logf func(format string, args ...any)
 }
 
-// DefaultConfig returns the protocol defaults with the environment override
-// used by sandbox tests (coreproc.DefaultPorts).
+// DefaultConfig returns the protocol defaults with the environment overrides
+// used by sandbox tests (coreproc.DefaultPorts) and the auth-mode startup
+// setting.
 func DefaultConfig() Config {
 	ports := coreproc.DefaultPorts()
 	return Config{
@@ -55,6 +79,7 @@ func DefaultConfig() Config {
 		WSPort:     ports.WS,
 		StatusPort: ports.Status,
 		Version:    coreproc.CLIVersion,
+		AuthMode:   os.Getenv(AuthModeEnv),
 	}
 }
 
@@ -73,8 +98,9 @@ type Server struct {
 	auth *authenticator
 	ws   *wsHub
 
-	store *stateStore
-	api   apiPoster
+	store     *stateStore
+	persister *persister
+	api       apiPoster
 
 	mainStarted bool
 	done        chan struct{}
@@ -89,6 +115,13 @@ func New(cfg Config) (*Server, error) {
 	if cfg.Logf == nil {
 		cfg.Logf = log.Printf
 	}
+	switch cfg.AuthMode {
+	case "", AuthModeUA:
+		cfg.AuthMode = AuthModeUA
+	case AuthModeToken:
+	default:
+		return nil, fmt.Errorf("invalid core auth mode %q (want %q or %q)", cfg.AuthMode, AuthModeUA, AuthModeToken)
+	}
 	if cfg.ConfigDir == "" {
 		dir, err := state.Dir("")
 		if err != nil {
@@ -99,17 +132,26 @@ func New(cfg Config) (*Server, error) {
 	if cfg.Keyring == nil {
 		cfg.Keyring = state.DefaultKeyring()
 	}
+	if cfg.LogFilePath == "" {
+		if home, err := state.HomeDir(); err == nil {
+			cfg.LogFilePath = filepath.Join(home, ".envkey", "logs", "core.log")
+		}
+	}
+	if cfg.RunErrorReport == nil {
+		cfg.RunErrorReport = runInstalledErrorReport
+	}
 	store, err := newStateStore(cfg.ConfigDir, cfg.Keyring)
 	if err != nil {
 		return nil, err
 	}
 	return &Server{
-		cfg:   cfg,
-		auth:  &authenticator{dir: cfg.ConfigDir, keyring: cfg.Keyring},
-		ws:    newWSHub(),
-		store: store,
-		api:   newAPIClient(),
-		done:  make(chan struct{}),
+		cfg:       cfg,
+		auth:      &authenticator{dir: cfg.ConfigDir, keyring: cfg.Keyring},
+		ws:        newWSHub(),
+		store:     store,
+		persister: newPersister(store, cfg.Logf),
+		api:       newAPIClient(),
+		done:      make(chan struct{}),
 	}, nil
 }
 
@@ -141,9 +183,12 @@ func (s *Server) Start() error {
 	mainMux.HandleFunc("/stop", s.handleStop).Methods(http.MethodGet)
 	mainMux.HandleFunc("/state", s.handleState).Methods(http.MethodGet)
 	mainMux.HandleFunc("/action", s.handleAction).Methods(http.MethodPost)
+	mainMux.HandleFunc("/log", s.handleUILog).Methods(http.MethodPost)
+	mainMux.HandleFunc("/report-error", s.handleReportError).Methods(http.MethodPost)
 
 	statusMux := mux.NewRouter()
 	statusMux.Use(s.logMiddleware)
+	statusMux.Use(s.statusAuthMiddleware)
 	statusMux.HandleFunc("/alive", s.handleStatusAlive).Methods(http.MethodGet)
 	statusMux.HandleFunc("/v1-alive", s.handleV1Alive).Methods(http.MethodGet)
 	statusMux.HandleFunc("/v1-upgrade-status", s.handleV1UpgradeStatus).Methods(http.MethodGet)
@@ -159,6 +204,7 @@ func (s *Server) Start() error {
 	// Set before the serving goroutines start: the status listener only
 	// reports alive once every listener (including main) is bound.
 	s.mainStarted = true
+	s.persister.start()
 	go s.serve(s.mainServer, mainLn, "main")
 	go s.serve(s.wsServer, wsLn, "websocket")
 	go s.serve(s.statusServer, statusLn, "status")
@@ -203,6 +249,8 @@ func (s *Server) Shutdown() {
 		if s.ws != nil {
 			s.ws.closeAll()
 		}
+		// gracefulShutdown awaits the final persist before exiting.
+		s.persister.flush()
 		for _, ln := range []net.Listener{s.mainLn, s.wsLn, s.statusLn} {
 			if ln != nil {
 				_ = ln.Close()
@@ -283,23 +331,56 @@ func (s *Server) logMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-// authMiddleware mirrors the TS ordering: /alive and /stop are
-// unauthenticated; every other path (including 404s, as in express) requires
-// a valid User-Agent token. Missing/bad token -> 401 {"error":"Unauthorized"}.
+// authMiddleware is the one authentication middleware for both modes.
+//
+// ua (default, parity): /alive and /stop are unauthenticated; every other
+// main-listener path (including 404s, as in express) requires a valid
+// User-Agent token. The status listener keeps its TS surface (no UA auth).
+//
+// token (opt-in seam): every route on every listener except /alive requires
+// Authorization: Bearer <token>; /stop is authenticated too. The WebSocket
+// handshake presents the same token (ws.go).
+//
+// Missing/bad credentials -> 401 {"error":"Unauthorized"}.
 func (s *Server) authMiddleware(next http.Handler) http.Handler {
+	return s.authenticate(next, true)
+}
+
+func (s *Server) statusAuthMiddleware(next http.Handler) http.Handler {
+	return s.authenticate(next, false)
+}
+
+func (s *Server) authenticate(next http.Handler, mainListener bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/alive" || r.URL.Path == "/stop" {
+		if r.URL.Path == "/alive" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if s.cfg.AuthMode == AuthModeToken {
+			if !s.auth.validBearer(r.Header.Get("Authorization")) {
+				unauthorized(w)
+				return
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
+		// ua mode: the status listener has no auth surface (TS parity).
+		if !mainListener || r.URL.Path == "/stop" {
 			next.ServeHTTP(w, r)
 			return
 		}
 		if !s.auth.valid(r.Header.Get("User-Agent")) {
-			writeJSON(w, http.StatusUnauthorized, struct {
-				Error string `json:"error"`
-			}{"Unauthorized"})
+			unauthorized(w)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func unauthorized(w http.ResponseWriter) {
+	writeJSON(w, http.StatusUnauthorized, struct {
+		Error string `json:"error"`
+	}{"Unauthorized"})
 }
 
 func listenLoopback(port int) (net.Listener, error) {

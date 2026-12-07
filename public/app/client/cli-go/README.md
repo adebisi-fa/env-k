@@ -39,7 +39,7 @@ capture.
 | aliases | top-level `show` (same handler as `envs show`), plus `set`/`commit`/`export`/`import` for the ported env commands | `aliases/{show,show-json}` |
 | cli-keys | `cli-keys list` (aliases `cli-keys`, `cli-key`), `cli-keys create [name] [role]` | `cli-keys/{list,list-json,create}` |
 | completion | `completion check` | `completion/check` |
-| core | `core start`, `core stop`, `core status`, `core restart` | `core/status` |
+| core | `core start`, `core stop`, `core status`, `core restart`, `core token` (fork addition) | `core/status` |
 | hosts | `hosts resync-failover` (alias `host`) | `hosts/resync-failover` |
 | init | `init [app]` (attach existing app) | `init/{attach-app,attach-app-json}` |
 | local-keys | `local-keys list [app]`, `local-keys create [app] [environment] [key-name]` (alias `local-key`) | `local-keys/{list,list-json,create}` |
@@ -72,7 +72,16 @@ replacement. Explicitly unported:
 - local-override/override-user paths (`envs show/set/commit`, `versions list`)
   are rejected explicitly until locals are ported; prompts are
   non-interactive (missing positionals fail with the TS auto-mode prompt
-  error).
+  error);
+- CLI-key authentication (`--cli-envkey` / `CLI_ENVKEY`): the flags exist for
+  parity but fail before any work — "CLI-key authentication is not supported in
+  this build; use a user account";
+- write-path crypto beyond the recorded session: the 2.x envelope,
+  signed-payload, key-rotation, signed-grant and recovery primitives are
+  library-proven, but the core's write paths only wire the recorded session
+  (env fetch/edit/commit). Creating new environments and granting keys are not
+  end-to-end proven; a follow-up entry in `tasks.md` tracks wiring the
+  envelope/signed payloads into the core write paths.
 
 ## Core-process architecture
 
@@ -121,20 +130,42 @@ list`-style command spawns it; an already-running compatible core is adopted.
 `/alive` on both ports and `/v1-alive` report `2.5.0`, the value
 `envk --version` prints for the desktop shell's version check.
 
-Implemented surface (`docs/core-process-api.md`, N=8 routes):
+Implemented surface (`docs/core-process-api.md`, N=8 routes plus the seam):
 
 | listener | routes | status |
 |----------|--------|--------|
 | main 19047 | `GET /alive`, `GET /stop` | done |
-| main 19047 | `GET /state`, `POST /action` | UA-authenticated; the recorded UI-session subset (state merge, refresh, fetch, entry edit, commit) — task 4.2 |
+| main 19047 | `GET /state`, `POST /action` | authenticated; the recorded UI-session subset (state merge, refresh, fetch, entry edit, commit) — task 4.2 |
+| main 19047 | `POST /log`, `POST /report-error` | authenticated browser-UI support routes (task 4.5) |
 | status 19049 | `GET /alive`, `GET /v1-alive`, `GET /v1-upgrade-status` | done (`/v1-upgrade-status` is `{}` until the v1 upgrade flow exists) |
-| websocket 19048 | push channel | UA-authenticated; final `diffs` for `cli`/`v1` actions, `closing` on shutdown — task 4.3 |
+| websocket 19048 | push channel | authenticated; final `diffs` for `cli`/`v1` actions, `closing` on shutdown — task 4.3 |
 
 All three listeners bind **127.0.0.1 only** (ledger ruling; deliberate
 fail-closed improvement over the TS server, which binds all interfaces and
-leaves `/alive`/`/stop` exposed). UA auth is the same token as above; missing,
-malformed or wrong tokens get `401 {"error":"Unauthorized"}`. Padded and
-unpadded token base64 are accepted, and the platform tag is ignored.
+leaves `/alive`/`/stop` exposed).
+
+**Auth modes (task 4.4).** `ENVK_CORE_AUTH_MODE` selects `ua` (default, the
+2.5.0 `EnvKey-Client|envk|<token>` User-Agent contract, exact parity) or
+`token` (opt-in seam). One middleware serves both: in `ua` mode `/alive` and
+`/stop` stay open and everything else requires the UA token; in `token` mode
+every route on every listener except `/alive` requires
+`Authorization: Bearer <token>`, `/stop` included, and the WebSocket handshake
+takes `?token=<token>` (or the same header). `envk core token` prints that
+keyring-backed pairing token; the device key is never printed. Missing,
+malformed or wrong credentials get `401 {"error":"Unauthorized"}`. Padded and
+unpadded token base64 are accepted, and the platform tag is ignored. Token mode
+is not a supported deployment until the follow-on `web-access-core` change adds
+Origin/CORS/PNA hardening.
+
+**State persistence.** After every successful `/action` the core persists the
+TS `STATE_PERSISTENCE_KEYS` proc subset plus each account state reduced to
+`pendingEnvUpdates`/`pendingEnvsUpdatedAt`/`pendingInvites`, encrypted with the
+device key in the same conf file-store envelope, through a coalescing
+background queue (shutdown flushes synchronously). `lastActiveAt` and
+`lastAuthAt` are written with it, so a TS CLI swap cannot resurrect a stale
+pending edit or a stale auth timestamp. `TestPersistedStateReadableByTSReader`
+proves a Go-written store decrypts with tweetnacl + sha256, exactly like
+`file_store.ts`.
 
 Sandbox runs can move the ports with `ENVK_CORE_PROC_MAIN_PORT`,
 `ENVK_CORE_PROC_WS_PORT`, `ENVK_CORE_PROC_STATUS_PORT` (defaults
@@ -164,22 +195,25 @@ bundles aside for the run (restored afterwards) and asserts no TS CLI process
 starts. See `scripts/parity/README.md` for the exact steps and safety rules.
 
 **HOME/XDG carry.** The shell spawns the sidecar with `env_clear()` (parity with
-the TS `env` replacement). With HOME absent, Node's `os.homedir()` (the TS core)
-falls back to the account's passwd home; the CGO-free Go binary does the same
-(`os/user` on darwin calls libc `getpwuid_r` via `cgo_import_dynamic`, so
-OpenDirectory works; on Linux it reads `/etc/passwd` and misses NSS users such
-as LDAP/sssd). Either way the fallback resolves the **real** home — the task 4.2
-incident when a respawned sidecar ran with a cleared environment. `core_proc.rs`
-captures `HOME`, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` from the launching
-process, re-sets them on the sidecar `Command`, and **fails closed if HOME is
-missing or empty** before spawning. Values come from the launching shell (the
-sandbox HOME in dev), never from a passwd lookup; the CLI (non-desktop) keeps
-the `os/user` fallback. Debug builds also carry `SSL_CERT_FILE`/`SSL_CERT_DIR`
-for the local mkcert parity stack; release builds keep the TS's empty
-environment.
+the TS `env` replacement), then re-sets `HOME`, `USERPROFILE`, `APPDATA`,
+`XDG_CONFIG_HOME` and `XDG_DATA_HOME` from the launching process.
+`USERPROFILE`/`APPDATA` cover normal Windows launches (no HOME), and the spawn
+**fails closed when neither HOME nor USERPROFILE is present**. Values never come
+from a passwd lookup.
 
-Known remaining gaps for the desktop cut-over: state persistence after actions
-(the TS `queuePersistState`); fresh-device bootstrap (`sign-in`/`accept-invite`
+The fail-closed rule exists because with HOME absent, Node's `os.homedir()`
+(the TS core) falls back to the account's passwd home, and the CGO-free Go
+binary does the same (`os/user` on darwin calls libc `getpwuid_r` via
+`cgo_import_dynamic`, so OpenDirectory works; on Linux it reads `/etc/passwd`
+and misses NSS users such as LDAP/sssd). Either way an uncarried home resolves
+the **real** account home — the task 4.2 incident when a respawned sidecar ran
+with a cleared environment. The CLI (non-desktop) keeps the `os/user` fallback.
+Debug builds also carry `SSL_CERT_FILE`/`SSL_CERT_DIR` for the local mkcert
+parity stack; release builds keep the TS's empty environment.
+
+State persistence is implemented (see "State persistence" above), so the
+desktop cut-over no longer loses pending edits across a core restart. Known
+remaining gaps: fresh-device bootstrap (`sign-in`/`accept-invite`
 are still TS-only); and the WS frames the Go core does not emit — `update` is a
 full-state refetch trigger emitted by the TS background refresh loop (not
 ported, so account additions/removals from that loop reach the UI only after a

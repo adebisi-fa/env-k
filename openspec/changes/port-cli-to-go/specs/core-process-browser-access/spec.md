@@ -45,3 +45,7 @@ The core process SHALL expose local routes for UI log forwarding and error repor
 #### Scenario: Error report triggered
 - **WHEN** an authenticated client requests an error report with a message
 - **THEN** the core process runs the installed CLI's error-report command with that message
+
+#### Scenario: Unauthenticated support request refused
+- **WHEN** a token-mode client posts to `/log` or `/report-error` without a valid token
+- **THEN** the core process responds 401, writes no log entry, and starts no error-report process

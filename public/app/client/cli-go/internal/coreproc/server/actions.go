@@ -236,6 +236,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	if shouldPushFinalDiffs(asString(client["clientName"])) {
 		wsMsg = map[string]any{"type": wsTypeDiffs, "diffs": diffs}
 	}
+	// server.ts: queuePersistState(updatedProcState) on every successful
+	// dispatch, in the background so the response is not delayed.
+	s.persister.notify()
 	writeJSON(w, http.StatusOK, response)
 }
 

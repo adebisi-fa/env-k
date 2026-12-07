@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"github.com/envkey/envkey/public/app/client/cli-go/internal/cliout"
 	"github.com/envkey/envkey/public/app/client/cli-go/internal/coreproc"
 	"github.com/envkey/envkey/public/app/client/cli-go/internal/coreproc/server"
 	"github.com/envkey/envkey/public/app/client/cli-go/internal/state"
@@ -47,6 +48,14 @@ func (a *app) coreCommand() *cobra.Command {
 		Short: "Restart the EnvKey core process.",
 		RunE:  func(*cobra.Command, []string) error { return a.runCoreRestart() },
 	}, &cobra.Command{
+		// Fork addition (no TS counterpart): the pairing token a token-mode
+		// client presents as Authorization: Bearer. Derived from the device
+		// key's auth field exactly like the UA token; the device key itself is
+		// never printed.
+		Use:   "token",
+		Short: "Print the local core-process pairing token (token-mode clients)",
+		RunE:  func(*cobra.Command, []string) error { return a.runCoreToken() },
+	}, &cobra.Command{
 		// Hidden implementation detail spawned by `core start` (the TS CLI
 		// self-execs `core start --inline`; a named subcommand keeps the
 		// yargs-parity surface clean).
@@ -55,6 +64,33 @@ func (a *app) coreCommand() *cobra.Command {
 		RunE:   func(*cobra.Command, []string) error { return a.runCoreServe() },
 	})
 	return cmd
+}
+
+// runCoreToken prints the keyring-backed pairing token. Token mode accepts
+// this value as Authorization: Bearer on HTTP and as ?token= on the WebSocket
+// handshake.
+func (a *app) runCoreToken() error {
+	dir, err := state.Dir(a.opts.ConfigDir)
+	if err != nil {
+		return err
+	}
+	kr := a.opts.Keyring
+	if kr == nil {
+		kr = state.DefaultKeyring()
+	}
+	dk, err := state.LoadDeviceKey(dir, kr)
+	if err != nil {
+		return err
+	}
+	token, err := coreproc.EncryptedAuthToken(dk.Auth)
+	if err != nil {
+		return err
+	}
+	if a.auto() {
+		return a.writeOut(cliout.Object{{Key: "token", Value: token}})
+	}
+	a.line(token)
+	return nil
 }
 
 // runCoreStart mirrors lib/core.ts startCore: adopt a compatible running core

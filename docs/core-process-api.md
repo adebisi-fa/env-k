@@ -334,17 +334,28 @@ through the core lib (`fetchState` / `dispatchCore` / WS), i.e. routes 1/3/4/8 a
 | `reportError`, `reportErrorDialog` | `bridge.rs::report_error`, `report_error_dialog` |
 | `registerLostCoreHandler`, `registerStartedCoreHandler` | events `lost-core-process`, `core-process-alive` (emitted by `core_proc.rs::run_monitor`, which is driven by `GET /alive`) |
 
-### Local UI support routes to add (non-parity, browser mode)
+### Local UI support routes (non-parity, browser mode — task 4.5)
 
 Not part of the TS server surface; required once the UI runs in a browser instead of the Tauri webview. See `openspec/changes/port-cli-to-go/specs/core-process-browser-access/spec.md`.
 
-| UI need | Today (Tauri IPC) | Route to add |
+| UI need | Today (Tauri IPC) | Route |
 | --- | --- | --- |
-| Log forwarding | `bridge.rs::ui_logger` | `POST /log` — append batched entries to the desktop log file |
-| Error report | `bridge.rs::report_error` | `POST /report-error` — run the CLI error-report command with the message |
+| Log forwarding | `bridge.rs::ui_logger` | `POST /log` — append batched entries to the desktop log file (`~/.envkey/logs/core.log` by default) |
+| Error report | `bridge.rs::report_error` | `POST /report-error` — run the installed CLI's `core report-error` with the message |
 | Error dialog | `bridge.rs::report_error_dialog` | not needed — a browser UI shows an in-page error |
 
-These routes authenticate like `/state` and `/action` in `token` mode; `/alive` stays open for liveness probes. Origin allowlist, Host check, CORS and PNA preflight are out of scope here (follow-on change `web-access-core`).
+Both routes go through the one auth middleware. In `ua` mode the User-Agent token is required (like `/state`); in `token` mode `Authorization: Bearer` is required and an unauthenticated request responds 401 with no log write and no process spawn. Origin allowlist, Host check, CORS and PNA preflight are out of scope here (follow-on change `web-access-core`).
+
+### Auth modes (task 4.4)
+
+Startup configuration (`ENVK_CORE_AUTH_MODE`) selects the request-auth mode; one middleware serves both:
+
+| Mode | HTTP | WebSocket | `/stop` | `/alive` |
+| --- | --- | --- | --- | --- |
+| `ua` (default) | `EnvKey-Client\|<tag>\|<token>` on `/state`, `/action`, `/log`, `/report-error` | UA header | open (TS parity) | open |
+| `token` (opt-in) | `Authorization: Bearer <token>` on every route | `?token=<token>` or the bearer header | authenticated | open |
+
+The token is the keyring-backed pairing value `envk core token` prints (the same secretbox envelope as the UA token; the device key is never printed). An unknown mode fails server construction. Token mode is not a supported deployment until `web-access-core` adds browser hardening.
 
 ## Session / flow: login → select env → read/write vars
 
@@ -450,12 +461,23 @@ and `types/api/action_type.ts` (API-backed actions, dispatched through the same 
   no live account data appears anywhere — all UUIDs/keys in examples are the public
   constants from source).
 
-## Go implementation status (tasks 4.1 / 4.2 / 4.3)
+## Go implementation status (tasks 4.1 – 4.5)
 
 `public/app/client/cli-go/internal/coreproc/server` implements this surface in three
 tasks. Task 4.1 covers the process/lifecycle layer; task 4.2 adds the recorded
 UI-session subset of `/state` + `/action`; task 4.3 adds the local-socket push
-subset and proves a full desktop session with the Go binary as the sidecar.
+subset and proves a full desktop session with the Go binary as the sidecar. Task
+4.4 adds the `ua`/`token` auth-mode seam and task 4.5 the two support routes.
+State persistence (`local-state` writes) is the final-review fix.
+
+| Surface | Go behavior |
+| --- | --- |
+| `GET /alive` (19047), `GET /alive` (19049), `GET /v1-alive` | `200 {"cliVersion":"<CLI version>"}` |
+| `GET /stop` | `200 "Stopping local server..."`, then graceful listener shutdown; authenticated in token mode |
+| `GET /state` | authenticated; merges the persisted TS proc/account/client state (device keystore + `local-state`), supports `clientId`, `accountIdOrCliKey` and repeated `keys`; locked device → `200` `Client.lockedState` checked before `clientId`, then missing `clientId` → `400`. Fresh install with no keystore serves empty defaults (TS would generate a device key; documented gap) |
+| `POST /action` | authenticated; implements `SET_UI_LAST_SELECTED_URL`, `UPDATE_ENTRY_VAL`, `REFRESH_SESSION` (GET_SESSION + trust verification), `FETCH_ENVS` (API fetch + device-key/decryption), `COMMIT_ENVS` (encrypted UPDATE_ENVS + graph diffs + keyable verification). Other actions → `501 {"error":"Not implemented: action …","code":"not_implemented"}`. Every successful dispatch queues the TS-compatible `local-state` write |
+| `POST /log`, `POST /report-error` | authenticated support routes: append UI log batches to the desktop log file; spawn the installed CLI's error-report command |
+| `ws://...:19048` | authenticated push channel: `{"type":"diffs","diffs":…}` for `cli`/`v1` clients' final diffs (so an open UI sees another client's change), `{"type":"closing"}` on shutdown. The acting UI's own async actions are **not** pushed back — its HTTP response already carries the same diffs, and replaying them is not idempotent (`add /-`). Inbound frames are read and discarded (the TS registers no message handler). `update` (a full-state refetch trigger, not cosmetic), `envActionStatus` and `importStatus` are not emitted: the Go core does not port the background refresh loop that emits `update`, so account additions/removals from such a refresh won't reach the open UI until it reconnects |
 
 | Surface | Go behavior |
 | --- | --- |
@@ -480,7 +502,8 @@ Rulings and deviations recorded for the port:
   `503` and stops if the main listener is not up.
 - The WebSocket handshake does not enforce an Origin allowlist, matching the TS
   `verifyClient`; loopback binding plus the UA token are the guard. Task 4.4 adds the
-  auth-mode seam.
+  auth-mode seam (the `token` mode's WebSocket handshake accepts the token in the
+  query string, since browsers cannot set handshake headers).
 - WS pushes carry only CLI/v1 clients' final diffs. The acting desktop UI —
   including async actions such as `COMMIT_ENVS` — converges through its HTTP
   response. The TS also sends a pre-dispatch "start" patch to async app actions;
@@ -489,10 +512,16 @@ Rulings and deviations recorded for the port:
   non-idempotent patch twice. `update` is a full-state refetch trigger (emitted by
   the TS refresh loop); the Go core does not port that loop, so it is not emitted
   and refresher-driven account changes wait for reconnect.
-- The desktop shell must preserve `HOME`/`XDG_CONFIG_HOME`/`XDG_DATA_HOME` for the
-  sidecar (task 4.3) and **fails closed when HOME is missing/empty**: absent HOME
-  makes both Node's `os.homedir()` and the Go core fall back to the account's
-  passwd home, which on a desktop launch is the real home (the task 4.2 incident).
+- State persistence mirrors `client_store/index.ts`: successful actions queue the
+  `STATE_PERSISTENCE_KEYS` proc subset plus account states reduced to
+  `pendingEnvUpdates`/`pendingEnvsUpdatedAt`/`pendingInvites`, encrypted with the
+  device key in the same conf file-store envelope; shutdown flushes the queue.
+  `lastActiveAt`/`lastAuthAt` are included, like the TS reducers.
+- The desktop shell must preserve `HOME`/`USERPROFILE`/`APPDATA`/`XDG_CONFIG_HOME`/
+  `XDG_DATA_HOME` for the sidecar (task 4.3) and **fails closed when neither HOME
+  nor USERPROFILE is present**: absent a carried home, both Node's `os.homedir()`
+  and the Go core fall back to the account's passwd home, which on a desktop launch
+  is the real home (the task 4.2 incident).
   CGO-free Go on darwin calls libc `getpwuid_r` via `cgo_import_dynamic`
   (OpenDirectory-capable); the genuine CGO/passwd divergence is Linux NSS
   (LDAP/sssd), where `/etc/passwd` misses the user. Values come from the launching

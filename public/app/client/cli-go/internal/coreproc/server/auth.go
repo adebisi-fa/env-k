@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
+	"net/http"
 	"strings"
 
 	"github.com/envkey/envkey/public/app/client/cli-go/internal/coreproc"
@@ -29,6 +30,44 @@ func (a *authenticator) valid(userAgent string) bool {
 	return VerifyUserAgent(userAgent, dk.Auth)
 }
 
+// validBearer verifies Authorization: Bearer <token>, the token-mode HTTP
+// credential. The token is the same keyring-backed pairing token the UA mode
+// derives (and `envk core token` prints); the device key stays on this side.
+func (a *authenticator) validBearer(header string) bool {
+	return a.validToken(bearerToken(header))
+}
+
+// validWS verifies the WebSocket handshake in token mode. Browsers cannot set
+// headers on a WebSocket, so the handshake may carry the token as `?token=`;
+// a non-browser client may use Authorization: Bearer instead.
+func (a *authenticator) validWS(r *http.Request) bool {
+	if token := bearerToken(r.Header.Get("Authorization")); token != "" {
+		return a.validToken(token)
+	}
+	return a.validToken(r.URL.Query().Get("token"))
+}
+
+func (a *authenticator) validToken(token string) bool {
+	if token == "" {
+		return false
+	}
+	dk, err := state.LoadDeviceKey(a.dir, a.keyring)
+	if err != nil {
+		return false
+	}
+	return VerifyToken(token, dk.Auth)
+}
+
+// bearerToken parses an Authorization header, accepting the scheme
+// case-insensitively (RFC 7235).
+func bearerToken(header string) string {
+	const scheme = "bearer "
+	if len(header) < len(scheme) || !strings.EqualFold(header[:len(scheme)], scheme) {
+		return ""
+	}
+	return strings.TrimSpace(header[len(scheme):])
+}
+
 // VerifyUserAgent implements server.ts authenticateUserAgent: split the UA on
 // "|", require the EnvKey-Client agent name (the middle platform tag is
 // ignored), decode the base64 JSON {nonce,data} envelope, open the secretbox
@@ -38,14 +77,22 @@ func (a *authenticator) valid(userAgent string) bool {
 // Both `=`-padded and unpadded token base64 are accepted (docs quirk 10);
 // the Go producer emits space-padded plaintext so its base64 has no "=".
 func VerifyUserAgent(userAgent, auth string) bool {
-	if auth == "" {
-		return false
-	}
 	parts := strings.Split(userAgent, "|")
 	if len(parts) < 3 || parts[0] != coreproc.AgentName {
 		return false
 	}
-	tokenRaw, err := decodeBase64Loose(parts[2])
+	return VerifyToken(parts[2], auth)
+}
+
+// VerifyToken opens the token-mode bearer value: base64 of JSON {nonce,data}
+// where {data,nonce} is secretbox(CORE_PROC_AUTH_TOKEN, sha256(deviceKey.auth))
+// — the same envelope as the UA token. Both padded and unpadded base64 are
+// accepted.
+func VerifyToken(token, auth string) bool {
+	if auth == "" || token == "" {
+		return false
+	}
+	tokenRaw, err := decodeBase64Loose(token)
 	if err != nil {
 		return false
 	}

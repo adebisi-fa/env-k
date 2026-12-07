@@ -2,6 +2,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -11,6 +12,12 @@ import (
 	"github.com/envkey/envkey/public/app/client/cli-go/internal/state"
 	"github.com/spf13/cobra"
 )
+
+// errCLIKeyUnsupported is the controller ruling for the `--cli-envkey` flag
+// and CLI_ENVKEY environment variable: the TS CLI used them as access-key
+// authentication, which this build does not port. They must fail loudly
+// instead of being silently reduced to auto mode.
+const errCLIKeyUnsupported = "CLI-key authentication is not supported in this build; use a user account"
 
 // Options are the injectable seams for tests and embedding.
 type Options struct {
@@ -93,6 +100,12 @@ func (a *app) buildRoot() {
 			enabled := a.jsonOut || a.jsonPretty || a.cliEnvkey != "" ||
 				os.Getenv("CLI_ENVKEY") != ""
 			a.mode = cliout.New(a.out, enabled, a.jsonPretty, a.jsonPath)
+			// CLI-key authentication is not ported: the flag/env used to be
+			// silently reduced to auto mode, which lied about authentication.
+			// Refuse before any command work.
+			if a.cliEnvkey != "" || os.Getenv("CLI_ENVKEY") != "" {
+				return errors.New(errCLIKeyUnsupported)
+			}
 			return nil
 		},
 	}
@@ -105,7 +118,7 @@ func (a *app) buildRoot() {
 	root.PersistentFlags().BoolVar(&a.jsonOut, "json", false, "Output JSON data on success and disable interactive prompts")
 	root.PersistentFlags().BoolVar(&a.jsonPretty, "json-pretty", false, "Same as --json but formatted for readability")
 	root.PersistentFlags().StringVar(&a.jsonPath, "json-path", "", "Filter --json output with a path; example: 'apps[0].name'")
-	root.PersistentFlags().StringVar(&a.cliEnvkey, "cli-envkey", "", "Access key for automating the CLI (can also use CLI_ENVKEY environment variable)")
+	root.PersistentFlags().StringVar(&a.cliEnvkey, "cli-envkey", "", "Not supported in this build: CLI-key authentication is not ported (errors if set)")
 	root.PersistentFlags().StringVar(&a.account, "account", "", "Your EnvKey account's email")
 	root.PersistentFlags().StringVar(&a.org, "org", "", "Name of organization (if you belong to more than one with the same email)")
 

@@ -344,10 +344,15 @@ fn kill_listeners_on_main_port() {
 }
 
 /// Environment for the sidecar spawn. The TS replacement semantics
-/// (`env_clear`) are kept, but the Go port needs three carried values:
+/// (`env_clear`) are kept, but the Go port needs the platform home variables:
 ///
-/// - **HOME / XDG_CONFIG_HOME / XDG_DATA_HOME (binding, task 4.3)**: with HOME
-///   absent, Node's `os.homedir()` (the TS core) falls back to the account's
+/// - **HOME / USERPROFILE / APPDATA / XDG_CONFIG_HOME / XDG_DATA_HOME
+///   (binding, task 4.3)**: normal Windows launches carry USERPROFILE (and
+///   APPDATA), not HOME; carrying both means a Windows sidecar resolves the
+///   same config dir (`%APPDATA%\envkey\Config`) as the launching shell.
+///   `require_sidecar_home` accepts HOME first, then USERPROFILE, and fails
+///   closed only when neither exists. With HOME absent, Node's
+///   `os.homedir()` (the TS core) falls back to the account's
 ///   passwd home; the CGO-free Go binary does the same (`os/user` on darwin
 ///   calls libc `getpwuid_r` via `cgo_import_dynamic`, so it is
 ///   OpenDirectory-capable; on Linux it reads `/etc/passwd` and misses NSS
@@ -368,7 +373,13 @@ fn kill_listeners_on_main_port() {
 fn sidecar_env_from(vars: impl Fn(&str) -> Option<OsString>) -> Vec<(String, String)> {
     let mut env = vec![("LOG_REQUESTS".to_string(), "1".to_string())];
 
-    let mut keys: Vec<&str> = vec!["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"];
+    let mut keys: Vec<&str> = vec![
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+    ];
     #[cfg(debug_assertions)]
     keys.extend(["SSL_CERT_FILE", "SSL_CERT_DIR"]);
 
@@ -386,16 +397,23 @@ fn sidecar_env() -> Vec<(String, String)> {
     sidecar_env_from(|key| std::env::var_os(key))
 }
 
-/// Fail closed when the sidecar would have no HOME. The Go core's
-/// `state.HomeDir` falls back to `os/user` (the account's passwd home), so a
-/// desktop launch with HOME missing would reach the real `~/.config/envkey` —
+/// Fail closed when the sidecar would have no home. HOME wins where it exists
+/// (unix and dev sandboxes); USERPROFILE is the Windows launch value. The Go
+/// core's `state.HomeDir` falls back to the account's passwd home, so a
+/// desktop launch with neither set would reach the real `~/.config/envkey` —
 /// the task 4.2 incident class. `spawn_sidecar` must never start the sidecar
-/// without it; the CLI keeps the fallback for non-desktop use.
+/// without one; the CLI keeps the fallback for non-desktop use.
 fn require_sidecar_home(env: &[(String, String)]) -> Result<String, String> {
-    match env.iter().find(|(key, _)| key == "HOME") {
-        Some((_, home)) if !home.is_empty() => Ok(home.clone()),
-        _ => Err("Error starting core process: HOME is not set, refusing to fall back to the OS account home.".into()),
+    for key in ["HOME", "USERPROFILE"] {
+        if let Some((_, home)) = env.iter().find(|(name, _)| name == key) {
+            if !home.is_empty() {
+                return Ok(home.clone());
+            }
+        }
     }
+    Err("Error starting core process: neither HOME nor USERPROFILE is set, \
+         refusing to fall back to the OS account home."
+        .into())
 }
 
 /// Spawn result for the one-shot `core start` CLI child.
@@ -414,7 +432,7 @@ fn spawn_sidecar(app: &AppHandle) -> Result<SidecarSpawn, String> {
         .unwrap_or(name);
     let env = sidecar_env();
     let home = require_sidecar_home(&env)?;
-    println!("[envk] spawning sidecar {program} core start (HOME={home})");
+    println!("[envk] spawning sidecar {program} core start (home={home})");
     app.shell()
         .sidecar("envkey-cli")
         .map_err(|e| format!("resolving sidecar: {e}"))?
@@ -698,6 +716,8 @@ mod tests {
     fn sidecar_env_carries_home_and_xdg_only() {
         let vars = |key: &str| match key {
             "HOME" => Some(OsString::from("/tmp/opencode/envk-sandbox")),
+            "USERPROFILE" => Some(OsString::from("C:\\Users\\envk")),
+            "APPDATA" => Some(OsString::from("C:\\Users\\envk\\AppData\\Roaming")),
             "XDG_CONFIG_HOME" => Some(OsString::from("/tmp/opencode/envk-sandbox/.config")),
             "XDG_DATA_HOME" => Some(OsString::from("/tmp/opencode/envk-sandbox/.local/share")),
             "PATH" => Some(OsString::from("/usr/bin")),
@@ -707,6 +727,10 @@ mod tests {
         assert_eq!(env[0], ("LOG_REQUESTS".to_string(), "1".to_string()));
         let get = |key: &str| env.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
         assert_eq!(get("HOME"), Some("/tmp/opencode/envk-sandbox"));
+        // Windows launches: USERPROFILE/APPDATA are carried even when HOME
+        // exists (harmless on unix; required on Windows).
+        assert_eq!(get("USERPROFILE"), Some("C:\\Users\\envk"));
+        assert_eq!(get("APPDATA"), Some("C:\\Users\\envk\\AppData\\Roaming"));
         assert_eq!(
             get("XDG_CONFIG_HOME"),
             Some("/tmp/opencode/envk-sandbox/.config")
@@ -755,12 +779,36 @@ mod tests {
         let err = require_sidecar_home(&env).unwrap_err();
         assert!(err.contains("HOME"), "unexpected error: {err}");
 
-        let empty = vec![("HOME".to_string(), String::new())];
+        // Fail closed only when neither variable resolves a home.
+        let empty = vec![
+            ("HOME".to_string(), String::new()),
+            ("USERPROFILE".to_string(), String::new()),
+        ];
         assert!(require_sidecar_home(&empty).is_err());
 
         let present = vec![("HOME".to_string(), "/tmp/opencode/envk-home".to_string())];
         assert_eq!(
             require_sidecar_home(&present).unwrap(),
+            "/tmp/opencode/envk-home"
+        );
+
+        // A normal Windows launch has no HOME but does have USERPROFILE.
+        let windows = vec![(
+            "USERPROFILE".to_string(),
+            "C:\\Users\\envk".to_string(),
+        )];
+        assert_eq!(
+            require_sidecar_home(&windows).unwrap(),
+            "C:\\Users\\envk"
+        );
+
+        // HOME wins when both exist (unix sandbox on a Windows-like env).
+        let both = vec![
+            ("USERPROFILE".to_string(), "C:\\Users\\envk".to_string()),
+            ("HOME".to_string(), "/tmp/opencode/envk-home".to_string()),
+        ];
+        assert_eq!(
+            require_sidecar_home(&both).unwrap(),
             "/tmp/opencode/envk-home"
         );
     }

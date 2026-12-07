@@ -94,6 +94,65 @@ func loadWithDeviceKey(dir string, dk *DeviceKey) (*State, error) {
 	return &st, nil
 }
 
+// WriteLocalState persists value the way file_store.ts does: encrypt
+// JSON(value) with the device key's symmetric key and store the
+// Crypto.EncryptedData envelope under the "local-state" key of the conf
+// file store. Other keys in the file (none today) are preserved, and the file
+// is replaced atomically so a crash cannot leave a truncated store.
+func WriteLocalState(dir string, dk *DeviceKey, value any) error {
+	if dk == nil || dk.Key == "" {
+		return ErrLocked
+	}
+	plain, err := json.Marshal(value)
+	if err != nil {
+		return fmt.Errorf("encoding local state: %w", err)
+	}
+	encrypted, err := json.Marshal(crypto.EncryptSymmetric(plain, []byte(dk.Key)))
+	if err != nil {
+		return fmt.Errorf("encoding encrypted local state: %w", err)
+	}
+
+	path := FileStorePath(dir)
+	store := map[string]json.RawMessage{}
+	if raw, err := os.ReadFile(path); err == nil {
+		if err := json.Unmarshal(raw, &store); err != nil {
+			return fmt.Errorf("parsing %s: %w", path, err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("reading %s: %w", path, err)
+	}
+	store[LocalStateKey] = encrypted
+
+	out, err := json.MarshalIndent(store, "", "\t")
+	if err != nil {
+		return fmt.Errorf("encoding %s: %w", path, err)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("creating %s: %w", dir, err)
+	}
+	tmp, err := os.CreateTemp(dir, FileStoreName+".tmp-*")
+	if err != nil {
+		return fmt.Errorf("creating temp file store: %w", err)
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName) // no-op after a successful rename
+	if _, err := tmp.Write(out); err != nil {
+		tmp.Close()
+		return fmt.Errorf("writing temp file store: %w", err)
+	}
+	if err := tmp.Chmod(0o644); err != nil {
+		tmp.Close()
+		return fmt.Errorf("chmod temp file store: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("closing temp file store: %w", err)
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return fmt.Errorf("replacing %s: %w", path, err)
+	}
+	return nil
+}
+
 // Identity selects the account the TS CLI would use for a non-interactive
 // command: --account (email or userId, disambiguated by --org), then
 // defaultAccountId, then the only signed-in account, then the only stored

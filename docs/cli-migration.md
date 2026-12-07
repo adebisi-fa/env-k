@@ -33,13 +33,20 @@ The Linux gate for this is `scripts/parity/dropin_gate.sh`; see
 
 ## Binary identity
 
-The Go binary is `envk`. The curl installer installs it under that name and
+The Go CLI binary is `envk`. The curl installer installs it under that name and
 also provides `envkey` beside it — a symlink, or a copy on git-bash, where
 symlinks are unreliable. The desktop startup installer installs the bundled
 CLI as `envkey` only, in `~/bin`, and does not edit `PATH`; add `~/bin` if the
 app prompts that it is missing, otherwise desktop users may not have `envkey`
 (and never `envk`) on `PATH`. Every documented command uses `envk`; `envkey`
-behaves identically.
+behaves identically for CLI use.
+
+**Name collision with the desktop app.** The desktop GUI application's own
+binary is also named `envk`. Launch the app from the app menu; on a machine
+where the CLI's install directory (for example `~/bin`) precedes the app on
+`PATH`, the CLI can shadow the GUI binary name. The CLI is always reachable as
+`envkey`. A later change will rename the GUI binary (for example
+`envk-desktop`); this change does not rename it.
 
 ## What changed
 
@@ -54,6 +61,18 @@ behaves identically.
   yet. Commands that prompt in the TypeScript CLI exit 1 instead: `envs commit`
   without `--json` prints its pending changes, while others (for example
   `apps create` with no name) exit 1 without pending output.
+- State writes are TypeScript-compatible and proven both directions: the core
+  persists the same encrypted `local-state` file, a `local-state` written by Go
+  decrypts with the TS reader, pending edits survive a core restart, and a
+  committed edit does not come back after a restart.
+- CLI-key authentication is not ported. `--cli-envkey` and `CLI_ENVKEY` fail
+  before any command work ("CLI-key authentication is not supported in this
+  build; use a user account") instead of silently authenticating.
+- Write-path crypto is only wired for the recorded session (env fetch, edit,
+  commit). Key rotation, signed grants and recovery flows are library-proven
+  but not end-to-end wired; creating new environments and granting keys are not
+  proven in this release. A follow-up entry in the change's `tasks.md` tracks
+  the wiring.
 
 ## What is not in this release
 

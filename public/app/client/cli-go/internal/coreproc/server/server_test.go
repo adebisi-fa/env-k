@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -29,9 +30,40 @@ func (emptyKeyring) Get(string, string) (string, error) {
 
 const fixtureDir = "../../../testdata/state"
 
+// fixtureStateCopy copies the committed TS-CLI snapshot into a temp dir: the
+// server now persists state, and tests must never rewrite the fixture.
+func fixtureStateCopy(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	entries, err := os.ReadDir(fixtureDir)
+	if err != nil {
+		t.Fatalf("reading testdata state: %v", err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(fixtureDir, entry.Name()))
+		if err != nil {
+			t.Fatalf("reading %s: %v", entry.Name(), err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, entry.Name()), raw, 0o644); err != nil {
+			t.Fatalf("writing %s: %v", entry.Name(), err)
+		}
+	}
+	return dir
+}
+
 func startTestServer(t *testing.T) (*Server, string) {
 	t.Helper()
-	dk, err := state.LoadDeviceKey(fixtureDir, emptyKeyring{})
+	return startServerAt(t, fixtureStateCopy(t), nil)
+}
+
+// startServerAt starts a server on an existing config dir. mutate applies
+// test-specific Config fields (auth mode, log file, error-report seam).
+func startServerAt(t *testing.T, dir string, mutate func(*Config)) (*Server, string) {
+	t.Helper()
+	dk, err := state.LoadDeviceKey(dir, emptyKeyring{})
 	if err != nil {
 		t.Fatalf("loading testdata device key: %v", err)
 	}
@@ -40,10 +72,13 @@ func startTestServer(t *testing.T) (*Server, string) {
 		t.Fatalf("deriving UA token: %v", err)
 	}
 	cfg := Config{
-		ConfigDir: fixtureDir,
+		ConfigDir: dir,
 		Keyring:   emptyKeyring{},
 		Version:   coreproc.CLIVersion,
 		Logf:      func(string, ...any) {},
+	}
+	if mutate != nil {
+		mutate(&cfg)
 	}
 	srv, err := New(cfg)
 	if err != nil {

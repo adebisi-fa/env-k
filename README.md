@@ -75,7 +75,10 @@ Here's a [quick overview on verifying releases with minisign](https://docs-v2.en
 
 ## CLI
 
-The CLI this repo releases is the Go build in [`public/app/client/cli-go`](public/app/client/cli-go/README.md). `envk --version` prints `2.5.0`, the version the desktop's bundled CLI sidecar reports (the desktop app itself is 3.0.0). The binary is named `envk`; the curl installer also puts an `envkey` alias beside it (a symlink, or a copy on git-bash). Desktop installs expose only `envkey`, so the names are interchangeable in every command below.
+The CLI this repo releases is the Go build in [`public/app/client/cli-go`](public/app/client/cli-go/README.md). `envk --version` prints `2.5.0`, the version the desktop's bundled CLI sidecar reports (the desktop app itself is 3.0.0). The CLI binary is named `envk`; the curl installer also puts an `envkey` alias beside it (a symlink, or a copy on git-bash). Desktop installs expose only `envkey`.
+
+> [!NOTE]
+> **`envk` name collision.** The desktop GUI application's own binary is also named `envk`. Launch the app from the app menu; on a machine where the CLI's install directory precedes the app on `PATH`, the CLI can shadow the GUI binary name. The CLI is always reachable as `envkey`, and every command below works with either CLI name.
 
 Coming from the TypeScript CLI? [docs/cli-migration.md](docs/cli-migration.md) covers the drop-in swap (same config directory and device state, no re-login) and what is not in this release.
 
@@ -97,9 +100,13 @@ Notable commands:
 envk core start
 ```
 
+`envk core token` prints the keyring-backed pairing token for the core's opt-in token auth mode (`ENVK_CORE_AUTH_MODE=token`). That mode is a seam for future browser access, disabled by default, and is not a supported deployment in this change.
+
 Device state lives in the original CLI's config directory — `$XDG_CONFIG_HOME/envkey` or `~/.config/envkey` on Linux, `~/Library/Preferences/envkey` on macOS, `%APPDATA%\envkey\Config` on Windows — with the device key in the OS keyring (macOS/Windows) or the Linux keystore fallback file. A device registered by the TypeScript CLI is read as-is.
 
-**Auto mode.** `--json` makes results machine-readable, disables prompts, and reports errors as `{"ok":false,"error":"..."}`. `--json-pretty` indents the same output; `--json-path` filters it. It is also enabled by `--cli-envkey` or `CLI_ENVKEY`.
+State writes are TypeScript-compatible: the core process persists the same encrypted `local-state` file and crypto envelope, so a pending edit survives a core restart and a committed edit cannot come back after a restart. Key rotation, signed grants and recovery flows are library-proven but not yet wired into the core's write paths beyond the recorded session; creating a new environment and granting keys are not end-to-end proven in this release.
+
+**Auto mode.** `--json` makes results machine-readable, disables prompts, and reports errors as `{"ok":false,"error":"..."}`. `--json-pretty` indents the same output; `--json-path` filters it. `--cli-envkey`/`CLI_ENVKEY` (the TypeScript CLI's access-key authentication) are **not supported in this build**; setting either fails with an explicit error, and commands must use a signed-in user account.
 
 ```bash
 envk apps list --json

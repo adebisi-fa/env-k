@@ -16,8 +16,9 @@
 #      with the same account, org and device identity, no login/registration
 #   6. prove a write (envs set + commit) and an independent read-back after a
 #      core restart
-#   7. assert the config files are byte-identical before/after, and that the
-#      real host config was never touched
+#   7. assert the device keystore is byte-identical before/after, the file
+#      store still reads with the TS reader (Go writes are TS-compatible), and
+#      the real host config was never touched
 #
 # The container has its own network namespace, so the host's live core process
 # on 19047/19049 is never involved. All identities are synthetic parity data.
@@ -249,10 +250,13 @@ docker exec "$CONTAINER" envkey core stop >"$OUT/ts-core-stop.log" 2>&1 || true
 wait_core_dead || die "TS core did not stop (ports still answered)"
 sleep 1
 
+# The device key must never change across the swap. The file store is the
+# writable half: the Go core legitimately rewrites it (the TS core does too),
+# so its compatibility is asserted semantically below, not by hash.
 STATE_FILES=(
-  /sandbox/.config/envkey/envkey-file-store.json
   /sandbox/.config/envkey/envkey-keystore-fallback.json
 )
+FILE_STORE=/sandbox/.config/envkey/envkey-file-store.json
 docker exec "$CONTAINER" sha256sum "${STATE_FILES[@]}" >"$OUT/state-before.sha256"
 docker exec "$CONTAINER" stat -c '%n %s %Y' "${STATE_FILES[@]}" >"$OUT/state-before.stat"
 
@@ -335,8 +339,33 @@ docker exec "$CONTAINER" sha256sum "${STATE_FILES[@]}" >"$OUT/state-after.sha256
 docker exec "$CONTAINER" stat -c '%n %s %Y' "${STATE_FILES[@]}" >"$OUT/state-after.stat"
 if ! diff -u "$OUT/state-before.sha256" "$OUT/state-after.sha256" >"$OUT/state.diff"; then
   cat "$OUT/state.diff" >&2
-  die "config files changed during the swap (keystore/device key must be identical)"
+  die "device keystore changed during the swap (the device key must be identical)"
 fi
+
+# The Go core persisted local state during envs set/commit. Prove the frozen TS
+# reader still reads it: start the TS core explicitly (the CLI's own autostart
+# path is not part of this check) against the Go-written file store, run the TS
+# CLI's accounts list, and compare its view with the TS capture from before the
+# swap.
+echo "dropin_gate: TS reader must accept the Go-written file store"
+docker exec -d "$CONTAINER" sh -c 'node /cli/envkey-core.js >/tmp/ts-reader-core.log 2>&1'
+wait_core_alive || die "TS reader core did not come up on the Go-written file store"
+docker exec "$CONTAINER" node /cli/envkey-cli.js accounts list --json >"$OUT/go-written-ts-reader-accounts.json" \
+  || die "the TS CLI reader could not read the Go-written file store"
+node -e '
+  const fs = require("fs");
+  const before = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+  const after = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+  const key = (v) => JSON.stringify(v);
+  if (key(before) !== key(after)) {
+    console.error("TS reader account view changed:", before, after);
+    process.exit(1);
+  }
+' "$OUT/ts-accounts.json" "$OUT/go-written-ts-reader-accounts.json" \
+  || die "the TS reader sees a different account view after the Go-written state"
+docker exec "$CONTAINER" node /cli/envkey-cli.js core stop >/dev/null 2>&1 || true
+wait_core_dead || die "TS core did not stop after the TS-reader check"
+docker exec "$CONTAINER" stat -c '%n %s %Y' "$FILE_STORE" >"$OUT/file-store-after.stat" || true
 
 host_state >"$OUT/host-state-after.txt"
 HOST_AFTER=$(cat "$OUT/host-state-after.txt")
@@ -460,11 +489,14 @@ echo "core restart log:"
 mask <"$OUT/go-core-restart.log"
 echo "envs show after core restart (API persistence):"
 mask <"$OUT/go-envs-show-restarted.json"
-echo "state hashes before/after (keystore + file store, byte-identical):"
+echo "device keystore before/after (byte-identical):"
 cat "$OUT/state-before.sha256"
+echo "TS reader account view of the Go-written file store:"
+mask <"$OUT/go-written-ts-reader-accounts.json"
 echo "host config hashes before/after (real ~/.config/envkey, untouched):"
 cat "$OUT/host-state-before.txt"
 echo
 echo "GATE PASS (linux/amd64): TS-registered state accepted by the Go CLI;"
 echo "same account/org/device identity, no login, no registration, read+write,"
-echo "envkey symlink works, config files byte-identical."
+echo "envkey symlink works, device keystore byte-identical, and the frozen TS"
+echo "reader reads the Go-written state."

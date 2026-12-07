@@ -96,15 +96,20 @@ func (h *wsHub) closeAll() {
 	}
 }
 
-// handleWebSocket authenticates the handshake exactly like /state (UA token).
-// Invalid/missing auth gets an HTTP 401 handshake refusal, as in the TS
-// verifyClient. Valid clients stay connected and receive broadcasts; inbound
-// frames are read and discarded (the TS server registers no message handler).
+// handleWebSocket authenticates the handshake exactly like /state: the UA
+// token in ua mode, the bearer/query token in token mode. Invalid/missing auth
+// gets an HTTP 401 handshake refusal, as in the TS verifyClient. Valid clients
+// stay connected and receive broadcasts; inbound frames are read and discarded
+// (the TS server registers no message handler).
 func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
-	if !s.auth.valid(r.Header.Get("User-Agent")) {
-		writeJSON(w, http.StatusUnauthorized, struct {
-			Error string `json:"error"`
-		}{"Unauthorized"})
+	authorized := false
+	if s.cfg.AuthMode == AuthModeToken {
+		authorized = s.auth.validWS(r)
+	} else {
+		authorized = s.auth.valid(r.Header.Get("User-Agent"))
+	}
+	if !authorized {
+		unauthorized(w)
 		return
 	}
 	conn, err := upgrader.Upgrade(w, r, nil)

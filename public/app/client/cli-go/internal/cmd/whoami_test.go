@@ -181,15 +181,29 @@ func TestWhoamiKeyringSource(t *testing.T) {
 	}
 }
 
-func TestWhoamiCLIEnvkeyEnablesAutoMode(t *testing.T) {
-	t.Setenv("CLI_ENVKEY", "synthetic-cli-key")
-	stdout, stderr, code := runCLI(t, Options{ConfigDir: fixtureConfigDir(t), Keyring: notFound}, "whoami")
-	if code != 0 {
-		t.Fatalf("exit %d, stderr: %s", code, stderr)
+func TestCLIKeyFlagAndEnvRejected(t *testing.T) {
+	// Controller ruling: CLI-key auth is not ported, so the flag/env must
+	// fail loudly before any command work instead of silently enabling auto
+	// mode. Auto mode is on (the flag enables it), so the error is the JSON
+	// object on stdout.
+	stdout, stderr, code := runCLI(t, Options{ConfigDir: fixtureConfigDir(t), Keyring: notFound},
+		"whoami", "--cli-envkey=synthetic-cli-key")
+	if code != 1 || stderr != "" {
+		t.Fatalf("flag: exit %d stderr %q", code, stderr)
 	}
 	var got map[string]any
-	if err := json.Unmarshal([]byte(stdout), &got); err != nil || got["ok"] != true {
-		t.Fatalf("CLI_ENVKEY did not enable auto mode: %v %q", err, stdout)
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil || got["ok"] != false ||
+		got["error"] != errCLIKeyUnsupported {
+		t.Fatalf("flag not rejected loudly: %v %q", err, stdout)
+	}
+
+	t.Setenv("CLI_ENVKEY", "synthetic-cli-key")
+	stdout, stderr, code = runCLI(t, Options{ConfigDir: fixtureConfigDir(t), Keyring: notFound}, "whoami")
+	if code != 1 || stderr != "" {
+		t.Fatalf("env: exit %d stderr %q", code, stderr)
+	}
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil || got["error"] != errCLIKeyUnsupported {
+		t.Fatalf("env not rejected loudly: %v %q", err, stdout)
 	}
 }
 

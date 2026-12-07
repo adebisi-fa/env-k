@@ -10,8 +10,9 @@
 #
 # Tag pushes must be `cli-v<ver>` with <ver> equal to that source literal, so a
 # tag can never announce a version the binary does not report. The same step
-# also fails if `public/app/client/cli/install.sh`'s DEFAULT_VERSION differs
-# from the built version, so the installer can never point at a stale asset.
+# also fails if `public/app/client/cli/install.sh`'s DEFAULT_VERSION or
+# `releases/cli/cli-version.txt` differs from the built version, so the
+# installer and the version pin can never point at a stale asset.
 # The reusable cli-parity workflow then replays the full golden corpus against
 # the linux artifact; it is wired only because the Go binary passes that corpus
 # locally (task 3.4/4.1 reports).
@@ -108,6 +109,12 @@ jobs:
           installer_version="$(sed -n 's/^DEFAULT_VERSION=//p' public/app/client/cli/install.sh)"
           [ "$installer_version" = "$version" ] \
             || { echo "::error::install.sh DEFAULT_VERSION '${installer_version:-<missing>}' does not match coreproc.CLIVersion '${version}' — update public/app/client/cli/install.sh"; exit 1; }
+          # Third source (final review, Important 10): the desktop/CLI version
+          # pin the TS tooling reads. A mismatch means a tag could publish a
+          # version the release notes/desktop pin do not agree with.
+          pinned_version="$(tr -d '[:space:]' < releases/cli/cli-version.txt)"
+          [ "$pinned_version" = "$version" ] \
+            || { echo "::error::releases/cli/cli-version.txt '${pinned_version:-<missing>}' does not match coreproc.CLIVersion '${version}' — update releases/cli/cli-version.txt"; exit 1; }
           if [ -z "${MINISIGN_SECRET_KEY:-}" ]; then
             echo "::error::MINISIGN_SECRET_KEY repository secret is not set — refusing to build unsigned CLI artifacts (fail closed). Add the fork minisign secret key file content as MINISIGN_SECRET_KEY."
             exit 1
