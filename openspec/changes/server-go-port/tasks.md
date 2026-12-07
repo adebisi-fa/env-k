@@ -90,11 +90,17 @@
 > the createdAfter filter — TS quirks included (env scopes also fetch changeset
 > keys; the changesets all-branch reuses the envs all-branch keys). `FETCH_ENVS`
 > is on the graph-action engine and `LOAD_DEVICE_GRANT` answers with the
-> all-branch envs/changesets. Still open here: the write path —
-> `UPDATE_ENVS`/`REENCRYPT_ENVS` (`setEnvsUpdatedFields`, `authorizeEnvsUpdate`
-> + its four sub-authorizers, `getEnvParamsTransactionItems`, the
-> `getCurrentEncryptedKeys` set-diff deletion and keyable-parent/generated-
-> envkey branches).
+> all-branch envs/changesets. Write path done: `UPDATE_ENVS` (`setEnvsUpdatedFields`,
+> `authorizeEnvsUpdate` env + locals branches, `getEnvParamsTransactionItems`
+> user-key + blob halves) stores rows whose skey/body/secondaryIndex match live
+> TS rows (locals composite `app|userId` + reversed localOverrides index
+> verified); `CREATE_DEVICE_GRANT`/`ACCEPT_DEVICE_GRANT` now persist
+> `keys.newDevice`. Verified end-to-end: the envs e2e single-user (app + block)
+> and all fetch tests pass against the live client. Still open: `REENCRYPT_ENVS`
+> (upstream-disabled), the `getCurrentEncryptedKeys` set-diff deletion (only on
+> permission-change actions, `handlerEncryptedKeysScope` unset for UPDATE_ENVS),
+> and the keyable-parent/generated-envkey branches — those land with the
+> generated-envkey cluster (7.1), which needs its own fixtures first.
 
 ## 7. Envkey fetch hot path (C6)
 
