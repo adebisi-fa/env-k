@@ -450,11 +450,12 @@ and `types/api/action_type.ts` (API-backed actions, dispatched through the same 
   no live account data appears anywhere — all UUIDs/keys in examples are the public
   constants from source).
 
-## Go implementation status (tasks 4.1 / 4.2)
+## Go implementation status (tasks 4.1 / 4.2 / 4.3)
 
-`public/app/client/cli-go/internal/coreproc/server` implements this surface in two
+`public/app/client/cli-go/internal/coreproc/server` implements this surface in three
 tasks. Task 4.1 covers the process/lifecycle layer; task 4.2 adds the recorded
-UI-session subset of `/state` + `/action`.
+UI-session subset of `/state` + `/action`; task 4.3 adds the local-socket push
+subset and proves a full desktop session with the Go binary as the sidecar.
 
 | Surface | Go behavior |
 | --- | --- |
@@ -463,7 +464,7 @@ UI-session subset of `/state` + `/action`.
 | `GET /stop` | `200 "Stopping local server..."`, then graceful listener shutdown |
 | `GET /state` | UA-authenticated; merges the persisted TS proc/account/client state (device keystore + `local-state`), supports `clientId`, `accountIdOrCliKey` and repeated `keys`; locked device → `200` `Client.lockedState` checked before `clientId`, then missing `clientId` → `400`. Fresh install with no keystore serves empty defaults (TS would generate a device key; documented gap) |
 | `POST /action` | UA-authenticated; implements `SET_UI_LAST_SELECTED_URL`, `UPDATE_ENTRY_VAL`, `REFRESH_SESSION` (GET_SESSION + trust verification), `FETCH_ENVS` (API fetch + device-key/decryption), `COMMIT_ENVS` (encrypted UPDATE_ENVS + graph diffs + keyable verification). Other actions → `501 {"error":"Not implemented: action …","code":"not_implemented"}` |
-| `ws://...:19048` | UA-authenticated handshake, then close frame `4001` with a not-implemented reason; task 4.3 owns messages |
+| `ws://...:19048` | UA-authenticated push channel: `{"type":"diffs","diffs":…}` for async actions and for `cli`/`v1` clients' final diffs (so an open UI sees another client's change), `{"type":"closing"}` on shutdown. Inbound frames are read and discarded (the TS registers no message handler). `update`, `envActionStatus` and `importStatus` are not emitted — the UI converges through `diffs`/refetch and the in-state flags are carried by the HTTP diffs |
 
 The state/action subset is trace-driven and proven by the committed desktop-UI
 recording + replay harness in `scripts/parity/ui_session/` (login/bootstrap →
@@ -480,6 +481,15 @@ Rulings and deviations recorded for the port:
 - The WebSocket handshake does not enforce an Origin allowlist, matching the TS
   `verifyClient`; loopback binding plus the UA token are the guard. Task 4.4 adds the
   auth-mode seam.
+- WS pushes carry the final diffs only. The TS sends an intermediate "start" patch for
+  async actions before the HTTP response; sending the final patch once reaches the
+  same converged state, and the UI's lenient patch application tolerates the extra
+  application when it also applies the HTTP diffs.
+- The desktop shell must preserve `HOME`/`XDG_CONFIG_HOME`/`XDG_DATA_HOME` for the
+  sidecar (task 4.3): `env_clear()` plus the CGO-free Go `os/user` (passwd only) would
+  otherwise miss macOS OpenDirectory homes. The values come from the launching
+  process, never a passwd lookup. Debug builds also carry `SSL_CERT_FILE`/`SSL_CERT_DIR`
+  for the local mkcert parity stack.
 - Ports are overridable for sandbox tests with `ENVK_CORE_PROC_MAIN_PORT`,
   `ENVK_CORE_PROC_WS_PORT`, `ENVK_CORE_PROC_STATUS_PORT` (defaults
   19047/19048/19049).

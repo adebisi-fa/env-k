@@ -6,9 +6,8 @@
 // status-port routes and version reporting. Task 4.2 adds GET /state and the
 // POST /action subset exercised by the recorded desktop-UI session (see
 // scripts/parity/ui_session). Actions outside that subset fail closed with the
-// documented not-implemented response. The WebSocket listener still
-// authenticates the handshake and closes with code 4001; task 4.3 owns its
-// message surface.
+// documented not-implemented response. Task 4.3 adds the local-socket push
+// subset: state diffs after actions and the shutdown "closing" frame.
 package server
 
 import (
@@ -72,6 +71,7 @@ type Server struct {
 	statusServer *http.Server
 
 	auth *authenticator
+	ws   *wsHub
 
 	store *stateStore
 	api   apiPoster
@@ -106,6 +106,7 @@ func New(cfg Config) (*Server, error) {
 	return &Server{
 		cfg:   cfg,
 		auth:  &authenticator{dir: cfg.ConfigDir, keyring: cfg.Keyring},
+		ws:    newWSHub(),
 		store: store,
 		api:   newAPIClient(),
 		done:  make(chan struct{}),
@@ -197,6 +198,11 @@ func (s *Server) Wait(ctx context.Context) {
 // than once and from the /stop handler.
 func (s *Server) Shutdown() {
 	s.closeOnce.Do(func() {
+		// TS shutdownNetworking: tell local-socket clients the core is going
+		// away (the UI reconnects and refetches full state).
+		if s.ws != nil {
+			s.ws.closeAll()
+		}
 		for _, ln := range []net.Listener{s.mainLn, s.wsLn, s.statusLn} {
 			if ln != nil {
 				_ = ln.Close()

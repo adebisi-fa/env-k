@@ -74,8 +74,10 @@ All data is synthetic parity-sandbox data from the local community API:
   7. `SET_UI_LAST_SELECTED_URL` (select the Staging environment),
   8. `UPDATE_ENTRY_VAL` (write `PARITY_KEY3`),
   9. `COMMIT_ENVS` (commit + observe).
-- `fixtures/ws-messages.jsonl` — 13 WS frames. The UI applies action diffs from
-  HTTP responses; WS push is task 4.3 and is not replayed.
+- `fixtures/ws-messages.jsonl` — 13 WS frames from the recording. The HTTP
+  trace remains the replay contract; the Go core's push subset (`diffs` +
+  `closing`) is tested separately and proven live by
+  `scripts/parity/desktop_go_session.sh` (task 4.3).
 - `fixtures/config-key-hashes.json` — sha256 of each per-config key the
   recording saw, so replay binds actual keys to the recorded keys without
   committing them.
@@ -105,6 +107,23 @@ through `/stop` in a `finally`.
 
 `--core ts` is the self-replay sanity check: the same trace and comparator must
 pass against the oracle, proving the comparator is not tuned to the Go output.
+
+## Live desktop session (task 4.3)
+
+`scripts/parity/desktop_go_session.sh` runs the real Tauri debug shell with the
+Go binary as its sidecar and drives the same session against a fresh sandbox:
+sign-in/bootstrap → select app/env → read → edit → commit, then an external
+`cli`-client edit+commit that must reach the open UI through the WS `diffs`
+push (no manual refresh). It refuses busy 19047/19048/19049, kills the app
+before the core in every cleanup path, hashes the real `~/.config/envkey`
+before/after, moves the TS CLI bundles aside for the run, and restores the
+debug sidecar. Console lines (`received N socket message diffs`, `applied
+socket message diffs`) are forwarded by the Tauri shell, so WS application is
+asserted from the app log, not just the screenshot.
+
+`desktop_ws.js` is the helper: `--probe-out FILE --seconds N` records
+type/diff-path summaries from the local socket; `--change` sends the external
+`UPDATE_ENTRY_VAL` + `COMMIT_ENVS` as a `cli` client.
 
 ## Comparator rules and justification
 
@@ -213,9 +232,15 @@ handler behavior is tested (`TestMissingKeystoreServesEmptyDefaults`).
 
 ## Honest scope
 
-- WS messages are recorded but not replayed; the recorded UI steps converge
-  through HTTP responses. Task 4.3 owns WS push, idle-kill, lock/unlock and the
-  remaining state/action surface.
+- WS messages are not replayed by `replay.js`; the recorded UI steps converge
+  through HTTP responses. The Go core's live push subset (`diffs` for async and
+  `cli`/`v1` actions, `closing` on shutdown) is unit-tested and proven by
+  `desktop_go_session.sh`. `update`, `envActionStatus` and `importStatus` are
+  not emitted (cosmetic/reconnect paths; the UI refetches on reconnect).
+- The desktop session starts from the committed post-invite device state, so
+  no CLI sign-in command runs. Fresh-device bootstrap (`sign-in` /
+  `accept-invite`) is still TS-only and out of scope for the Go cut-over; this
+  is a documented gap, not hidden.
 - State persistence after actions (the TS `queuePersistState` file-store write)
   is not implemented in the Go core; replay is one process and the recorded
   responses do not expose it. Without it, Go-core pending edits would not

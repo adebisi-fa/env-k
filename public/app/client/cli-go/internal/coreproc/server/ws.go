@@ -1,19 +1,28 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
 )
 
-// wsCloseNotImplemented is the private-use close code for a handshake that
-// authenticated successfully but has no message surface yet. Task 4.2 replaces
-// the close with the push channel (closing/update/diffs/importStatus/envAction
-// Status messages).
-const wsCloseNotImplemented = 4001
-
-const wsCloseReason = "core process message surface is not implemented (task 4.2)"
+// Message types the desktop UI consumes from the local socket
+// (ui/src/components/root.tsx onSocketMessage):
+//   - "diffs": RFC-6902 patches applied to the UI's core state
+//   - "closing": the core is shutting down; the UI reconnects
+//
+// "update" (accounts added/removed by refresh_sessions), "envActionStatus" and
+// "importStatus" are progress/cosmetic frames the UI does not need for state
+// convergence (the in-state flags they toggle are also carried by the HTTP
+// diffs). Task 4.3 implements the convergence subset only; see
+// scripts/parity/ui_session/README.md.
+const (
+	wsTypeDiffs   = "diffs"
+	wsTypeClosing = "closing"
+)
 
 var upgrader = websocket.Upgrader{
 	// The TS ws server verifies only the UA token; the handshake comes from
@@ -22,9 +31,72 @@ var upgrader = websocket.Upgrader{
 	CheckOrigin: func(*http.Request) bool { return true },
 }
 
-// handleWebSocket authenticates the handshake exactly like /state (UA token)
-// and then closes with 4001. Invalid/missing auth gets an HTTP 401 handshake
-// refusal, as in the TS verifyClient.
+const wsWriteTimeout = 2 * time.Second
+
+// wsHub tracks authenticated local-socket connections. The TS
+// `localSocketUpdate` broadcasts to every OPEN client; gorilla connections do
+// not allow concurrent writers, so broadcasts are serialized here.
+type wsHub struct {
+	mu    sync.Mutex
+	conns map[*websocket.Conn]struct{}
+}
+
+func newWSHub() *wsHub {
+	return &wsHub{conns: map[*websocket.Conn]struct{}{}}
+}
+
+func (h *wsHub) add(conn *websocket.Conn) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.conns[conn] = struct{}{}
+}
+
+func (h *wsHub) remove(conn *websocket.Conn) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.conns, conn)
+}
+
+// broadcast sends one JSON message to every connected client and returns how
+// many writes succeeded. A failed client is dropped (the TS send throws and is
+// not retried; the UI reconnects and refetches state).
+func (h *wsHub) broadcast(msg any) int {
+	raw, err := json.Marshal(msg)
+	if err != nil {
+		return 0
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	sent := 0
+	for conn := range h.conns {
+		_ = conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
+		if err := conn.WriteMessage(websocket.TextMessage, raw); err != nil {
+			delete(h.conns, conn)
+			_ = conn.Close()
+			continue
+		}
+		sent++
+	}
+	return sent
+}
+
+// closeAll sends the TS shutdown `{"type":"closing"}` frame and closes every
+// client (server.ts shutdownNetworking).
+func (h *wsHub) closeAll() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for conn := range h.conns {
+		_ = conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
+		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"closing"}`))
+		_ = conn.Close()
+		delete(h.conns, conn)
+	}
+}
+
+// handleWebSocket authenticates the handshake exactly like /state (UA token).
+// Invalid/missing auth gets an HTTP 401 handshake refusal, as in the TS
+// verifyClient. Valid clients stay connected and receive broadcasts; inbound
+// frames are read and discarded (the TS server registers no message handler).
 func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	if !s.auth.valid(r.Header.Get("User-Agent")) {
 		writeJSON(w, http.StatusUnauthorized, struct {
@@ -37,10 +109,15 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		// Upgrade already wrote an HTTP error response.
 		return
 	}
-	defer conn.Close()
-	_ = conn.WriteControl(
-		websocket.CloseMessage,
-		websocket.FormatCloseMessage(wsCloseNotImplemented, wsCloseReason),
-		time.Now().Add(time.Second),
-	)
+	s.ws.add(conn)
+	defer func() {
+		s.ws.remove(conn)
+		_ = conn.Close()
+	}()
+
+	for {
+		if _, _, err := conn.ReadMessage(); err != nil {
+			return
+		}
+	}
 }

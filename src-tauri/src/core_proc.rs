@@ -18,6 +18,7 @@
 //! `escalate_stale_stop`), copied from the TS `startCore` stale branch
 //! (`core_proc.ts:20-52`) and `stop` (`core/src/lib/core_proc/index.ts:67-90`).
 
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,7 +26,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter};
-use tauri_plugin_shell::process::CommandEvent;
+use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 
 use crate::version::{version_is_older, version_tuple};
@@ -342,20 +343,84 @@ fn kill_listeners_on_main_port() {
     }
 }
 
+/// Environment for the sidecar spawn. The TS replacement semantics
+/// (`env_clear`) are kept, but the Go port needs three carried values:
+///
+/// - **HOME / XDG_CONFIG_HOME / XDG_DATA_HOME (binding, task 4.3)**: the TS
+///   core is Node, whose `os.homedir()` falls back to the passwd entry when
+///   HOME is absent, so the old Electron spawn happened to work. The Go
+///   binary is CGO-free: `os/user` reads `/etc/passwd` only and misses macOS
+///   OpenDirectory/NSS users, so `core start` would resolve the wrong (or no)
+///   `~/.config/envkey` and fail on a normal macOS install. The values are
+///   read from THIS process (the launching shell) and never looked up in
+///   passwd: in dev that is the sandbox HOME, and the crash-monitor respawn
+///   inherits the same environment (the task 4.2 incident was a respawned
+///   sidecar reaching the real `~/.config/envkey`).
+/// - **SSL_CERT_FILE / SSL_CERT_DIR (debug builds only)**: the parity/dev
+///   stack serves HTTPS through a local mkcert proxy; the app is launched with
+///   the CA path and Go reads system roots from it. Release builds keep the
+///   TS's empty environment; production hosts use the system trust store.
+///
+/// `vars` is injected as a lookup function so `cargo test` exercises the
+/// allowlist without mutating the process environment.
+fn sidecar_env_from(vars: impl Fn(&str) -> Option<OsString>) -> Vec<(String, String)> {
+    let mut env = vec![("LOG_REQUESTS".to_string(), "1".to_string())];
+
+    let mut keys: Vec<&str> = vec!["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"];
+    #[cfg(debug_assertions)]
+    keys.extend(["SSL_CERT_FILE", "SSL_CERT_DIR"]);
+
+    for key in keys {
+        if let Some(value) = vars(key) {
+            if !value.is_empty() {
+                env.push((key.to_string(), value.to_string_lossy().into_owned()));
+            }
+        }
+    }
+    env
+}
+
+fn sidecar_env() -> Vec<(String, String)> {
+    sidecar_env_from(|key| std::env::var_os(key))
+}
+
+/// Spawn result for the one-shot `core start` CLI child.
+type SidecarSpawn = (tokio::sync::mpsc::Receiver<CommandEvent>, CommandChild);
+
+/// One-line spawn record for the app log: the sidecar path we expect Tauri to
+/// resolve (`<exe dir>/envkey-cli[.exe]`) and the carried HOME, so evidence can
+/// prove the child did not fall back to a passwd home. Paths only — no tokens
+/// or key material.
+fn spawn_sidecar(app: &AppHandle) -> Result<SidecarSpawn, String> {
+    let name = format!("envkey-cli{}", std::env::consts::EXE_SUFFIX);
+    let program = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join(&name)))
+        .map(|path| path.display().to_string())
+        .unwrap_or(name);
+    let env = sidecar_env();
+    let home = env
+        .iter()
+        .find(|(key, _)| key == "HOME")
+        .map(|(_, value)| value.as_str())
+        .unwrap_or("<unset>");
+    println!("[envk] spawning sidecar {program} core start (HOME={home})");
+    app.shell()
+        .sidecar("envkey-cli")
+        .map_err(|e| format!("resolving sidecar: {e}"))?
+        .args(["core", "start"])
+        .env_clear()
+        .envs(env)
+        .spawn()
+        .map_err(|e| format!("spawning core start: {e}"))
+}
+
 /// Spawn the sidecar `envkey-cli core start` and wait for it to exit 0,
 /// mirroring the TS spawn (args, env replacement, ignored stdio). The CLI
 /// daemonizes the core process itself; we do not own the daemon pid — the
 /// monitor (4.1) watches `/alive`, not a pid.
 pub fn spawn_core_daemon(app: &AppHandle) -> Result<(), String> {
-    let (mut rx, _child) = app
-        .shell()
-        .sidecar("envkey-cli")
-        .map_err(|e| format!("resolving sidecar: {e}"))?
-        .args(["core", "start"])
-        .env_clear()
-        .envs([("LOG_REQUESTS", "1")])
-        .spawn()
-        .map_err(|e| format!("spawning core start: {e}"))?;
+    let (mut rx, _child) = spawn_sidecar(app)?;
 
     // Bounded wait (2.3 carry-forward): the TS waits unbounded on
     // `child.on("exit")`; a wedged `core start` would then hang this restart
@@ -617,5 +682,60 @@ mod tests {
 
         // Listener gone => connection refused => None (no panic).
         assert!(http_get_ok(port, "/alive", Duration::from_millis(100)).is_none());
+    }
+
+    #[test]
+    fn sidecar_env_carries_home_and_xdg_only() {
+        let vars = |key: &str| match key {
+            "HOME" => Some(OsString::from("/tmp/opencode/envk-sandbox")),
+            "XDG_CONFIG_HOME" => Some(OsString::from("/tmp/opencode/envk-sandbox/.config")),
+            "XDG_DATA_HOME" => Some(OsString::from("/tmp/opencode/envk-sandbox/.local/share")),
+            "PATH" => Some(OsString::from("/usr/bin")),
+            _ => None,
+        };
+        let env = sidecar_env_from(vars);
+        assert_eq!(env[0], ("LOG_REQUESTS".to_string(), "1".to_string()));
+        let get = |key: &str| env.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
+        assert_eq!(get("HOME"), Some("/tmp/opencode/envk-sandbox"));
+        assert_eq!(
+            get("XDG_CONFIG_HOME"),
+            Some("/tmp/opencode/envk-sandbox/.config")
+        );
+        assert_eq!(
+            get("XDG_DATA_HOME"),
+            Some("/tmp/opencode/envk-sandbox/.local/share")
+        );
+        // The environment replacement is kept: PATH and anything else is not
+        // forwarded, matching the TS `env` option.
+        assert_eq!(get("PATH"), None);
+    }
+
+    #[test]
+    fn sidecar_env_skips_empty_or_missing_vars() {
+        let vars = |key: &str| match key {
+            "HOME" => Some(OsString::new()),
+            _ => None,
+        };
+        let env = sidecar_env_from(vars);
+        assert_eq!(env, vec![("LOG_REQUESTS".to_string(), "1".to_string())]);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn sidecar_env_dev_build_carries_parity_ca() {
+        let vars = |key: &str| match key {
+            "SSL_CERT_FILE" => Some(OsString::from("/tmp/opencode/rootCA.pem")),
+            "SSL_CERT_DIR" => Some(OsString::from("/tmp/opencode/certs")),
+            _ => None,
+        };
+        let env = sidecar_env_from(vars);
+        assert!(env.contains(&(
+            "SSL_CERT_FILE".to_string(),
+            "/tmp/opencode/rootCA.pem".to_string()
+        )));
+        assert!(env.contains(&(
+            "SSL_CERT_DIR".to_string(),
+            "/tmp/opencode/certs".to_string()
+        )));
     }
 }

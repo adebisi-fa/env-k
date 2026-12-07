@@ -640,3 +640,43 @@ NODE_EXTRA_CA_CERTS=~/.local/share/mkcert/rootCA.pem \
 The recorder (`core_process/src/lib/ui_trace.ts`, `ENVK_UI_TRACE_FILE`), the
 committed trace/state provenance, and the response comparator rules are
 documented in `scripts/parity/ui_session/README.md`.
+
+## Desktop session with the Go sidecar (task 4.3)
+
+The cut-over rehearsal runs the real Tauri desktop shell with the Go binary as
+its only CLI sidecar:
+
+```
+# stack up + seed snapshot, debug shell built, mkcert CA present
+scripts/parity/desktop_go_session.sh /tmp/opencode/envk-desktop-go-<name>
+```
+
+The script:
+
+1. refuses busy core ports and captures hashes of the real
+   `~/.config/envkey/{envkey-keystore-fallback,envkey-file-store}.json`;
+2. restores the committed post-invite DB snapshot and copies the committed
+   synthetic device state into a fresh `/tmp/opencode/<name>/home`;
+3. builds `CGO_ENABLED=0` Go, backs up `src-tauri/target/debug/envkey-cli`,
+   replaces it with the Go build, and moves the TS `envkey-cli.js` /
+   `envkey-core.js` bundles aside for the run;
+4. launches the debug app under Xvfb with sandbox `HOME`/`XDG_*`, reads the
+   sidecar-spawned core's `/proc/<pid>/environ` to prove `HOME=<sandbox>`, and
+   drives Staging → read vars → edit `PARITY_KEY3` → commit with `xdotool`;
+5. connects a second client to `:19048` and writes/commits `PARITY_KEY2` as a
+   `cli` client; the open UI must receive and apply the WS `diffs` frames
+   (asserted from the forwarded UI console log and the post-change screenshot);
+6. kills the app **before** the core, restores the TS sidecar and bundles,
+   re-hashes the real config, and fails if any core listener remains.
+
+Prerequisites are the same as the UI-session harness plus a debug Tauri build
+newer than `src-tauri/src/core_proc.rs` (the app must contain the
+HOME-preserving spawn) and `xdotool`/`scrot`. Host quirks: system cargo needs
+`PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig`,
+and the app is driven on Xvfb because the interactive session denies screenshot
+access.
+
+Known gaps after this session: state persistence after actions, fresh-device
+bootstrap (`sign-in`/`accept-invite` are TS-only), and the non-convergence WS
+frames (`update`, `envActionStatus`, `importStatus`). The desktop session
+starts from the committed post-invite device state; no CLI sign-in runs.

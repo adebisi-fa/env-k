@@ -137,6 +137,16 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	}
 
 	store.mu.Lock()
+	var wsMsg map[string]any
+	// Defer order (LIFO): unlock first, then broadcast outside the state lock.
+	defer func() {
+		if wsMsg == nil {
+			return
+		}
+		if sent := s.ws.broadcast(wsMsg); sent > 0 {
+			s.cfg.Logf("websocket: %s broadcast to %d client(s)", wsMsg["type"], sent)
+		}
+	}()
 	defer store.mu.Unlock()
 
 	if locked, _ := store.proc["locked"].(bool); locked {
@@ -207,12 +217,23 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	// Success actions also move lastActiveAt/accountLastActiveAt.
 	store.touch(accountID, clientID, nowMillis())
 	after := store.snapshot(clientID, accountID)
+	diffs := createPatch(before, after)
 
 	response := map[string]any{"success": true, "resultAction": resultAction}
 	if returnFullState {
 		response["state"] = after
 	} else {
-		response["diffs"] = createPatch(before, after)
+		response["diffs"] = diffs
+	}
+
+	// TS server.ts `shouldSendSocketUpdate`: async/api actions push their
+	// state changes to local-socket clients, and CLI/v1 actions push their
+	// final diffs (so an open UI sees changes made by another client). The
+	// app's own client actions only update through the HTTP response.
+	clientName := asString(client["clientName"])
+	if recordedActionSubset[actionType].kind == actionAsync ||
+		clientName == "cli" || clientName == "v1" {
+		wsMsg = map[string]any{"type": wsTypeDiffs, "diffs": diffs}
 	}
 	writeJSON(w, http.StatusOK, response)
 }

@@ -297,24 +297,60 @@ func TestStopAnswersThenShutsDown(t *testing.T) {
 	}
 }
 
-func TestWebSocketAuthThenClose(t *testing.T) {
+func TestWebSocketAuthAndPush(t *testing.T) {
 	srv, token := startTestServer(t)
 	url := "ws://" + srv.WSAddr() + "/"
+	ua := coreproc.UserAgent(token)
 
-	header := http.Header{"User-Agent": []string{coreproc.UserAgent(token)}}
+	header := http.Header{"User-Agent": []string{ua}}
 	conn, _, err := websocket.DefaultDialer.Dial(url, header)
 	if err != nil {
 		t.Fatalf("authenticated dial: %v", err)
 	}
-	_, _, err = conn.ReadMessage()
-	closeErr, ok := err.(*websocket.CloseError)
-	if !ok {
-		t.Fatalf("read error = %v (%T), want websocket.CloseError", err, err)
+	defer conn.Close()
+
+	// A CLI-named action publishes its final diffs to local-socket clients
+	// (server.ts shouldSendSocketUpdate: clientName "cli").
+	action := `{"action":{"type":"envkey/client/SET_UI_LAST_SELECTED_URL","payload":{"url":"/org/abc/apps/def"}},"context":{"client":{"clientName":"cli","clientVersion":"2.5.0"},"accountIdOrCliKey":"531f8de8-8fa6-4fa3-8df0-de4e06714ef6","clientId":"test-client"},"returnFullState":false}`
+	if status, body := post(t, "http://"+srv.MainAddr()+"/action", ua, action); status != http.StatusOK {
+		t.Fatalf("action status = %d, want 200 (%s)", status, body)
 	}
-	if closeErr.Code != wsCloseNotImplemented {
-		t.Fatalf("close code = %d, want %d", closeErr.Code, wsCloseNotImplemented)
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, raw, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatalf("reading pushed diffs: %v", err)
 	}
-	conn.Close()
+	var msg struct {
+		Type  string           `json:"type"`
+		Diffs []map[string]any `json:"diffs"`
+	}
+	if err := json.Unmarshal(raw, &msg); err != nil {
+		t.Fatalf("pushed frame is not JSON: %v (%s)", err, raw)
+	}
+	if msg.Type != wsTypeDiffs || len(msg.Diffs) == 0 {
+		t.Fatalf("pushed frame = %s, want type diffs with a patch", raw)
+	}
+	if !strings.Contains(string(raw), "uiLastSelectedUrl") {
+		t.Fatalf("pushed diffs do not carry the state change: %s", raw)
+	}
+
+	// The UI's own (app) client actions converge through the HTTP response;
+	// the TS does not push them. Use a separate connection so the "no frame"
+	// read timeout cannot poison conn's read state.
+	noPushConn, _, err := websocket.DefaultDialer.Dial(url, header)
+	if err != nil {
+		t.Fatalf("second authenticated dial: %v", err)
+	}
+	appAction := strings.Replace(action, `"clientName":"cli"`, `"clientName":"app"`, 1)
+	appAction = strings.Replace(appAction, `apps/def`, `apps/ghi`, 1)
+	if status, body := post(t, "http://"+srv.MainAddr()+"/action", ua, appAction); status != http.StatusOK {
+		t.Fatalf("app action status = %d, want 200 (%s)", status, body)
+	}
+	_ = noPushConn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	if _, raw, err := noPushConn.ReadMessage(); err == nil {
+		t.Fatalf("app action unexpectedly pushed a frame: %s", raw)
+	}
+	noPushConn.Close()
 
 	_, res, err := websocket.DefaultDialer.Dial(url, http.Header{"User-Agent": []string{"EnvKey-Client|Node|bad"}})
 	if err == nil {
@@ -322,6 +358,22 @@ func TestWebSocketAuthThenClose(t *testing.T) {
 	}
 	if res == nil || res.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated handshake response = %v, want 401", res)
+	}
+
+	// Shutdown sends the TS "closing" frame before closing the socket.
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	go func() {
+		res, err := http.Get("http://" + srv.MainAddr() + "/stop")
+		if err == nil {
+			res.Body.Close()
+		}
+	}()
+	_, raw, err = conn.ReadMessage()
+	if err != nil {
+		t.Fatalf("reading closing frame: %v", err)
+	}
+	if string(raw) != `{"type":"closing"}` {
+		t.Fatalf("shutdown frame = %s, want closing", raw)
 	}
 }
 

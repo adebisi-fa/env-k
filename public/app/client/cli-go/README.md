@@ -115,9 +115,9 @@ Implemented surface (`docs/core-process-api.md`, N=8 routes):
 | listener | routes | status |
 |----------|--------|--------|
 | main 19047 | `GET /alive`, `GET /stop` | done |
-| main 19047 | `GET /state`, `POST /action` | UA-authenticated, structured `501 {"error":...,"code":"not_implemented"}` — task 4.2 owns state/action semantics |
+| main 19047 | `GET /state`, `POST /action` | UA-authenticated; the recorded UI-session subset (state merge, refresh, fetch, entry edit, commit) — task 4.2 |
 | status 19049 | `GET /alive`, `GET /v1-alive`, `GET /v1-upgrade-status` | done (`/v1-upgrade-status` is `{}` until the v1 upgrade flow exists) |
-| websocket 19048 | handshake | UA-authenticated, then closed with code `4001` — task 4.2 owns messages |
+| websocket 19048 | push channel | UA-authenticated; `diffs` for async/CLI actions, `closing` on shutdown — task 4.3 |
 
 All three listeners bind **127.0.0.1 only** (ledger ruling; deliberate
 fail-closed improvement over the TS server, which binds all interfaces and
@@ -129,6 +129,46 @@ Sandbox runs can move the ports with `ENVK_CORE_PROC_MAIN_PORT`,
 `ENVK_CORE_PROC_WS_PORT`, `ENVK_CORE_PROC_STATUS_PORT` (defaults
 19047/19048/19049); the clients in this module honor the same overrides. The
 daemon logs to `~/.envkey/logs/core.log`.
+
+## Desktop sidecar (task 4.3)
+
+The Tauri shell spawns the bundled sidecar (`app.sidecar("envkey-cli")`, dev
+path `<exe dir>/envkey-cli`) as `core start`. To run the real desktop app
+against this Go binary in dev:
+
+```
+# 1. build the debug shell (includes the HOME-preserving spawn)
+cd src-tauri && PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig cargo build
+
+# 2. run the full acceptance session (parity stack must be up)
+scripts/parity/desktop_go_session.sh /tmp/opencode/envk-desktop-go-<name>
+```
+
+The script builds this module `CGO_ENABLED=0`, copies the build over
+`src-tauri/target/debug/envkey-cli` (backup restored in every exit path), runs
+the app in a `/tmp/opencode` sandbox HOME, drives sign-in/bootstrap → select
+app/env → read → edit → commit, then proves the WS push with a second-client
+write while the UI is open. It also moves the TS `envkey-cli.js`/`envkey-core.js`
+bundles aside for the run (restored afterwards) and asserts no TS CLI process
+starts. See `scripts/parity/README.md` for the exact steps and safety rules.
+
+**HOME/XDG carry (required on macOS).** The shell spawns the sidecar with
+`env_clear()` (parity with the TS `env` replacement), which used to be fine for
+Node because `os.homedir()` falls back to the passwd entry. The CGO-free Go
+binary reads only `/etc/passwd` for `os/user`, so a normal macOS OpenDirectory
+account would resolve no home and `core start` would fail. `core_proc.rs` now
+captures `HOME`, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` from the launching
+process and re-sets them on the sidecar `Command`; the values come from the
+launching shell (the sandbox HOME in dev), never from a passwd lookup, so a
+crash-monitor respawn cannot reach the real `~/.config/envkey`. Debug builds
+also carry `SSL_CERT_FILE`/`SSL_CERT_DIR` for the local mkcert parity stack;
+release builds keep the TS's empty environment.
+
+Known remaining gaps for the desktop cut-over: state persistence after actions
+(the TS `queuePersistState`), fresh-device bootstrap (`sign-in`/`accept-invite`
+are still TS-only), and the non-convergence WS frames (`update`,
+`envActionStatus`, `importStatus`) — the UI does not need them to converge; it
+applies `diffs` and refetches on reconnect.
 
 ## Layout
 
