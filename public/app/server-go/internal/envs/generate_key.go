@@ -130,10 +130,7 @@ var GenerateKey = graphaction.Handler{
 		// the TS runs against the updated graph
 		if p.Keys != nil && len(p.Keys.KeyableParents) > 0 {
 			ep := &blob.EnvParams{Keys: p.Keys, EncryptedByTrustChain: p.EncryptedByTrustChain != nil}
-			encByID := c.Auth.DeviceID()
-			if encByID == "" {
-				encByID = c.UserID()
-			}
+			encByID := c.Auth.EncryptedByID()
 			a := &blob.EnvAuthInfo{OrgID: orgID, UserID: c.UserID(),
 				OrgPermissions: c.Auth.OrgPermissions, Action: "GENERATE_KEY", EncryptedByID: encByID}
 			if err := blob.AuthorizeEnvsUpdate(graph.NewCtx(g), a, ep); err != nil {

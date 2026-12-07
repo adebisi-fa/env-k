@@ -81,6 +81,9 @@ type Context struct {
 // the real device for token auth, the invite/grant/recovery-key id otherwise.
 func (a *Context) DeviceID() string {
 	id := func(o *db.Object) string { s, _ := o.Body["id"].(string); return s }
+	if a.Type == "cliUserAuthContext" {
+		return "cli"
+	}
 	switch {
 	case a.OrgUserDevice != nil:
 		return id(a.OrgUserDevice)
@@ -92,6 +95,22 @@ func (a *Context) DeviceID() string {
 		return id(a.RecoveryKey)
 	}
 	return ""
+}
+
+// EncryptedByID is the "encryptedById" stamp on key rows: the device for token
+// auth, the user for CLI auth (getEnvParamsTransactionItems' encryptedById).
+func (a *Context) EncryptedByID() string {
+	if a.OrgUserDevice != nil {
+		if id, ok := a.OrgUserDevice.Body["id"].(string); ok {
+			return id
+		}
+	}
+	if a.User != nil {
+		if id, ok := a.User.Body["id"].(string); ok {
+			return id
+		}
+	}
+	return a.DeviceID()
 }
 
 // Authenticate mirrors api/shared/src/auth.authenticate for the community

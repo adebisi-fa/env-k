@@ -113,7 +113,7 @@ var CreateCliUser = graphaction.Handler{
 		if p.ImportId != "" {
 			body["importId"] = p.ImportId
 		}
-		graph.Put(g, graphkey.OrgUser(orgID, id), body, now)
+		graph.Put(g, graphkey.CliUser(orgID, id), body, now)
 
 		res.Items.Puts = append(res.Items.Puts, db.Put{
 			Pkey: "cliUser|" + p.CliKeyIdPart, Skey: "cliUserPointer",
@@ -154,13 +154,12 @@ var CreateCliUser = graphaction.Handler{
 
 // canManage mirrors authz.canManageCliUser.
 func canManage(ctx *graph.Ctx, g map[string]*db.Object, currentUserID, cliUserID string) bool {
-	user := g[currentUserID]
-	if user == nil {
+	_, currentRole, ok := ctx.AuthorizeActiveUser(currentUserID)
+	if !ok {
 		return false
 	}
-	currentRole := g[bodyStr(user, "orgRoleId")]
-	cliUser := g[cliUserID]
-	if currentRole == nil || cliUser == nil || bodyStr(cliUser, "type") != "cliUser" {
+	cliUser, _, ok := ctx.AuthorizeActiveUser(cliUserID)
+	if !ok || bodyStr(cliUser, "type") != "cliUser" {
 		return false
 	}
 	perms := ctx.OrgPermissions(bodyStr(currentRole, "id"))

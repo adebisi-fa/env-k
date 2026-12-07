@@ -28,10 +28,7 @@ var UpdateEnvs = graphaction.Handler{
 			return res, nil
 		}
 
-		encryptedByID := c.Auth.DeviceID()
-		if encryptedByID == "" {
-			encryptedByID = c.UserID()
-		}
+		encryptedByID := c.Auth.EncryptedByID()
 
 		touched := false
 		if p.Blobs != nil {
