@@ -31,9 +31,11 @@ restart.
 
 ## Binary identity
 
-The Go binary is `envk`. The installer also provides `envkey` beside it — a
-symlink, or a copy on git-bash, where symlinks are unreliable. Every documented
-command uses `envk`; `envkey` behaves identically.
+The Go binary is `envk`. The curl installer installs it under that name and
+also provides `envkey` beside it — a symlink, or a copy on git-bash, where
+symlinks are unreliable. The desktop startup installer installs the bundled
+CLI as `envkey` only, so desktop users may not have `envk` on `PATH`. Every
+documented command uses `envk`; `envkey` behaves identically.
 
 ## What changed
 
@@ -43,7 +45,10 @@ command uses `envk`; `envkey` behaves identically.
 - The core process is the Go implementation managed by `envk core ...`. It
   binds 127.0.0.1 only and speaks the same loopback HTTP protocol, so the HTTP
   clients are unchanged.
-- Same `--json` auto mode, output shapes, exit codes, config files, and crypto.
+- Same `--json` auto mode, output shapes, config files, and crypto. Exit codes
+  match on the ported non-interactive paths; interactive prompts are not ported
+  yet, so commands that prompt in the TypeScript CLI (for example `envs commit`
+  without `--json`) print their pending changes and exit 1 instead.
 
 ## What is not in this release
 

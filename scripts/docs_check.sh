@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # docs_check.sh — run the documented CLI examples against the Go binary.
 #
-# Extracts every `envk ...` / `envkey ...` line from fenced bash blocks in
-# README.md and docs/cli-migration.md, then executes it with a throwaway
-# sandbox HOME against the parity sandbox API (scripts/parity). The DB starts
-# from the committed seed snapshot and the snapshot is restored on exit, so
-# writes are reverted and no live account or real ~/.config/envkey is touched.
+# Scope: every `envk ...` / `envkey ...` line in fenced ```bash blocks of
+# README.md and docs/cli-migration.md, plus the documented text-mode
+# `envs commit` behavior. Inline examples (the README notable-commands table)
+# and the cli-go engineering README are not executed; the skips below say so.
+#
+# Each extracted line runs with a throwaway sandbox HOME against the parity
+# sandbox API (scripts/parity). The DB starts from the committed seed snapshot
+# and the snapshot is restored on exit, so writes are reverted and no live
+# account or real ~/.config/envkey is touched.
 #
 # Not executed (printed with a reason): the install one-liner (no cli-v*
 # release is published yet) and developer build/test/release commands, which
@@ -149,6 +153,8 @@ echo "  - \$ envkey-source -- any-shell-command"
 echo "    reason: envkey-source is a separate tool (unchanged) and not part of this CLI"
 echo "  - minisign -V / tar -xzf / ./envk --version in docs/cli-migration.md"
 echo "    reason: needs a downloaded signed release artifact; none is published yet"
+echo "  - inline \`envk\` examples in README.md's notable-commands table"
+echo "    reason: docs_check executes fenced bash blocks only; these are members of groups covered by the parity corpus"
 echo "  - developer build/test/release commands in public/app/client/cli-go/README.md"
 echo "    reason: host tooling, not CLI examples; go build runs here and the parity/release gates cover the rest"
 
@@ -182,6 +188,30 @@ for cmd in "${COMMANDS[@]}"; do
   fi
 done
 
+# README documents that this release is non-interactive: text-mode
+# `envs commit` prints the pending changes and exits 1 (no prompt). Assert it.
 echo
-echo "docs_check: $PASSES passed, $FAILS failed, skipped commands listed above"
-[ "$FAILS" -eq 0 ]
+echo "checking documented non-interactive commit behavior (text mode)"
+TEXT_MODE=fail
+if envk core start >/dev/null 2>&1 &&
+  envk envs set my-app development DOCS_TEXT_MODE=1 >/dev/null 2>&1; then
+  code=0
+  printf '\n$ %s\n' 'envk envs commit my-app development --message "text mode"'
+  envk envs commit my-app development --message "text mode" \
+    >"$SANDBOX/text-mode.out" 2>"$SANDBOX/text-mode.err" || code=$?
+  cat "$SANDBOX/text-mode.out" "$SANDBOX/text-mode.err"
+  if [ "$code" -eq 1 ] &&
+    grep -Fq "Updates pending for" "$SANDBOX/text-mode.out" &&
+    grep -Fq "Missing required arguments or flags" "$SANDBOX/text-mode.err"; then
+    echo "PASS (exit 1, pending changes printed, no prompt)"
+    TEXT_MODE=pass
+  else
+    echo "FAIL (expected exit 1 + pending output + no-prompt error; got exit $code)"
+  fi
+else
+  echo "FAIL (could not stage the text-mode check)"
+fi
+
+echo
+echo "docs_check: $PASSES documented commands passed, $FAILS failed; text-mode commit behavior: $TEXT_MODE"
+[ "$FAILS" -eq 0 ] && [ "$TEXT_MODE" = pass ]

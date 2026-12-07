@@ -69,13 +69,13 @@ The installer requires [minisign](https://jedisct1.github.io/minisign/) and veri
 > [!WARNING]
 > **TBD fork releases:** no `cli-v*` release has been published yet (no tag has been pushed), so the default URLs 404 today. Until the first release is published, either [build the Go CLI from source](public/app/client/cli-go/README.md#build--run--test) or use the final upstream release of `envkey-desktop` from [envkey/envkey releases](https://github.com/envkey/envkey/releases) (frozen — upstream is no longer releasing).
 
-The first time you open the app, the [CLI](https://docs-v2.envkey.com/docs/cli-overview) and the [envkey-source](https://docs-v2.envkey.com/docs/envkey-source) integration tool will also be installed for you. Both can also be installed individually on a server.
+The first time you open the app, the [CLI](https://docs-v2.envkey.com/docs/cli-overview) and the [envkey-source](https://docs-v2.envkey.com/docs/envkey-source) integration tool are installed for you. The desktop installer puts the bundled CLI on `PATH` as **`envkey` only**; the curl installer above installs `envk` and adds the `envkey` alias. Both tools can also be installed individually on a server.
 
 Here's a [quick overview on verifying releases with minisign](https://docs-v2.envkey.com/docs/verifying-releases).
 
 ## CLI
 
-The CLI this repo releases is the Go build in [`public/app/client/cli-go`](public/app/client/cli-go/README.md). `envk --version` prints `2.5.0`, the version the desktop shell and the frozen TypeScript CLI report. The binary is named `envk`; the installer also puts an `envkey` alias beside it (a symlink, or a copy on git-bash).
+The CLI this repo releases is the Go build in [`public/app/client/cli-go`](public/app/client/cli-go/README.md). `envk --version` prints `2.5.0`, the version the desktop's bundled CLI sidecar reports (the desktop app itself is 3.0.0). The binary is named `envk`; the curl installer also puts an `envkey` alias beside it (a symlink, or a copy on git-bash). Desktop installs expose only `envkey`, so the names are interchangeable in every command below.
 
 Coming from the TypeScript CLI? [docs/cli-migration.md](docs/cli-migration.md) covers the drop-in swap (same config directory and device state, no re-login) and what is not in this release.
 
@@ -115,7 +115,7 @@ envk envs set my-app development LOG_LEVEL=debug
 envk envs commit my-app development --message "set LOG_LEVEL" --json
 ```
 
-`envs set` stages a pending change and `envs commit` commits it. Without `--json`, commit asks for confirmation. App and environment names are positional; `envk init <app>` writes a `.envkey` file for tools that detect the app from the current directory (attaching an existing app only in this release).
+`envs set` stages a pending change and `envs commit` commits it. This release is non-interactive: `envs commit` requires `--json` to commit; without it the command prints the pending changes and exits 1. Interactive prompts are a documented gap. App and environment names are positional; `envk init <app>` writes a `.envkey` file for tools that detect the app from the current directory (attaching an existing app only in this release).
 
 **Core-process lifecycle.**
 
