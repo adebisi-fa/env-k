@@ -7,6 +7,7 @@ import (
 
 	"github.com/envkey/envkey/public/app/server-go/internal/api"
 	"github.com/envkey/envkey/public/app/server-go/internal/auth"
+	"github.com/envkey/envkey/public/app/server-go/internal/blob"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
 	"github.com/envkey/envkey/public/app/server-go/internal/graph"
 	"github.com/envkey/envkey/public/app/server-go/internal/graphaction"
@@ -299,6 +300,13 @@ var UpdateUserRole = graphaction.Handler{
 		oldRole := g[bodyStr(target, "orgRoleId")]
 		newRole := g[p.OrgRoleId]
 
+		// encrypted-key set-diff: keys the target no longer needs after the
+		// role change are hard-deleted (handler.ts getCurrentEncryptedKeys)
+		var beforeKeys blob.KeySet
+		if c.Prev != nil {
+			beforeKeys = blob.CurrentKeys(c.Prev, c.OrgID(), []string{p.Id})
+		}
+
 		var deleteIDs []string
 		if bodyStr(oldRole, "autoAppRoleId") == "" && bodyStr(newRole, "autoAppRoleId") != "" {
 			for _, grant := range byType["appUserGrants"] {
@@ -343,6 +351,10 @@ var UpdateUserRole = graphaction.Handler{
 			}
 		}
 		graph.DeleteGraphObjects(g, deleteIDs, now)
+		if beforeKeys != nil {
+			after := blob.CurrentKeys(g, c.OrgID(), []string{p.Id})
+			res.Items = db.Merge(res.Items, blob.DiffKeys(c.OrgID(), beforeKeys, after))
+		}
 		return res, nil
 	},
 }

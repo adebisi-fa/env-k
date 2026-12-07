@@ -65,6 +65,9 @@ type Context struct {
 	Host string
 	// RequestIP is the caller's IP (extractIpHost), used by firewall actions.
 	RequestIP string
+	// Prev is the org graph snapshot from before the action ran (the engine sets
+	// it), for actions that diff encrypted-key state before/after.
+	Prev map[string]*db.Object
 	// Status lets a handler override the 200 success status (GET_SESSION's 304).
 	Status int
 }

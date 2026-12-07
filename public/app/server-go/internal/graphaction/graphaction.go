@@ -102,6 +102,7 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 	for id, o := range g {
 		prev[id] = o
 	}
+	c.Prev = prev
 
 	for _, sub := range subs {
 		h := routes[strings.TrimPrefix(sub.Type, actionPrefix)]
