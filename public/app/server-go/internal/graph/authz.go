@@ -32,6 +32,26 @@ func (c *Ctx) UserAppRolesByApp(userID string) map[string]*db.Object {
 	return out
 }
 
+// CanReadLocals mirrors authz.canReadLocals: whether a user may read another
+// user's local overrides for an env parent.
+func (c *Ctx) CanReadLocals(currentUserID, envParentID, localsUserID string) bool {
+	_, orgRole, ok := c.authorizeUser(currentUserID, []string{"orgUser", "cliUser"})
+	if !ok {
+		return false
+	}
+	envParent := c.G[envParentID]
+	if t := bodyStr(envParent, "type"); t != "app" && t != "block" {
+		return false
+	}
+	canReadOrgBlock := bodyStr(envParent, "type") == "block" &&
+		c.OrgPermissions(bodyStr(orgRole, "id"))["blocks_read_all"]
+	envParentPerms := c.EnvParentPermissions(envParentID, currentUserID)
+	if currentUserID == localsUserID {
+		return canReadOrgBlock || envParentPerms["app_read_own_locals"]
+	}
+	return canReadOrgBlock || envParentPerms["app_read_user_locals"]
+}
+
 // CanCreateDeviceGrant mirrors authz.canCreateDeviceGrant.
 //
 // The org_approve_devices_for_permitted branch checks each app the *grantee* has a

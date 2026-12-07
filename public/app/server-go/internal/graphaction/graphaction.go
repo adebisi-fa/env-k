@@ -125,7 +125,7 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 	items = db.Merge(items, graphItems)
 	changed := len(items.Puts) > 0 || len(items.SoftDeleteKeys) > 0 || len(items.Updates) > 0
 
-	userGraph := apiUserGraph(c, prev)
+	userGraph := ApiUserGraph(c, prev)
 	graphUpdatedAt := graphUpdatedAt(c)
 
 	if changed {
@@ -138,12 +138,12 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 	}
 
 	if response != nil {
-		return response(c, g, handlerCtx, apiUserGraph(c, g), graphUpdatedAt, c.Now), items, nil
+		return response(c, g, handlerCtx, ApiUserGraph(c, g), graphUpdatedAt, c.Now), items, nil
 	}
 
 	diffs := []jsonpatch.Op{}
 	if changed {
-		diffs = jsonpatch.CreatePatch(userGraph, apiUserGraph(c, g))
+		diffs = jsonpatch.CreatePatch(userGraph, ApiUserGraph(c, g))
 	}
 
 	return map[string]any{
@@ -192,23 +192,10 @@ func toPut(o *db.Object) db.Put {
 	}
 }
 
-func apiUserGraph(c *api.Context, g map[string]*db.Object) map[string]map[string]any {
+// ApiUserGraph builds the caller's permitted view of the graph (getApiUserGraph).
+func ApiUserGraph(c *api.Context, g map[string]*db.Object) map[string]map[string]any {
 	license := map[string]any{}
 	raw, _ := json.Marshal(auth.CommunityLicense(c.Env.NodeEnv))
 	json.Unmarshal(raw, &license)
-
-	deviceID := ""
-	// userGraphDeviceId in handler.ts: the auth context's "device" — the real
-	// device for token auth, the invite/grant/recovery-key id otherwise.
-	switch {
-	case c.Auth.OrgUserDevice != nil:
-		deviceID, _ = c.Auth.OrgUserDevice.Body["id"].(string)
-	case c.Auth.Invite != nil:
-		deviceID, _ = c.Auth.Invite.Body["id"].(string)
-	case c.Auth.DeviceGrant != nil:
-		deviceID, _ = c.Auth.DeviceGrant.Body["id"].(string)
-	case c.Auth.RecoveryKey != nil:
-		deviceID, _ = c.Auth.RecoveryKey.Body["id"].(string)
-	}
-	return graph.GetApiUserGraph(g, c.OrgID(), c.UserID(), deviceID, license)
+	return graph.GetApiUserGraph(g, c.OrgID(), c.UserID(), c.Auth.DeviceID(), license)
 }

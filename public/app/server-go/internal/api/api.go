@@ -6,6 +6,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strconv"
+	"strings"
 
 	"github.com/envkey/envkey/public/app/server-go/internal/auth"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
@@ -68,6 +70,25 @@ type Context struct {
 // Handler runs an action and returns the response body plus the object-transaction
 // items to commit atomically with it.
 type Handler func(*Context) (any, db.ObjectTransactionItems, error)
+
+// VersionGTE compares dotted numeric client versions (clients send release
+// versions; the semver.gte cases in the TS handlers never see prereleases).
+func VersionGTE(v, min string) bool {
+	a, b := strings.Split(v, "."), strings.Split(min, ".")
+	for i := 0; i < len(a) || i < len(b); i++ {
+		an, bn := 0, 0
+		if i < len(a) {
+			an, _ = strconv.Atoi(a[i])
+		}
+		if i < len(b) {
+			bn, _ = strconv.Atoi(b[i])
+		}
+		if an != bn {
+			return an > bn
+		}
+	}
+	return true
+}
 
 // UserID and OrgID are the authenticated caller's ids; empty when unauthenticated.
 func (c *Context) UserID() string {

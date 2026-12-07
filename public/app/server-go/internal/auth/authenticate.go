@@ -77,6 +77,23 @@ type Context struct {
 	RecoveryKey    *db.Object
 }
 
+// DeviceID is the auth context's "device" (handler.ts deviceId / userGraphDeviceId):
+// the real device for token auth, the invite/grant/recovery-key id otherwise.
+func (a *Context) DeviceID() string {
+	id := func(o *db.Object) string { s, _ := o.Body["id"].(string); return s }
+	switch {
+	case a.OrgUserDevice != nil:
+		return id(a.OrgUserDevice)
+	case a.Invite != nil:
+		return id(a.Invite)
+	case a.DeviceGrant != nil:
+		return id(a.DeviceGrant)
+	case a.RecoveryKey != nil:
+		return id(a.RecoveryKey)
+	}
+	return ""
+}
+
 // Authenticate mirrors api/shared/src/auth.authenticate for the community
 // (non-cloud) server: load the caller's objects by auth-param type, apply the
 // guards in the TS order, verify the request signature, then resolve the org

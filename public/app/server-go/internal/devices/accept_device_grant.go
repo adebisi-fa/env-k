@@ -7,6 +7,7 @@ import (
 
 	"github.com/envkey/envkey/public/app/server-go/internal/api"
 	"github.com/envkey/envkey/public/app/server-go/internal/auth"
+	"github.com/envkey/envkey/public/app/server-go/internal/blob"
 	"github.com/envkey/envkey/public/app/server-go/internal/crypto"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
 	"github.com/envkey/envkey/public/app/server-go/internal/graph"
@@ -43,19 +44,27 @@ var LoadDeviceGrant = graphaction.Handler{
 		return nil
 	},
 	Update: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object, now int64) (graphaction.Result, error) {
-		return graphaction.Result{}, nil
+		// clients >= 2.2.0 fetch blobs separately, so the grant load answers
+		// with keys only for them (devices.ts keysOnly)
+		keysOnly := api.VersionGTE(c.Action.Meta.Client.ClientVersion, "2.2.0")
+		resp, err := blob.ResolveAll(c, g, keysOnly)
+		if err != nil {
+			return graphaction.Result{}, err
+		}
+		return graphaction.Result{HandlerContext: map[string]any{
+			"envs":       map[string]any{"keys": resp.EnvKeys, "blobs": resp.EnvBlobs},
+			"changesets": map[string]any{"keys": resp.CsKeys, "blobs": resp.CsBlobs},
+		}}, nil
 	},
 	Response: func(c *api.Context, g map[string]*db.Object, hc map[string]any, userGraph map[string]map[string]any, graphUpdatedAt, now int64) any {
 		grant := c.Auth.DeviceGrant.Body
 		resp := map[string]any{
-			"type":           "loadedDeviceGrant",
-			"orgId":          c.OrgID(),
-			"graph":          userGraph,
-			"graphUpdatedAt": graphUpdatedAt,
-			// ponytail: env/changeset keys and blobs are empty until the
-			// encrypted-key cluster ports getEnvParamsTransactionItems.
-			"envs":              map[string]any{"keys": map[string]any{}, "blobs": map[string]any{}},
-			"changesets":        map[string]any{"keys": map[string]any{}, "blobs": map[string]any{}},
+			"type":              "loadedDeviceGrant",
+			"orgId":             c.OrgID(),
+			"graph":             userGraph,
+			"graphUpdatedAt":    graphUpdatedAt,
+			"envs":              hc["envs"],
+			"changesets":        hc["changesets"],
 			"signedTrustedRoot": grant["signedTrustedRoot"],
 			"timestamp":         now,
 		}

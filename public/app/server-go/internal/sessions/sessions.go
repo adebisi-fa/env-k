@@ -3,8 +3,6 @@ package sessions
 
 import (
 	"encoding/json"
-	"strconv"
-	"strings"
 
 	"github.com/envkey/envkey/public/app/server-go/internal/api"
 	"github.com/envkey/envkey/public/app/server-go/internal/auth"
@@ -25,8 +23,8 @@ func GetSession(c *api.Context) (any, db.ObjectTransactionItems, error) {
 	client := c.Action.Meta.Client
 	current := p.GraphUpdatedAt != 0 && p.GraphUpdatedAt == orgGraphUpdatedAt(c)
 	if current && ((client.ClientName == "core" || client.ClientName == "cli") &&
-		versionGTE(client.ClientVersion, "2.0.24") ||
-		client.ClientName == "app" && versionGTE(client.ClientVersion, "2.0.46")) {
+		api.VersionGTE(client.ClientVersion, "2.0.24") ||
+		client.ClientName == "app" && api.VersionGTE(client.ClientVersion, "2.0.46")) {
 		c.Status = 304
 		return map[string]any{"type": "notModified"}, db.ObjectTransactionItems{}, nil
 	}
@@ -78,25 +76,6 @@ func orgGraphUpdatedAt(c *api.Context) int64 {
 		return v
 	}
 	return 0
-}
-
-// versionGTE compares dotted numeric versions (the client sends release
-// versions; the semver.gte cases in the TS handlers never see prereleases).
-func versionGTE(v, min string) bool {
-	a, b := strings.Split(v, "."), strings.Split(min, ".")
-	for i := 0; i < len(a) || i < len(b); i++ {
-		an, bn := 0, 0
-		if i < len(a) {
-			an, _ = strconv.Atoi(a[i])
-		}
-		if i < len(b) {
-			bn, _ = strconv.Atoi(b[i])
-		}
-		if an != bn {
-			return an > bn
-		}
-	}
-	return true
 }
 
 func bodyStr(body map[string]any, k string) string {

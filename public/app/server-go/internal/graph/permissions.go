@@ -47,6 +47,27 @@ func (c *Ctx) EnvParentPermissions(envParentID, userID string) map[string]bool {
 
 // ConnectedAppsForBlock lists the apps connected to a block by an appBlock
 // association. Group-based connections (getAppBlockGroupAssoc) are a later layer.
+// ConnectedBlocksForApp mirrors getConnectedBlocksForApp: the blocks attached to
+// an app. Group/team associations (getAppBlockGroupAssoc) are not ported yet, and
+// the getBlockSortVal ordering is skipped — callers use the set for query scopes,
+// which are order-insensitive.
+func (c *Ctx) ConnectedBlocksForApp(appID string) []*db.Object {
+	connected := map[string]bool{}
+	for _, o := range c.G {
+		if bodyStr(o, "type") == "appBlock" && !isDeleted(o) &&
+			bodyStr(o, "envParentId") == appID {
+			connected[bodyStr(o, "blockId")] = true
+		}
+	}
+	var res []*db.Object
+	for id := range connected {
+		if b := c.G[id]; b != nil && bodyStr(b, "type") == "block" && !isDeleted(b) {
+			res = append(res, b)
+		}
+	}
+	return res
+}
+
 func (c *Ctx) ConnectedAppsForBlock(blockID string) []*db.Object {
 	var out []*db.Object
 	for _, o := range c.G {
