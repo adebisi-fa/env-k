@@ -81,7 +81,7 @@
 
 ## 6. Envs and encrypted-key machinery (C5)
 
-- [ ] 6.1 Port the env actions + `blob_keys.ts` + `authorizeEnvsUpdate` + encrypted-key set diffs/reorder/changesets (mirroring upstream's disabled-reencryption path exactly) and verify the envs e2e subset + encrypted-key fixtures pass
+- [x] 6.1 Port the env actions + `blob_keys.ts` + `authorizeEnvsUpdate` + encrypted-key set diffs/reorder/changesets (mirroring upstream's disabled-reencryption path exactly) and verify the envs e2e subset + encrypted-key fixtures pass
 
 > Progress (read path done): `internal/blob` ports the scope→pkey/skey
 > construction, encrypted key/blob queries, orphan-key filter, composite
@@ -103,10 +103,12 @@
 > generated-envkey cluster (7.1), which needs its own fixtures first.
 
 > Full e2e gate (after the C5/C6/C7 chunks): 56 passed / 24 failed of 80.
-> Fully green suites: envs, firewall, and three unit suites. Remaining
-> failures are the action clusters still to port: apps/invites/orgs/blocks
-> access + delete + connect flows, devices (forget/revoke), cli users,
-> recovery keys, logs, import-export, and keyable_parents' local keys.
+> Fully green suites: envs, firewall, and three unit suites. Since that run the
+  delete/rename/token flows also pass (DELETE_APP, DELETE_BLOCK, RENAME_USER,
+  CLEAR_USER/ORG_TOKENS). Remaining failures are the action clusters still to
+> port: app-access grants, block keyable parents, devices (forget/revoke), cli
+> users, recovery keys, logs, import-export, delete-org/remove-user/update-role,
+> and keyable_parents' local keys.
 
 ## 7. Envkey fetch hot path (C6)
 
