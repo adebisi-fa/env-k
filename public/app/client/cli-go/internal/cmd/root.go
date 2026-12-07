@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/envkey/envkey/public/app/client/cli-go/internal/cliout"
+	"github.com/envkey/envkey/public/app/client/cli-go/internal/coreproc"
 	"github.com/envkey/envkey/public/app/client/cli-go/internal/state"
 	"github.com/spf13/cobra"
 )
@@ -80,6 +81,7 @@ func (a *app) buildRoot() {
 	root := &cobra.Command{
 		Use:           "envk",
 		Short:         "EnvKey CLI (Go port)",
+		Version:       coreproc.CLIVersion,
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -94,6 +96,11 @@ func (a *app) buildRoot() {
 			return nil
 		},
 	}
+
+	// yargs' --version prints the bare version; the desktop shell parses that
+	// line (src-tauri/src/core_proc.rs::bundled_version), so no "envk version"
+	// prefix.
+	root.SetVersionTemplate("{{.Version}}\n")
 
 	root.PersistentFlags().BoolVar(&a.jsonOut, "json", false, "Output JSON data on success and disable interactive prompts")
 	root.PersistentFlags().BoolVar(&a.jsonPretty, "json-pretty", false, "Same as --json but formatted for readability")

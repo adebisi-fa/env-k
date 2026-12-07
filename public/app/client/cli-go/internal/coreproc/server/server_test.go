@@ -1,0 +1,298 @@
+package server
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/envkey/envkey/public/app/client/cli-go/internal/coreproc"
+	"github.com/envkey/envkey/public/app/client/cli-go/internal/state"
+	"github.com/gorilla/websocket"
+	"golang.org/x/crypto/nacl/secretbox"
+)
+
+// emptyKeyring forces the TS conf-file keystore path on every OS: the
+// committed testdata/state snapshot is a Linux conf fallback file.
+type emptyKeyring struct{}
+
+func (emptyKeyring) Get(string, string) (string, error) {
+	return "", errors.New("no keyring entry in tests")
+}
+
+const fixtureDir = "../../../testdata/state"
+
+func startTestServer(t *testing.T) (*Server, string) {
+	t.Helper()
+	dk, err := state.LoadDeviceKey(fixtureDir, emptyKeyring{})
+	if err != nil {
+		t.Fatalf("loading testdata device key: %v", err)
+	}
+	token, err := coreproc.EncryptedAuthToken(dk.Auth)
+	if err != nil {
+		t.Fatalf("deriving UA token: %v", err)
+	}
+	cfg := Config{
+		ConfigDir: fixtureDir,
+		Keyring:   emptyKeyring{},
+		Version:   coreproc.CLIVersion,
+		Logf:      func(string, ...any) {},
+	}
+	srv, err := New(cfg)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if err := srv.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	t.Cleanup(srv.Shutdown)
+	return srv, token
+}
+
+func get(t *testing.T, url, ua string) (int, string) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ua != "" {
+		req.Header.Set("User-Agent", ua)
+	}
+	res, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatalf("GET %s: %v", url, err)
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.StatusCode, string(body)
+}
+
+func post(t *testing.T, url, ua, body string) (int, string) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if ua != "" {
+		req.Header.Set("User-Agent", ua)
+	}
+	res, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatalf("POST %s: %v", url, err)
+	}
+	defer res.Body.Close()
+	raw, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.StatusCode, string(raw)
+}
+
+func TestMainAlive(t *testing.T) {
+	srv, _ := startTestServer(t)
+	status, body := get(t, "http://"+srv.MainAddr()+"/alive", "")
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, want 200", status)
+	}
+	if want := `{"cliVersion":"2.5.0"}`; body != want {
+		t.Fatalf("body = %q, want %q", body, want)
+	}
+}
+
+func TestStatusPortEndpoints(t *testing.T) {
+	srv, _ := startTestServer(t)
+	base := "http://" + srv.StatusAddr()
+	cases := []struct{ path, want string }{
+		{"/alive", `{"cliVersion":"2.5.0"}`},
+		{"/v1-alive", `{"cliVersion":"2.5.0"}`},
+		{"/v1-upgrade-status", `{}`},
+	}
+	for _, tc := range cases {
+		status, body := get(t, base+tc.path, "")
+		if status != http.StatusOK {
+			t.Errorf("%s status = %d, want 200", tc.path, status)
+		}
+		if body != tc.want {
+			t.Errorf("%s body = %q, want %q", tc.path, body, tc.want)
+		}
+	}
+}
+
+func TestUAAuthAcceptAndReject(t *testing.T) {
+	srv, token := startTestServer(t)
+	dk, err := state.LoadDeviceKey(fixtureDir, emptyKeyring{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongToken, err := coreproc.EncryptedAuthToken("someotherdeviceauth123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	paddedToken := paddedPlaintextToken(t, dk.Auth)
+
+	valid := []string{
+		"EnvKey-Client|Node|" + token,
+		"EnvKey-Client|envk|" + token, // platform tag ignored
+		"EnvKey-Client|Node|" + strings.TrimRight(token, "="),
+		"EnvKey-Client|Node|" + paddedToken,
+	}
+	invalid := []string{
+		"",
+		"EnvKey-Client|Node",
+		"EnvKey-Client|Node|garbage",
+		"EnvKeyCoreProc|Node|" + token,
+		"EnvKey-Client|Node|" + wrongToken,
+	}
+
+	stateURL := "http://" + srv.MainAddr() + "/state?clientId=test"
+	for _, ua := range valid {
+		status, body := get(t, stateURL, ua)
+		if status != http.StatusNotImplemented {
+			t.Errorf("valid UA %q status = %d, want 501 (body %s)", ua, status, body)
+		}
+	}
+	for _, ua := range invalid {
+		status, body := get(t, stateURL, ua)
+		if status != http.StatusUnauthorized {
+			t.Errorf("invalid UA %q status = %d, want 401", ua, status)
+		}
+		if body != `{"error":"Unauthorized"}` {
+			t.Errorf("invalid UA %q body = %q", ua, body)
+		}
+	}
+}
+
+// TestVerifyUserAgentAcceptsTSNodeToken proves cross-implementation auth: the
+// fixture token was produced by the TS crypto stack (tweetnacl) under the
+// synthetic fixture auth, the same bytes src-tauri's Rust port consumes.
+func TestVerifyUserAgentAcceptsTSNodeToken(t *testing.T) {
+	raw, err := os.ReadFile("../../../../../../../src-tauri/tests/fixtures/node-token.txt")
+	if err != nil {
+		t.Skipf("TS token fixture unavailable: %v", err)
+	}
+	token := strings.TrimSpace(string(raw))
+	if !VerifyUserAgent("EnvKey-Client|Node|"+token, "fixtureauth0123456789ab") {
+		t.Fatal("TS node token rejected")
+	}
+	if VerifyUserAgent("EnvKey-Client|Node|"+token, "wrong-fixture-auth") {
+		t.Fatal("TS node token accepted under the wrong device auth")
+	}
+}
+
+func TestStateAndActionAreStructured501(t *testing.T) {
+	srv, token := startTestServer(t)
+	ua := coreproc.UserAgent(token)
+
+	status, body := get(t, "http://"+srv.MainAddr()+"/state?clientId=abc", ua)
+	if status != http.StatusNotImplemented {
+		t.Fatalf("/state status = %d, want 501", status)
+	}
+	if want := `{"error":"Not implemented: GET /state is owned by task 4.2 (core state semantics).","code":"not_implemented"}`; body != want {
+		t.Fatalf("/state body = %q, want %q", body, want)
+	}
+
+	status, body = post(t, "http://"+srv.MainAddr()+"/action", ua, `{"action":{"type":"X"},"context":{}}`)
+	if status != http.StatusNotImplemented {
+		t.Fatalf("/action status = %d, want 501", status)
+	}
+	if want := `{"error":"Not implemented: POST /action is owned by task 4.2 (core state semantics).","code":"not_implemented"}`; body != want {
+		t.Fatalf("/action body = %q, want %q", body, want)
+	}
+}
+
+func TestBindAddressIsLoopbackOnly(t *testing.T) {
+	srv, _ := startTestServer(t)
+	for name, addr := range map[string]string{
+		"main": srv.MainAddr(), "status": srv.StatusAddr(), "websocket": srv.WSAddr(),
+	} {
+		if !strings.HasPrefix(addr, "127.0.0.1:") {
+			t.Errorf("%s listener bound %q, want 127.0.0.1 only", name, addr)
+		}
+	}
+}
+
+func TestStopAnswersThenShutsDown(t *testing.T) {
+	srv, _ := startTestServer(t)
+	status, body := get(t, "http://"+srv.MainAddr()+"/stop", "")
+	if status != http.StatusOK || body != "Stopping local server..." {
+		t.Fatalf("/stop = %d %q", status, body)
+	}
+	select {
+	case <-srv.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("server did not shut down after /stop")
+	}
+	if _, err := http.Get("http://" + srv.MainAddr() + "/alive"); err == nil {
+		t.Fatal("main listener still accepting after /stop")
+	}
+}
+
+func TestWebSocketAuthThenClose(t *testing.T) {
+	srv, token := startTestServer(t)
+	url := "ws://" + srv.WSAddr() + "/"
+
+	header := http.Header{"User-Agent": []string{coreproc.UserAgent(token)}}
+	conn, _, err := websocket.DefaultDialer.Dial(url, header)
+	if err != nil {
+		t.Fatalf("authenticated dial: %v", err)
+	}
+	_, _, err = conn.ReadMessage()
+	closeErr, ok := err.(*websocket.CloseError)
+	if !ok {
+		t.Fatalf("read error = %v (%T), want websocket.CloseError", err, err)
+	}
+	if closeErr.Code != wsCloseNotImplemented {
+		t.Fatalf("close code = %d, want %d", closeErr.Code, wsCloseNotImplemented)
+	}
+	conn.Close()
+
+	_, res, err := websocket.DefaultDialer.Dial(url, http.Header{"User-Agent": []string{"EnvKey-Client|Node|bad"}})
+	if err == nil {
+		t.Fatal("unauthenticated dial succeeded")
+	}
+	if res == nil || res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated handshake response = %v, want 401", res)
+	}
+}
+
+// paddedPlaintextToken builds a token whose JSON is NOT space-padded, so its
+// base64 carries "=" padding. The server must accept both forms (docs quirk
+// 10); the Go producer only emits the unpadded form.
+func paddedPlaintextToken(t *testing.T, auth string) string {
+	t.Helper()
+	var nonce [24]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		t.Fatal(err)
+	}
+	key := sha256.Sum256([]byte(auth))
+	sealed := secretbox.Seal(nil, []byte(coreproc.CoreProcAuthToken), &nonce, &key)
+	raw, err := json.Marshal(struct {
+		Nonce string `json:"nonce"`
+		Data  string `json:"data"`
+	}{
+		Nonce: base64.StdEncoding.EncodeToString(nonce[:]),
+		Data:  base64.StdEncoding.EncodeToString(sealed),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw)%3 == 0 {
+		raw = append(raw, ' ') // force "=" in the base64
+	}
+	encoded := base64.StdEncoding.EncodeToString(raw)
+	if !strings.Contains(encoded, "=") {
+		t.Fatalf("test token %q has no base64 padding", encoded)
+	}
+	return encoded
+}

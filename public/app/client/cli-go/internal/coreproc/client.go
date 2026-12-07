@@ -9,16 +9,16 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/envkey/envkey/public/app/client/cli-go/internal/state"
 )
 
 const (
-	mainPort   = "19047"
-	statusPort = "19049"
 	// CLIVersion is the frozen oracle version the CLI reports to the core
-	// process. The Go binary is a drop-in replacement for 2.5.0 behavior.
+	// process and to the desktop shell (`--version`, `/alive`). The Go binary
+	// is a drop-in replacement for 2.5.0 behavior.
 	CLIVersion = "2.5.0"
 )
 
@@ -65,7 +65,7 @@ func New(configDir string, keyringStore state.Keyring) (*Client, error) {
 		return nil, err
 	}
 	return &Client{
-		BaseURL:  "http://localhost:" + mainPort,
+		BaseURL:  DefaultPorts().MainURL(),
 		ClientID: newUUID(),
 		Token:    token,
 		HTTP:     &http.Client{Timeout: 30 * time.Second},
@@ -73,9 +73,10 @@ func New(configDir string, keyringStore state.Keyring) (*Client, error) {
 }
 
 // Alive mirrors isAlive: status port first, then main port. A custom BaseURL
-// (tests) is probed directly instead of the hardcoded ports.
+// (tests) is probed directly instead of the configured ports.
 func (c *Client) Alive() bool {
-	if c.BaseURL != "http://localhost:"+mainPort {
+	ports := DefaultPorts()
+	if c.BaseURL != ports.MainURL() {
 		res, err := c.HTTP.Get(c.BaseURL + "/alive")
 		if err != nil {
 			return false
@@ -84,8 +85,8 @@ func (c *Client) Alive() bool {
 		res.Body.Close()
 		return res.StatusCode == http.StatusOK
 	}
-	for _, port := range []string{statusPort, mainPort} {
-		res, err := c.HTTP.Get("http://localhost:" + port + "/alive")
+	for _, port := range []int{ports.Status, ports.Main} {
+		res, err := c.HTTP.Get("http://localhost:" + strconv.Itoa(port) + "/alive")
 		if err != nil {
 			continue
 		}

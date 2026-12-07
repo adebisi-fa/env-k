@@ -1,28 +1,126 @@
 package cmd
 
 import (
-	"io"
-	"net/http"
-	"time"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 
+	"github.com/envkey/envkey/public/app/client/cli-go/internal/coreproc"
+	"github.com/envkey/envkey/public/app/client/cli-go/internal/coreproc/server"
+	"github.com/envkey/envkey/public/app/client/cli-go/internal/state"
 	"github.com/spf13/cobra"
 )
 
+type coreOptions struct {
+	inline bool
+}
+
 func (a *app) coreCommand() *cobra.Command {
+	var opts coreOptions
 	cmd := &cobra.Command{
 		Use:   "core",
 		Short: "Commands to manage the EnvKey core process",
+		// TS registers status as ["status", "$0"]: bare `envkey core` is a
+		// status check.
+		RunE: func(*cobra.Command, []string) error { return a.runCoreStatus() },
 	}
-	cmd.AddCommand(&cobra.Command{
+
+	start := &cobra.Command{
+		Use:   "start",
+		Short: "Start the EnvKey core process.",
+		RunE:  func(*cobra.Command, []string) error { return a.runCoreStart(opts.inline) },
+	}
+	start.Flags().BoolVar(&opts.inline, "inline", false, "start the EnvKey core process within the current process")
+	cmd.AddCommand(start, &cobra.Command{
+		Use:   "stop",
+		Short: "Stop the EnvKey local server process.",
+		RunE:  func(*cobra.Command, []string) error { return a.runCoreStop() },
+	}, &cobra.Command{
 		Use:   "status",
 		Short: "Get EnvKey core process status",
 		RunE:  func(*cobra.Command, []string) error { return a.runCoreStatus() },
+	}, &cobra.Command{
+		Use:   "restart",
+		Short: "Restart the EnvKey core process.",
+		RunE:  func(*cobra.Command, []string) error { return a.runCoreRestart() },
+	}, &cobra.Command{
+		// Hidden implementation detail spawned by `core start` (the TS CLI
+		// self-execs `core start --inline`; a named subcommand keeps the
+		// yargs-parity surface clean).
+		Use:    "serve",
+		Hidden: true,
+		RunE:   func(*cobra.Command, []string) error { return a.runCoreServe() },
 	})
 	return cmd
 }
 
+// runCoreStart mirrors lib/core.ts startCore: adopt a compatible running core
+// process, replace one that reports an older version, otherwise spawn a
+// detached `core serve` and poll /alive every 200 ms.
+func (a *app) runCoreStart(inline bool) error {
+	if version, alive := coreproc.IsAlive(); alive {
+		if coreproc.VersionIsOlder(version, coreproc.CLIVersion) {
+			if !coreproc.StopCore() {
+				return errors.New("Couldn't stop EnvKey core process that is running an outdated version.")
+			}
+		} else {
+			a.line("EnvKey core process is already running.")
+			return a.succeed()
+		}
+	}
+	if inline {
+		return a.runCoreServe()
+	}
+
+	a.line("Starting EnvKey core process...")
+	if err := a.spawnCoreServe(); err != nil {
+		return err
+	}
+	if _, ok := coreproc.WaitForAlive(coreproc.StartTimeout); !ok {
+		return errors.New("Starting EnvKey core process timed out.")
+	}
+	a.line("Started EnvKey core process.")
+	return a.succeed()
+}
+
+func (a *app) runCoreStop() error {
+	if _, alive := coreproc.IsAlive(); !alive {
+		a.line("EnvKey core process isn't running.")
+		return a.succeed()
+	}
+	a.spinnerStart("Stopping EnvKey core process...")
+	coreproc.StopCore()
+	a.errLine("Core process stopped.\n")
+	return a.succeed()
+}
+
+func (a *app) runCoreRestart() error {
+	if _, alive := coreproc.IsAlive(); !alive {
+		a.errLine("EnvKey core process isn't running.")
+		return a.succeed()
+	}
+	a.spinnerStart("Stopping EnvKey core process...")
+	if !coreproc.StopCore() {
+		return errors.New("Couldn't stop EnvKey core process.")
+	}
+	a.errLine("Core process stopped.\n")
+
+	a.line("Starting EnvKey core process...")
+	if err := a.spawnCoreServe(); err != nil {
+		return err
+	}
+	if _, ok := coreproc.WaitForAlive(coreproc.StartTimeout); !ok {
+		return errors.New("Starting EnvKey core process timed out.")
+	}
+	a.errLine("Restarted EnvKey core process.")
+	return a.succeed()
+}
+
 func (a *app) runCoreStatus() error {
-	if coreProcessAlive() {
+	if _, alive := coreproc.IsAlive(); alive {
 		a.line("EnvKey core process is running.")
 	} else {
 		a.line("EnvKey core process is not running.")
@@ -30,20 +128,62 @@ func (a *app) runCoreStatus() error {
 	return a.succeed()
 }
 
-// coreProcessAlive mirrors core_proc isAlive: the status port first, then the
-// main port. Both /alive routes are unauthenticated.
-func coreProcessAlive() bool {
-	client := &http.Client{Timeout: 2 * time.Second}
-	for _, port := range []string{"19049", "19047"} {
-		res, err := client.Get("http://localhost:" + port + "/alive")
-		if err != nil {
-			continue
-		}
-		io.Copy(io.Discard, res.Body)
-		res.Body.Close()
-		if res.StatusCode == http.StatusOK {
-			return true
-		}
+// runCoreServe is the process that owns the listeners: main HTTP, status HTTP
+// and the local WebSocket. It blocks until /stop or a termination signal.
+func (a *app) runCoreServe() error {
+	dir, err := state.Dir(a.opts.ConfigDir)
+	if err != nil {
+		return err
 	}
-	return false
+	kr := a.opts.Keyring
+	if kr == nil {
+		kr = state.DefaultKeyring()
+	}
+
+	cfg := server.DefaultConfig()
+	cfg.ConfigDir = dir
+	cfg.Keyring = kr
+	cfg.Version = coreproc.CLIVersion
+	srv, err := server.New(cfg)
+	if err != nil {
+		return err
+	}
+	if err := srv.Start(); err != nil {
+		return err
+	}
+	a.line("Started EnvKey core process.")
+	srv.Wait(context.Background())
+	return nil
+}
+
+// spawnCoreServe starts a detached copy of this binary as `core serve`,
+// logging to ~/.envkey/logs/core.log (the TS logger's directory).
+func (a *app) spawnCoreServe() error {
+	exe, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("resolving the envk executable: %w", err)
+	}
+	home, err := state.HomeDir()
+	if err != nil {
+		return err
+	}
+	logDir := filepath.Join(home, ".envkey", "logs")
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		return fmt.Errorf("creating %s: %w", logDir, err)
+	}
+	logFile, err := os.OpenFile(filepath.Join(logDir, "core.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return fmt.Errorf("opening core process log: %w", err)
+	}
+	defer logFile.Close()
+
+	cmd := exec.Command(exe, "core", "serve")
+	cmd.Stdin = nil
+	cmd.Stdout = logFile
+	cmd.Stderr = logFile
+	detachProcess(cmd)
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("starting the EnvKey core process: %w", err)
+	}
+	return nil
 }

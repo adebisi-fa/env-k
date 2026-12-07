@@ -17,6 +17,7 @@ package state
 import (
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
 	"runtime"
 )
@@ -43,7 +44,7 @@ const (
 func ConfigDir() (string, error) {
 	switch runtime.GOOS {
 	case "darwin":
-		home, err := os.UserHomeDir()
+		home, err := HomeDir()
 		if err != nil {
 			return "", err
 		}
@@ -51,7 +52,7 @@ func ConfigDir() (string, error) {
 	case "windows":
 		appData := os.Getenv("APPDATA")
 		if appData == "" {
-			home, err := os.UserHomeDir()
+			home, err := HomeDir()
 			if err != nil {
 				return "", err
 			}
@@ -61,7 +62,7 @@ func ConfigDir() (string, error) {
 	default:
 		base := os.Getenv("XDG_CONFIG_HOME")
 		if base == "" {
-			home, err := os.UserHomeDir()
+			home, err := HomeDir()
 			if err != nil {
 				return "", err
 			}
@@ -69,6 +70,20 @@ func ConfigDir() (string, error) {
 		}
 		return filepath.Join(base, ProjectName), nil
 	}
+}
+
+// HomeDir is os.UserHomeDir with Node's getpwuid fallback. The Tauri shell
+// spawns the sidecar with env_clear() (parity with the TS spawn's env
+// replacement), so $HOME can be empty; Node's os.homedir() falls back to the
+// passwd entry and the Go port must resolve the same config dir.
+func HomeDir() (string, error) {
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return home, nil
+	}
+	if current, err := user.Current(); err == nil && current.HomeDir != "" {
+		return current.HomeDir, nil
+	}
+	return "", fmt.Errorf("cannot determine the user home directory")
 }
 
 // Dir returns an explicitly supplied config directory, or the environment's.

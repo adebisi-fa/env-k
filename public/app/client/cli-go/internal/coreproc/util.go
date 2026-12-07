@@ -3,11 +3,15 @@ package coreproc
 import (
 	"bytes"
 	"io"
-	"os"
 	"strings"
+
+	"github.com/envkey/envkey/public/app/client/cli-go/internal/state"
 )
 
-func homeDir() (string, error) { return os.UserHomeDir() }
+// homeDir uses the passwd fallback: the desktop shell clears the environment
+// when it spawns the sidecar (src-tauri/src/core_proc.rs env_clear), so $HOME
+// may be absent.
+func homeDir() (string, error) { return state.HomeDir() }
 
 func equalFold(a, b string) bool { return strings.EqualFold(a, b) }
 

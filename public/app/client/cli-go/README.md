@@ -33,7 +33,7 @@ capture.
 | aliases | top-level `show` (same handler as `envs show`), plus `set`/`commit`/`export`/`import` for the ported env commands | `aliases/{show,show-json}` |
 | cli-keys | `cli-keys list` (aliases `cli-keys`, `cli-key`), `cli-keys create [name] [role]` | `cli-keys/{list,list-json,create}` |
 | completion | `completion check` | `completion/check` |
-| core | `core status` | `core/status` |
+| core | `core start`, `core stop`, `core status`, `core restart` | `core/status` |
 | hosts | `hosts resync-failover` (alias `host`) | `hosts/resync-failover` |
 | init | `init [app]` (attach existing app) | `init/{attach-app,attach-app-json}` |
 | local-keys | `local-keys list [app]`, `local-keys create [app] [environment] [key-name]` (alias `local-key`) | `local-keys/{list,list-json,create}` |
@@ -47,7 +47,7 @@ replacement. Explicitly unported:
 
 - `completion install` / `uninstall` (yargs' generated script rewrites shell rc
   files; only the read-only `check` is ported);
-- `core start` / `stop` / `restart` / `report-error` (only `core status`);
+- `core report-error` (external log upload; the lifecycle commands are ported);
 - `hosts destroy` (only `hosts resync-failover`);
 - the interactive `init` create-new-app / choose-app flow (only attaching an
   existing app);
@@ -85,8 +85,9 @@ Auth is the UA token: `EnvKey-Client|Node|<base64(JSON{nonce,data})>`, where
 `sha256(deviceKey.auth)` from the TS keystore; the JSON plaintext is space
 padded to a multiple of 3 so the value contains no `=`
 (`internal/coreproc/token.go`; cross-checked against
-`src-tauri/tests/fixtures/node-token.txt`). The core process stays the TS bundle
-until group 4 replaces it.
+`src-tauri/tests/fixtures/node-token.txt`). Group 4 replaces the TS core
+process bundle with the Go server below; the HTTP client remains protocol
+compatible.
 
 After a successful dispatch the Go client re-fetches `/state` instead of
 applying the RFC-6902 `diffs` patch. The server's state is the same canonical
@@ -100,6 +101,35 @@ containing `<`, `>` or `&` survive `JSON.stringify` parity. Tables come from
 `internal/clitable`, a cli-table3@0.6.0-compatible renderer for the non-TTY,
 `NO_COLOR` capture environment.
 
+## Go core process (task 4.1)
+
+`internal/coreproc/server` is the process behind `envk core serve`; the visible
+`core start|stop|status|restart` commands manage it exactly like the TS CLI
+(`core start` adopts a compatible running core, replaces one reporting an older
+version, otherwise spawns a detached `core serve` and polls `/alive` every
+200 ms). `/alive` on both ports and `/v1-alive` report `2.5.0`, the value
+`envk --version` prints for the desktop shell's version check.
+
+Implemented surface (`docs/core-process-api.md`, N=8 routes):
+
+| listener | routes | status |
+|----------|--------|--------|
+| main 19047 | `GET /alive`, `GET /stop` | done |
+| main 19047 | `GET /state`, `POST /action` | UA-authenticated, structured `501 {"error":...,"code":"not_implemented"}` — task 4.2 owns state/action semantics |
+| status 19049 | `GET /alive`, `GET /v1-alive`, `GET /v1-upgrade-status` | done (`/v1-upgrade-status` is `{}` until the v1 upgrade flow exists) |
+| websocket 19048 | handshake | UA-authenticated, then closed with code `4001` — task 4.2 owns messages |
+
+All three listeners bind **127.0.0.1 only** (ledger ruling; deliberate
+fail-closed improvement over the TS server, which binds all interfaces and
+leaves `/alive`/`/stop` exposed). UA auth is the same token as above; missing,
+malformed or wrong tokens get `401 {"error":"Unauthorized"}`. Padded and
+unpadded token base64 are accepted, and the platform tag is ignored.
+
+Sandbox runs can move the ports with `ENVK_CORE_PROC_MAIN_PORT`,
+`ENVK_CORE_PROC_WS_PORT`, `ENVK_CORE_PROC_STATUS_PORT` (defaults
+19047/19048/19049); the clients in this module honor the same overrides. The
+daemon logs to `~/.envkey/logs/core.log`.
+
 ## Layout
 
 ```
@@ -112,7 +142,8 @@ public/app/client/cli-go/
   internal/cmd/{aliases,keys,localkeys,servers}.go      aliases + key material commands
   internal/cmd/{completion,core,hosts,init,versions}.go remaining groups
   internal/cmd/whoami.go      identity command (human + --json)
-  internal/coreproc/          UA token, /state, /action, graph/env state helpers
+  internal/coreproc/          UA token, /state, /action, lifecycle, graph/env helpers
+  internal/coreproc/server/   Go core process: listeners, auth, health, stop, 501 scope
   internal/clitable/          cli-table3-compatible table renderer
   internal/cliout/            TS console_io.ts auto-mode convention
   internal/state/             TS config dir, keyring/conf device key, local state
@@ -148,6 +179,19 @@ rm -rf "$tmp"
 (`DBUS_SESSION_BUS_ADDRESS` points at a nonexistent bus so the OS keyring is
 skipped and the TS conf fallback path is used; never point tests at the real
 `~/.config/envkey` or keyring.)
+
+Sandboxed core-process run (the daemon inherits the sandbox environment):
+
+```
+tmp=$(mktemp -d)
+mkdir -p "$tmp/envkey"
+cp testdata/state/envkey-*.json "$tmp/envkey/"
+XDG_CONFIG_HOME="$tmp" HOME="$tmp" ./envk core start
+curl -s http://127.0.0.1:19049/alive          # {"cliVersion":"2.5.0"}
+XDG_CONFIG_HOME="$tmp" HOME="$tmp" ./envk core status
+XDG_CONFIG_HOME="$tmp" HOME="$tmp" ./envk core stop
+rm -rf "$tmp"
+```
 
 Parity gate for the read clusters (stack must be up: `scripts/parity/up.sh`,
 `setup.sh`; run from the repo root):

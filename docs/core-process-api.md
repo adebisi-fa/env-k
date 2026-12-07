@@ -449,3 +449,28 @@ and `types/api/action_type.ts` (API-backed actions, dispatched through the same 
 - No live core process was started; no samples captured (document is source-derived, so
   no live account data appears anywhere — all UUIDs/keys in examples are the public
   constants from source).
+
+## Go implementation status (task 4.1)
+
+`public/app/client/cli-go/internal/coreproc/server` implements this surface in two
+tasks. Task 4.1 covers the process/lifecycle layer:
+
+| Surface | Go behavior |
+| --- | --- |
+| `GET /alive` (19047), `GET /alive` (19049), `GET /v1-alive` | `200 {"cliVersion":"<CLI version>"}` |
+| `GET /v1-upgrade-status` | `200 {}` (no v1 upgrade state exists yet) |
+| `GET /stop` | `200 "Stopping local server..."`, then graceful listener shutdown |
+| `GET /state`, `POST /action` | UA-authenticated, then `501 {"error":"Not implemented: ...","code":"not_implemented"}`; task 4.2 owns the semantics |
+| `ws://...:19048` | UA-authenticated handshake, then close frame `4001` with a not-implemented reason; task 4.2 owns messages |
+
+Rulings and deviations recorded for the port:
+
+- All three listeners bind `127.0.0.1` only (the loopback guard the TS server lacks).
+- The `/alive` 503 fall-through quirk is not replicated: the status listener returns
+  `503` and stops if the main listener is not up.
+- The WebSocket handshake does not enforce an Origin allowlist, matching the TS
+  `verifyClient`; loopback binding plus the UA token are the guard. Task 4.4 adds the
+  auth-mode seam.
+- Ports are overridable for sandbox tests with `ENVK_CORE_PROC_MAIN_PORT`,
+  `ENVK_CORE_PROC_WS_PORT`, `ENVK_CORE_PROC_STATUS_PORT` (defaults
+  19047/19048/19049).

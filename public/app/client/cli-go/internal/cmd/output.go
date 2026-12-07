@@ -41,6 +41,15 @@ func (a *app) line(args ...any) {
 	fmt.Fprintln(a.out, joinLines(args))
 }
 
+// errLine mirrors console.error: join args with spaces and write one newline.
+// Auto mode discards console output (console_io.ts disables console).
+func (a *app) errLine(args ...any) {
+	if a.mode != nil && a.mode.IsAuto() {
+		return
+	}
+	fmt.Fprintln(a.err, joinLines(args))
+}
+
 // succeed implements lib/process.ts exit(0): in auto mode an unwritten result
 // emits {"ok":true}.
 func (a *app) succeed() error {
