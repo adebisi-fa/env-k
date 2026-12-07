@@ -61,6 +61,8 @@ var routes = map[string]api.Route{
 	"CREATE_EMAIL_VERIFICATION": {Handler: emailverify.Create},
 	"GET_SESSION":               {Authenticated: true, Handler: sessions.GetSession},
 	"CLEAR_TOKEN":               {Authenticated: true, Handler: sessions.ClearToken},
+	"CLEAR_USER_TOKENS":         {Authenticated: true, Handler: sessions.ClearUserTokens},
+	"CLEAR_ORG_TOKENS":          {Authenticated: true, Handler: sessions.ClearOrgTokens},
 	"REGISTER":                  {Handler: register.Register},
 	"BULK_GRAPH_ACTION":         {Authenticated: true, Handler: graphaction.Bulk(graphActions)},
 }

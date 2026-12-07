@@ -82,3 +82,30 @@ func bodyStr(body map[string]any, k string) string {
 	s, _ := body[k].(string)
 	return s
 }
+
+// clearTokensSoftDeletes marks the org's token rows (optionally one user's) deleted.
+func clearTokensSoftDeletes(c *api.Context, userID string) (any, db.ObjectTransactionItems, error) {
+	if !c.Auth.OrgPermissions["org_clear_tokens"] {
+		return nil, db.ObjectTransactionItems{}, api.Err("Unauthorized", 403)
+	}
+	items := db.ObjectTransactionItems{SoftDeleteScopes: []db.Scope{
+		{Pkey: c.OrgID() + "|tokens", Scope: userID},
+	}}
+	return map[string]any{"type": "success"}, items, nil
+}
+
+// ClearUserTokens handles CLEAR_USER_TOKENS: soft-delete one user's tokens.
+func ClearUserTokens(c *api.Context) (any, db.ObjectTransactionItems, error) {
+	var p struct {
+		UserId string `json:"userId"`
+	}
+	if err := json.Unmarshal(c.Action.Payload, &p); err != nil {
+		return nil, db.ObjectTransactionItems{}, api.Err("invalid payload", 400)
+	}
+	return clearTokensSoftDeletes(c, p.UserId)
+}
+
+// ClearOrgTokens handles CLEAR_ORG_TOKENS: soft-delete every token of the org.
+func ClearOrgTokens(c *api.Context) (any, db.ObjectTransactionItems, error) {
+	return clearTokensSoftDeletes(c, "")
+}
