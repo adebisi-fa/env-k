@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,6 +68,9 @@ func TestTokenModeOriginAllowlist(t *testing.T) {
 	res, _ := rawGet(t, url, testOrigin, "", token)
 	if res.Header.Get("Access-Control-Allow-Origin") != testOrigin {
 		t.Fatalf("ACAO = %q, want %q", res.Header.Get("Access-Control-Allow-Origin"), testOrigin)
+	}
+	if !strings.Contains(strings.ToLower(res.Header.Get("Vary")), "origin") {
+		t.Fatalf("Vary = %q, must include Origin", res.Header.Get("Vary"))
 	}
 	if res.Header.Get("Access-Control-Allow-Credentials") != "" {
 		t.Fatal("credentials must never be enabled")
@@ -134,6 +138,9 @@ func TestTokenModeCORSPreflight(t *testing.T) {
 	if res.StatusCode != http.StatusNoContent {
 		t.Fatalf("PNA preflight = %d, want 204", res.StatusCode)
 	}
+	if got := res.Header.Get("Vary"); !strings.Contains(strings.ToLower(got), "origin") {
+		t.Fatalf("Vary = %q, must include Origin", got)
+	}
 	if got := res.Header.Get("Access-Control-Allow-Origin"); got != testOrigin {
 		t.Fatalf("ACAO = %q, want exact origin", got)
 	}
@@ -198,6 +205,10 @@ func TestParseAllowedOrigins(t *testing.T) {
 	got := parseAllowedOrigins(" https://A.test/ , ,http://b.test")
 	if len(got) != 2 || got[0] != "https://a.test" || got[1] != "http://b.test" {
 		t.Fatalf("parsed = %v", got)
+	}
+	// "null" (sandboxed iframes) and non-http schemes must never be allowlisted.
+	if got := parseAllowedOrigins("null, ftp://x.test, https://ok.test"); len(got) != 1 || got[0] != "https://ok.test" {
+		t.Fatalf("non-http origins = %v", got)
 	}
 	t.Setenv(AllowedOriginsEnv, "https://x.test")
 	if got := DefaultConfig().AllowedOrigins; len(got) != 1 || got[0] != "https://x.test" {

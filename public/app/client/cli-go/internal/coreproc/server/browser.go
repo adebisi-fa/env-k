@@ -62,14 +62,20 @@ func (l *failLimiter) reset() {
 }
 
 // parseAllowedOrigins normalizes the comma-separated allowlist: lowercase,
-// no trailing slash, empties dropped.
+// no trailing slash, empties dropped. Only absolute http(s) origins are
+// kept: "null" (sandboxed iframes, file:// pages) would let any website
+// pass the origin check, and anything else is a misconfiguration.
 func parseAllowedOrigins(raw string) []string {
 	var out []string
 	for _, o := range strings.Split(raw, ",") {
 		o = strings.TrimRight(strings.ToLower(strings.TrimSpace(o)), "/")
-		if o != "" {
-			out = append(out, o)
+		if o == "" {
+			continue
 		}
+		if !strings.HasPrefix(o, "http://") && !strings.HasPrefix(o, "https://") {
+			continue
+		}
+		out = append(out, o)
 	}
 	return out
 }
@@ -93,6 +99,7 @@ func (s *Server) browserGuard(w http.ResponseWriter, r *http.Request) bool {
 		// Preflight (including Private Network Access probes from https pages
 		// reaching loopback). Exact origin, never a wildcard, no credentials.
 		h := w.Header()
+		h.Set("Vary", "Origin")
 		h.Set("Access-Control-Allow-Origin", origin)
 		h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
@@ -112,7 +119,9 @@ func (s *Server) browserGuard(w http.ResponseWriter, r *http.Request) bool {
 	}
 
 	// Actual cross-origin request: the response must carry the exact origin
-	// or the browser drops it after the preflight passed.
+	// or the browser drops it after the preflight passed. Vary: Origin keeps
+	// any cache from reusing one origin's response for another.
+	w.Header().Set("Vary", "Origin")
 	w.Header().Set("Access-Control-Allow-Origin", origin)
 	return false
 }
