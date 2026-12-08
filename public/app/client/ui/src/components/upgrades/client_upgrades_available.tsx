@@ -85,9 +85,9 @@ export const ClientUpgradesAvailable: React.FC<
         <div className="project-changelogs">
           {(
             [
-              ["desktop", desktop, "EnvKey UI"],
+              ["desktop", desktop, "envk"],
               ["cli", cli, "CLI"],
-              ["envkeysource", envkeysource, "envkey-source"],
+              ["envkeysource", envkeysource, "envk-source"],
             ] as ["desktop" | "cli" | "envkeysource", ClientUpgrade, string][]
           )
             .filter(([, clientUpgrade]) => clientUpgrade)

@@ -23,5 +23,8 @@ cp -r "$SRC"/. "$DEST"/
 # it has no Electron-only bits.
 cp "$ROOT/scripts/frontend-index.html" "$DEST/index.html"
 
+# favicon: the brand mark referenced by index.html
+cp "$ROOT/scripts/favicon.svg" "$DEST/favicon.svg"
+
 
 echo "assembled frontend dist -> $DEST ($(ls "$DEST" | wc -l) files)"
