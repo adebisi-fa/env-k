@@ -9,12 +9,13 @@ Each component has a narrow job. Keeping those jobs separate is what makes the
 system understandable — and what keeps plaintext away from the server.
 
 <CardGrid>
-  <Card title="Web UI" icon="laptop">
-    React management console for apps, environments, people, devices, roles, and
-    logs.
+  <Card title="Web UI — primary" icon="laptop">
+    Browser-hosted management console for apps, environments, people, devices,
+    roles, and logs. One surface across Linux, macOS, and Windows.
   </Card>
-  <Card title="Desktop" icon="setting">
-    Tauri shell that wraps the same UI and manages the local core process.
+  <Card title="Desktop — secondary" icon="window">
+    Optional Tauri wrapper around the same UI, for a native window, automatic
+    updates, and OS integration.
   </Card>
   <Card title="Core process" icon="puzzle">
     A local Go daemon that owns sessions, graph cache, crypto, and client state.
@@ -44,18 +45,65 @@ system understandable — and what keeps plaintext away from the server.
 
 ## How they connect
 
-The UI, desktop app, CLI, and SDKs all speak to the same API. The desktop app
-and CLI additionally talk to a **local core process** over loopback HTTP and a
-local WebSocket. That core process is where sessions, client-side crypto, and
-cached state live; the UI and CLI do not hold those responsibilities
+The web UI, desktop app, CLI, and SDKs all speak to the same API. The web UI,
+desktop app, and CLI additionally talk to a **local core process** over loopback
+HTTP and a local WebSocket. That core process is where sessions, client-side
+crypto, and cached state live; the UI and CLI do not hold those responsibilities
 themselves.
+
+## Web-first, desktop-secondary
+
+The web UI is the primary way to manage an org. It runs in the browser, uses the
+same React application on every OS, and is updated with the server rather than
+through a per-platform installer. Day-to-day management — apps, environments,
+people, devices, roles, and logs — does not require the desktop app.
+
+The desktop app is a secondary wrapper. It provides a native window, automatic
+app updates, and OS integration, but it does not own product capability. When
+it needs device-bound work, it drives the same local **core process** the web UI
+uses.
+
+### Secure browser-to-core interaction
+
+The core process is the local trust boundary:
+
+- It binds only to **loopback** (`127.0.0.1`), never to the LAN.
+- It derives a **pairing token** from the device key in the OS keyring. The
+  browser presents that token as `Authorization: Bearer` on HTTP; the local
+  WebSocket handshake carries it as `?token=` because browsers cannot set
+  WebSocket headers.
+- In token mode, every route except `/alive` is authenticated — including
+  `/state`, `/action`, `/stop`, `/log`, and `/report-error`.
+- The remote API connection is TLS; the device key never leaves the machine.
+
+<Aside type="note" title="Rollout status">
+  Browser-hosted management is the direction of the next client milestone. The
+  core already exposes the loopback and token-auth seam
+  (`ENVK_CORE_AUTH_MODE=token`); Origin allowlisting, Host checks, CORS, and
+  Private Network Access hardening belong to the `web-access-core` step. Until
+  that lands, the desktop shell remains the supported local wrapper.
+</Aside>
+
+## Why the desktop may eventually be deprecated
+
+The desktop shell duplicates a surface the browser already provides. A browser
+UI means one UI release, no per-OS installers, no Tauri/WebView-specific bugs,
+and no separate signing/notarization/updater pipeline for the management
+console. As browser access is hardened and pairing becomes routine, the desktop
+app can become an optional convenience rather than a requirement.
+
+That is a direction, not a removal date. The desktop app may remain valuable for
+offline use, native auto-updates, enterprise-managed installs, and OS
+integration. It should only be retired once the browser path proves parity,
+security, and operability for those cases.
 
 ## What ships together
 
 - The **server** is one portable Go binary plus MySQL.
 - The **CLI** is a Go binary; the **core process** runs from the same binary.
-- The **desktop app** bundles the CLI and `envkey-source` as sidecars.
-- The **web UI** is a static build served alongside the API.
+- The **web UI** is the primary management surface, served as a static build.
+- The **desktop app** bundles the CLI and `envkey-source` as sidecars; it is an
+  optional wrapper around the web UI.
 
 <Aside>
   The TypeScript server is no longer a production runtime in this fork. It is

@@ -21,8 +21,54 @@ signals. MySQL stores the resulting objects: users, apps, blocks, environments,
 devices, roles, wrapped keys, encrypted blobs, and logs.
 
 The web UI and desktop app are management surfaces. The CLI and SDKs are the
-developer surface. The desktop app and CLI also run a local **core process**,
-which owns sessions, client-side crypto, and the cached graph.
+developer surface. The web UI, desktop app, and CLI rely on a local **core
+process**, which owns sessions, client-side crypto, and the cached graph. The
+desktop app and CLI start it; the browser pairs with it.
+
+## Web-first, desktop-secondary
+
+The web UI is the primary management surface. It is browser-hosted, works the
+same on Linux, macOS, and Windows, and is updated with the server instead of a
+per-OS installer. The desktop app is an optional secondary wrapper: a native
+window, automatic updates, and OS integration around the same UI.
+
+Both rely on the local **core process** for device-bound work — sessions, client
+crypto, and the cached graph. The difference is how they reach it:
+
+- **Web UI:** pairs with the core over loopback using a keyring-backed token.
+- **Desktop:** the Tauri shell starts and adopts the core, then routes the UI
+  through its native bridge.
+
+### How the browser talks to the core securely
+
+1. **Loopback only.** The core binds `127.0.0.1` for HTTP, WebSocket, and status
+   listeners. Nothing is exposed to the LAN.
+2. **Keyring-backed pairing token.** The core derives the token from the device
+   key stored in the OS keyring. `envk core token` prints it locally; the device
+   key itself is never printed.
+3. **Authenticated at the edge.** In token mode every route except `/alive`
+   requires the token, including `/state`, `/action`, `/stop`, `/log`, and
+   `/report-error`. Unauthenticated requests get `401` and cause no side effect.
+4. **Browser-compatible transport.** HTTP uses `Authorization: Bearer`; the local
+   WebSocket handshake uses `?token=` because browsers cannot set WebSocket
+   headers.
+5. **Remote traffic stays TLS.** The core talks to the envk API over HTTPS; the
+   local loopback hop never carries plaintext off the machine.
+
+<Aside type="note" title="Rollout status">
+  The core exposes this posture through the opt-in
+  `ENVK_CORE_AUTH_MODE=token` seam. Origin allowlisting, Host checks, CORS, and
+  Private Network Access preflight are the `web-access-core` hardening step.
+  Until that lands, the desktop shell remains the supported local wrapper.
+</Aside>
+
+<Aside type="note" title="Why the desktop could fade">
+  A browser UI removes duplicate shell maintenance: one UI release, no per-OS
+  installers, no separate Tauri/WebView packaging, signing, notarization, and
+  updater pipeline for the console. If browser pairing and hardening prove
+  solid, desktop becomes an optional convenience for offline, enterprise
+  installs, and native update flows rather than the primary path.
+</Aside>
 
 ## From a click to a decrypted secret
 

@@ -18,9 +18,9 @@ shipped, and run.
     The API server and local client engine are portable Go binaries with small
     operational footprints.
   </Card>
-  <Card title="Tauri desktop" icon="desktop">
-    The desktop shell is built on Tauri, with the same web UI and local core
-    process underneath.
+  <Card title="Web-first management" icon="laptop">
+    The browser-hosted UI is the primary surface. The Tauri desktop app is an
+    optional secondary wrapper around the same UI and core process.
   </Card>
   <Card title="Verifiable releases" icon="approve-check">
     Release artifacts are signed and checked, and schema and wire behavior are
@@ -43,7 +43,8 @@ shipped, and run.
 | Hosted service | EnvKey Cloud, wound down February 2025 | Not offered; self-hosted only |
 | API server | TypeScript / Express | Go single binary |
 | Local core process | Node/TypeScript | Go, run from the CLI binary |
-| Desktop | Electron-era shell | Tauri 2 |
+| Management surface | Desktop app | Web UI primary; desktop optional |
+| Desktop shell | Electron-era | Tauri 2, secondary |
 | Protocol | `envkey/api/*` | Same namespace, intentionally |
 | Database | MySQL + knex migrations | Same shape, Go migration runner |
 | Release path | Upstream release infrastructure | Fork-owned, signed artifacts |

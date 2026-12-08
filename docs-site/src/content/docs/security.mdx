@@ -44,6 +44,25 @@ able to read them. The boundary is the client, not the database.
 - **Filtered responses.** The server returns only the part of the graph the
   caller is permitted to see.
 
+## Browser UI to local core process
+
+The web UI is the primary management surface, but it does not receive a copy of
+the device key. Device-bound work stays in the local core process.
+
+- The core listens only on loopback interfaces.
+- The browser pairs with it using a keyring-backed token, sent as a bearer
+  credential on HTTP and as a query token on the local WebSocket handshake.
+- In token mode every route except liveness requires that token, including
+  shutdown and the local support routes.
+- The token is a local pairing secret. It is not the remote API session and is
+  never sent to the envk server.
+- Remote API traffic remains TLS; the local hop stays on the machine.
+
+The desktop shell is a secondary wrapper around the same UI and core. It may
+eventually be deprecated once browser pairing, Origin/Host checks, CORS, and
+Private Network Access hardening make the browser path fully supported. Until
+then, the desktop remains the supported local wrapper.
+
 ## A useful mental model
 
 Think of the server as a locked filing cabinet with an index. It can tell you
