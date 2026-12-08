@@ -65,6 +65,12 @@
 </p>
 
 <style>
+  /* Starlight's prose styles add margin-top to bare divs in markdown content;
+     the diagram positions everything with flex/grid gaps instead. */
+  .arch :where(div, p) {
+    margin: 0;
+  }
+
   .arch {
     display: flex;
     flex-direction: column;
@@ -107,6 +113,10 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: .35rem;
     width: 100%;
+  }
+
+  .clients .node {
+    white-space: nowrap;
   }
 
   .runtime-spacer {
