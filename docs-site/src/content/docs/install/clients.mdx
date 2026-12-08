@@ -1,0 +1,69 @@
+---
+title: Clients
+description: Install the envk CLI, envkey-source, and desktop app, and point them at your server.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import Wordmark from '../../../components/Wordmark.astro';
+
+Clients find your server through the account they register with — the web UI
+registers against the host that served it, and CLI keys encode their host —
+so install first, then register on your <Wordmark /> deployment.
+
+## CLI
+
+The `envk` CLI is a Go binary. Once the first `cli-v*` release is published:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/adebisi-fa/env-k/main/public/app/client/cli/install.sh | bash
+```
+
+The installer verifies the tarball against the fork minisign key before
+extracting, installs `envk`, and adds an `envkey` alias beside it. Until that
+first release lands, [build from source](https://github.com/adebisi-fa/env-k/tree/main/public/app/client/cli-go#build--run--test)
+or use the bundled CLI inside the desktop app.
+
+The CLI drives the local **core process** (sessions, crypto, cache):
+
+```bash
+envk core start        # headless machines start it once
+envk whoami            # proves the core is reachable and signed in
+```
+
+CLI keys created in the UI encode their server host, so `envk` talks to your
+deployment with no extra config.
+
+## envkey-source and SDKs
+
+`envkey-source` and the language SDKs are runtime fetchers: they call your
+server's `/fetch` directly with an envkey and decrypt locally. No core
+process, no daemon.
+
+```bash
+envkey-source -- your-app-command
+```
+
+Point them at your deployment by using envkeys generated there (the envkey
+encodes its host). Wrappers exist for Node.js, Python, Go, Ruby, and PHP.
+
+## Desktop app
+
+The desktop app is the supported local wrapper today: a native window around
+the same UI that starts the core process for you. Installers publish as fork
+release artifacts; the first launch installs the bundled CLI and
+`envkey-source` into `~/bin`.
+
+<Aside type="note" title="Which surface manages what?">
+  Day-to-day management happens in the browser-hosted UI; the desktop app adds
+  a native window and automatic updates. Both drive the same local core. See
+  [Components](/components/).
+</Aside>
+
+## Verify an install
+
+From a registered device:
+
+```bash
+envk apps list                 # reaches your API through the core
+envkey-source --print | head   # runtime fetch path works
+```

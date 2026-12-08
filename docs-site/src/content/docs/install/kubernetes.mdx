@@ -1,0 +1,65 @@
+---
+title: Kubernetes
+description: Deploy the envk API server on Kubernetes with external MySQL — Secret, migration Job, Deployment, Service, Ingress.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import Wordmark from '../../../components/Wordmark.astro';
+
+One manifest, [`deploy/k8s/envk.yaml`](https://github.com/adebisi-fa/env-k/tree/main/deploy/k8s/envk.yaml),
+deploys <Wordmark /> against an **external MySQL** (managed or your own
+database tier).
+
+## What it contains
+
+| Object | Role |
+| --- | --- |
+| `Secret envk-db` | `DATABASE_URI` for your MySQL |
+| `ConfigMap envk-server` | `NODE_ENV`, `COMMUNITY_AUTH_HASH`, `SOCKET_PORT` |
+| `Job envk-migrate` | Runs `envkey-server-go migrate` to completion |
+| `Deployment envk-server` | The API server, `Recreate` strategy |
+| `Service envk-server` | ClusterIP on `3000` (HTTP) and `3002` (WebSocket) |
+| `Ingress` (commented) | Example ingress-nginx routing, WS upgrades included |
+
+## Install
+
+```bash
+# 1. Edit the Secret (DATABASE_URI) and ConfigMap (COMMUNITY_AUTH_HASH)
+kubectl apply -f deploy/k8s/envk.yaml
+
+# 2. Wait for the migration Job, then the server
+kubectl -n envk wait --for=condition=complete job/envk-migrate
+kubectl -n envk rollout status deploy/envk-server
+
+# 3. Verify from inside the cluster
+kubectl -n envk run curl --rm -i --image=curlimages/curl --restart=Never -- \
+  -fsS http://envk-server:3000/health
+```
+
+Images publish to `ghcr.io/adebisi-fa/envk-server` on `server-v*` tags; swap
+the image field if you mirror to a private registry.
+
+<Aside type="caution" title="One replica only">
+  WebSocket broadcasts are process-local, so a second replica would serve
+  stale live updates. Keep `replicas: 1` (the manifest enforces it with
+  `Recreate`) until cross-instance fan-out exists. The API itself is
+  stateless — the limit is the socket fan-out, not the database.
+</Aside>
+
+## Ingress notes
+
+Point your host at service port `3000` for `/action` and `/fetch`, and route
+WebSocket upgrades to `3002` (the commented example uses a `/ws` path with
+long proxy timeouts). Whatever the topology, clients must reach the same
+public host for both, and the proxy must pass `X-Forwarded-For`.
+
+## Upgrade
+
+```bash
+# new image tag in the Deployment and Job, then:
+kubectl apply -f deploy/k8s/envk.yaml
+kubectl -n envk delete job envk-migrate && kubectl apply -f deploy/k8s/envk.yaml
+```
+
+Migrations are increments and safe to re-run; the `Recreate` strategy avoids
+two servers on the schema at once.

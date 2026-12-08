@@ -1,0 +1,17 @@
+---
+// Inline brand wordmark for prose: "env" in the text color + orange "k".
+// Use for the human-facing product name; keep `envkey` (code font) for the
+// machine contract (protocol, env vars, paths).
+---
+<span class="envk-wm" translate="no">env<span class="envk-k">k</span></span>
+
+<style>
+  .envk-wm {
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .envk-k {
+    color: var(--envk-orange);
+  }
+</style>

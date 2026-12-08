@@ -1,0 +1,77 @@
+---
+title: Docker Compose quickstart
+description: Run the full envk stack — MySQL, migrations, API server, optional web UI — with docker compose.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import Wordmark from '../../../components/Wordmark.astro';
+
+The fastest way to a working <Wordmark /> server. Bundled MySQL 8.4, one-shot
+migrations, the API server, and an optional web UI container.
+
+## Files
+
+Everything lives in [`deploy/docker/`](https://github.com/adebisi-fa/env-k/tree/main/deploy/docker):
+`compose.yaml`, `Dockerfile.server`, `Dockerfile.web`, and `.env.example`.
+
+## Run it
+
+```bash
+git clone https://github.com/adebisi-fa/env-k && cd env-k/deploy/docker
+cp .env.example .env
+$EDITOR .env   # MYSQL_ROOT_PASSWORD, DATABASE_PASSWORD, COMMUNITY_AUTH_HASH
+docker compose up -d --build
+```
+
+Verify:
+
+```bash
+curl -fsS http://127.0.0.1:3000/health     # {"type":"success"}
+curl -fsS http://127.0.0.1:3000/db-health  # {"type":"success"}
+```
+
+`COMMUNITY_AUTH_HASH` is the SHA-256 of your registration phrase:
+
+```bash
+echo -n "your-shared-phrase" | sha256sum
+```
+
+## Optional web UI container
+
+```bash
+docker compose --profile web up -d --build
+# serves the packaged UI on http://127.0.0.1:8080
+```
+
+<Aside type="note" title="Preview">
+  The bundle talks to the local core process, so a browser on another machine
+  completes pairing only once browser access is hardened. Until then this
+  container is useful for local checks and for serving the assets your desktop
+  users' browsers load. See [web hosting](/install/web-hosting/).
+</Aside>
+
+## Email
+
+Set `SMTP_TRANSPORT_JSON` and `SENDER_EMAIL` in `.env` (uncomment them in
+`compose.yaml`) to send verification and recovery tokens. Without them the
+server boots with email disabled — see
+[first admin without SMTP](/install/server/#first-admin-without-smtp).
+
+## Upgrade
+
+```bash
+git pull
+docker compose build
+docker compose up -d   # the migrate service re-runs first; server waits for it
+```
+
+## Backup
+
+The only state is the MySQL volume:
+
+```bash
+docker compose exec mysql mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" envkey \
+  > envk-$(date +%F).sql
+```
+
+Restore into a fresh stack with `docker compose exec -T mysql mysql -uroot -p… envkey < dump.sql`.

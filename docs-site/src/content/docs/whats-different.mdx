@@ -4,14 +4,15 @@ description: The operational differences between envk and the upstream EnvKey pr
 ---
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
+import Wordmark from '../../components/Wordmark.astro';
 
-envk continues the self-hosted EnvKey tooling with a focused, independently
+<Wordmark /> continues the self-hosted EnvKey tooling with a focused, independently
 operated stack. The differences are mostly about how the software is built,
 shipped, and run.
 
 <CardGrid>
   <Card title="Self-hosted first" icon="server">
-    envk continues the self-hosted server and tooling after the hosted service
+    <Wordmark /> continues the self-hosted server and tooling after the hosted service
     wound down.
   </Card>
   <Card title="Go server, CLI, and core process" icon="code-branch">

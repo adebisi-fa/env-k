@@ -1,0 +1,106 @@
+---
+title: Server — binary + external MySQL
+description: Install the signed envk API server binary, run migrations, configure SMTP, and create the first admin.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import Wordmark from '../../../components/Wordmark.astro';
+
+The production path: a signed Go binary, your MySQL, your reverse proxy.
+
+## 1. Get the binary
+
+Releases publish `envkey-server-<os>-<arch>` with a detached `.minisig` and
+`SHA256SUMS` on the
+[fork's releases](https://github.com/adebisi-fa/env-k/releases) (`server-v*`
+tags). Verify before running — fail closed:
+
+```bash
+minisign -Vm envkey-server-linux-amd64 -P "$(sed -n '2p' minisign-server.pub)"
+sha256sum -c SHA256SUMS --ignore-missing
+install -m 0755 envkey-server-linux-amd64 /opt/envkey/envkey-server
+```
+
+`scripts/release/deploy_server_go.sh` automates verify + install + migrate +
+start. Building from source is one command: `go build ./public/app/server-go`.
+
+## 2. Configure
+
+The server reads its whole config from the environment:
+
+| Variable | Notes |
+| --- | --- |
+| `DATABASE_HOST` / `DATABASE_PORT` / `DATABASE_NAME` | MySQL coordinates |
+| `DATABASE_CREDENTIALS_JSON` | `{"user":"…","password":"…"}` — or use `DATABASE_URI` |
+| `DATABASE_URI` | `mysql://user:pass@host:3306/envkey` (alternative to the above) |
+| `NODE_ENV` | `production` for real deployments |
+| `COMMUNITY_AUTH_HASH` | SHA-256 of the registration phrase (see [overview](/install/)) |
+| `SMTP_TRANSPORT_JSON` | Nodemailer-shaped SMTP config, e.g. `{"host":"smtp.example.com","port":587,"secure":false,"auth":{"user":"u","pass":"p"}}` |
+| `SENDER_EMAIL` | From-address, e.g. `envk@example.com` |
+| `EMAIL_TOKEN_EXPIRATION_MS` | Verification-token lifetime (default 24 h) |
+| `SOCKET_PORT` | WebSocket listener port (default `3002`) |
+| `DEPLOYMENT_TAG` | Optional label echoed in logs |
+| `FAILOVER_SIGNING_PUBKEY` | Optional ed25519 pubkey for failover-proxy-signed fetches |
+
+<Aside type="note" title="No relay?">
+  Without `SMTP_TRANSPORT_JSON` the server boots with email disabled and logs
+  a warning. Tokens are then read from the database — see
+  [first admin without SMTP](#first-admin-without-smtp).
+</Aside>
+
+## 3. Migrate, then start
+
+Migrations never run at startup; run them once per deploy (safe to retry):
+
+```bash
+envkey-server migrate
+envkey-server -port 3000 -socket-port 3002
+curl -fsS http://127.0.0.1:3000/health     # {"type":"success"}
+curl -fsS http://127.0.0.1:3000/db-health  # also proves MySQL is reachable
+```
+
+A minimal systemd unit:
+
+```ini
+[Unit]
+Description=envk API server
+After=network-online.target
+
+[Service]
+User=envkey
+EnvironmentFile=/etc/envkey/env
+ExecStart=/opt/envkey/envkey-server -port 3000 -socket-port 3002
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+## 4. Reverse proxy
+
+Terminate TLS in front of the server and forward:
+
+- `POST /action`, `GET /fetch`, health routes → port `3000`
+- WebSocket upgrades → port `3002`, passing `Upgrade`/`Connection` headers
+- Set `X-Forwarded-For` so audit logs record real client IPs
+
+## First admin without SMTP
+
+Sign-up creates an email-verification row; with no relay, read the token back
+out of MySQL and paste it into the UI:
+
+```sql
+SELECT skey FROM objects
+WHERE pkey = CONCAT(LOWER('you@example.com'), '|verifications')
+  AND deletedAt = 0
+ORDER BY createdAt DESC LIMIT 1;
+```
+
+The token is single-use and expires with `EMAIL_TOKEN_EXPIRATION_MS`.
+
+## Upgrade and rollback
+
+1. Publish the new artifact, verify its signature, replace the binary.
+2. Run `envkey-server migrate` (increments only, serialized with `GET_LOCK`).
+3. Restart the service. Rollback is the old binary — the schema stays
+   compatible with the previous release.

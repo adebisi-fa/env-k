@@ -5,8 +5,9 @@ description: How clients, the envk API server, MySQL, and local decryption fit t
 
 import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 import Architecture from '../../components/Architecture.astro';
+import Wordmark from '../../components/Wordmark.astro';
 
-envk has one shared source of truth — the encrypted graph — and a clear
+<Wordmark /> has one shared source of truth — the encrypted graph — and a clear
 encryption boundary. Clients read and write that graph through actions. Runtime
 secrets come back through a dedicated fetch path. In both cases, decryption
 happens on the client.
@@ -45,7 +46,7 @@ pairs with it. How each one reaches it:
 4. **Browser-compatible transport.** HTTP uses `Authorization: Bearer`; the local
    WebSocket handshake uses `?token=` because browsers cannot set WebSocket
    headers.
-5. **Remote traffic stays TLS.** The core talks to the envk API over HTTPS; the
+5. **Remote traffic stays TLS.** The core talks to the <Wordmark /> API over HTTPS; the
    local loopback hop never carries plaintext off the machine.
 
 <Aside type="note" title="Rollout status">

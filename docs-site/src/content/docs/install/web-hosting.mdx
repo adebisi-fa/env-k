@@ -1,0 +1,58 @@
+---
+title: Web hosting (preview)
+description: Deploy the packaged envk web UI bundle to Vercel, Netlify, Cloudflare Pages, or Surge — and what still blocks browser pairing.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import Wordmark from '../../../components/Wordmark.astro';
+
+The <Wordmark /> web UI is a static bundle — `index.html`, one JS file, and
+fonts — so any static host can serve it. No serverless functions, no proxy:
+the UI never calls the API directly.
+
+<Aside type="caution" title="Preview status">
+  The bundle completes its session through the **local core process** on the
+  operator's machine (loopback, UA-token contract). A plain browser on a
+  machine without a paired core loads the shell and waits. Full browser
+  pairing arrives with the `web-access-core` hardening step (Origin/Host
+  checks, CORS, Private Network Access, bearer-token transport). Until then
+  treat these deploys as asset hosting and early evaluation, not a supported
+  management console — the desktop app remains the supported local wrapper.
+</Aside>
+
+## Build the bundle
+
+```bash
+git clone https://github.com/adebisi-fa/env-k && cd env-k
+npm ci
+scripts/build_web_dist.sh    # emits web-dist/ with SPA rewrites included
+```
+
+## One-liner per host
+
+| Host | Command (from the repo root) |
+| --- | --- |
+| [Surge](https://surge.sh) | `npx surge ./web-dist --domain envk.surge.sh` |
+| [Cloudflare Pages](https://pages.cloudflare.com) | `npx wrangler pages deploy ./web-dist` |
+| [Netlify](https://netlify.com) | `npx netlify deploy --dir ./web-dist --prod` |
+| [Vercel](https://vercel.com) | `npx vercel deploy ./web-dist --prod` |
+
+Each host needs the same two things, and `web-dist/` already ships them:
+
+- **SPA rewrite** — `/* → /index.html` (`_redirects` covers Netlify and
+  Cloudflare Pages, `vercel.json` covers Vercel; add the equivalent rule for
+  Surge if you use custom domains).
+- **Cache headers** — `_headers` caches `index.js` briefly and fonts for a
+  week.
+
+## Docker alternative
+
+`deploy/docker/Dockerfile.web` packages the same bundle into nginx on `:8080`
+for self-hosted infrastructure — see [Docker Compose](/install/docker/).
+
+## When browser access lands
+
+The same bundle and the same hosts stay valid. The change is in the core
+(token-mode pairing) and the UI transport (bearer token instead of the
+desktop UA contract); hosting is unaffected. This page will drop the preview
+label at that point.

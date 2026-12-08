@@ -1,0 +1,59 @@
+---
+title: Install overview
+description: Choose a deployment path for the envk server — Docker Compose, a signed binary with external MySQL, or Kubernetes.
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+import Wordmark from '../../../components/Wordmark.astro';
+
+<Wordmark /> ships as a portable Go binary plus a static web bundle. Pick the
+path that matches your infrastructure:
+
+<CardGrid>
+  <Card title="Docker Compose" icon="star">
+    **Quickstart.** MySQL + migrations + API server in one file, one command.
+  </Card>
+  <Card title="Binary + external MySQL" icon="download">
+    **Production.** Signed, minisign-verifiable artifact you run under systemd
+    against a managed database.
+  </Card>
+  <Card title="Kubernetes" icon="puzzle">
+    **Clusters.** One manifest: migration Job, Deployment, Service, external
+    MySQL via Secret.
+  </Card>
+</CardGrid>
+
+## Before you start
+
+Every path needs the same three things:
+
+1. **MySQL 8** — the server stores the encrypted graph there. Any managed
+   MySQL works; the Compose path bundles one.
+2. **A registration phrase.** <Wordmark /> gates sign-ups: the server stores
+   `COMMUNITY_AUTH_HASH`, the SHA-256 of a phrase you choose, and every
+   sign-up must supply the phrase. Generate one:
+
+   ```bash
+   echo -n "your-shared-phrase" | sha256sum
+   ```
+
+3. **An email relay (recommended).** Verification and recovery tokens are
+   emailed over SMTP (`SMTP_TRANSPORT_JSON` + `SENDER_EMAIL`). Without a
+   relay the server still works — see
+   [first admin without SMTP](/install/server/#first-admin-without-smtp).
+
+## Ports
+
+| Port | Purpose |
+| --- | --- |
+| `3000` | HTTP API — `/action`, `/fetch`, `/health`, `/db-health` |
+| `3002` | WebSocket listener — device live updates; proxies must forward `Upgrade` headers |
+
+TLS belongs to your reverse proxy or load balancer; the server speaks plain
+HTTP and expects `X-Forwarded-For` from the proxy.
+
+## After installing
+
+- [Install the clients](/install/clients/) — CLI, `envkey-source`, desktop.
+- [Web hosting (preview)](/install/web-hosting/) — serve the packaged web UI
+  on Vercel, Netlify, Cloudflare Pages, or Surge.

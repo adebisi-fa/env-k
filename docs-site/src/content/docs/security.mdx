@@ -5,8 +5,9 @@ description: The end-to-end encryption boundary, per-device keys, and what the s
 
 import { Aside } from '@astrojs/starlight/components';
 import TrustBoundary from '../../components/TrustBoundary.astro';
+import Wordmark from '../../components/Wordmark.astro';
 
-envk is built so the server can store, organize, and serve secrets without being
+<Wordmark /> is built so the server can store, organize, and serve secrets without being
 able to read them. The boundary is the client, not the database.
 
 <TrustBoundary />
@@ -44,7 +45,7 @@ The web UI is the primary management surface, but it never receives a copy of
 the device key. Device-bound work stays in the local core process, and the
 browser reaches it only over loopback with a keyring-backed pairing token. That
 token is a local pairing secret: it is not the remote API session and is never
-sent to the envk server.
+sent to the <Wordmark /> server.
 
 [How it works](/architecture/#how-the-browser-talks-to-the-core-securely)
 covers the transport, the authenticated routes, and the current rollout status
