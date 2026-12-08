@@ -1,0 +1,71 @@
+# envk self-hosted stack: MySQL + migrations + API server (+ optional web UI).
+#
+#   cd deploy/docker
+#   cp .env.example .env   # set MYSQL_ROOT_PASSWORD, DATABASE_PASSWORD, COMMUNITY_AUTH_HASH
+#   docker compose up -d --build
+#   docker compose --profile web up -d --build   # also serve the web UI bundle
+#
+# Verify: curl http://127.0.0.1:3000/health and /db-health.
+name: envk
+
+x-server-env: &server-env
+  NODE_ENV: production
+  DATABASE_URI: mysql://${DATABASE_USER}:${DATABASE_PASSWORD}@mysql:3306/${DATABASE_NAME}
+  COMMUNITY_AUTH_HASH: ${COMMUNITY_AUTH_HASH}
+  # Optional transactional email (nodemailer-shaped JSON, see docs):
+  # SMTP_TRANSPORT_JSON: ${SMTP_TRANSPORT_JSON}
+  # SENDER_EMAIL: ${SENDER_EMAIL}
+
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: ${DATABASE_NAME}
+      MYSQL_USER: ${DATABASE_USER}
+      MYSQL_PASSWORD: ${DATABASE_PASSWORD:?set DATABASE_PASSWORD in .env}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1",
+             "-uroot", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  migrate:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.server
+    command: ["migrate"]
+    environment:
+      DATABASE_URI: mysql://${DATABASE_USER}:${DATABASE_PASSWORD}@mysql:3306/${DATABASE_NAME}
+    depends_on:
+      mysql:
+        condition: service_healthy
+    restart: "no"
+
+  server:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.server
+    ports:
+      - "${API_PORT:-3000}:3000"   # HTTP API (/action, /fetch, /health, /db-health)
+      - "${WS_PORT:-3002}:3002"    # WebSocket listener (proxy must forward Upgrade headers)
+    environment: *server-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    profiles: ["web"]
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.web
+    ports:
+      - "8080:8080"
+    depends_on:
+      - server
+
+volumes:
+  mysql-data:

@@ -1,0 +1,21 @@
+# syntax=docker/dockerfile:1
+# envk API server image. Build context is the repository root:
+#   docker build -f deploy/docker/Dockerfile.server -t envk-server .
+# Run the API:  docker run -e DATABASE_URI=... envk-server
+# Migrations:   docker run --entrypoint "" envk-server migrate  (or compose `migrate` service)
+FROM golang:1.25-alpine AS build
+WORKDIR /src
+COPY public/app/server-go/go.mod public/app/server-go/go.sum ./
+RUN go mod download
+COPY public/app/server-go/ ./
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/envkey-server-go .
+
+FROM alpine:3.22
+RUN adduser -D -u 10001 envkey
+COPY --from=build /out/envkey-server-go /usr/local/bin/envkey-server-go
+USER envkey
+EXPOSE 3000 3002
+# busybox wget ships in the base image; PORT mirrors the -port default
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s \
+  CMD wget -qO- "http://127.0.0.1:${PORT:-3000}/health" >/dev/null || exit 1
+ENTRYPOINT ["envkey-server-go"]

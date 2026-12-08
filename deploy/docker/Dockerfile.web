@@ -1,0 +1,29 @@
+# syntax=docker/dockerfile:1
+# envk web UI image: builds the React bundle and serves it with nginx.
+# Build context is the repository root:
+#   docker build -f deploy/docker/Dockerfile.web -t envk-web .
+# NOTE: the bundle talks to the local core process (loopback), so a browser
+# served from this image completes pairing only once web-access-core lands;
+# see docs install/web-hosting.
+FROM node:20-alpine AS build
+WORKDIR /src
+# git: the lockfile pins one github: dependency (@types/mysql2); bash: assemble script
+RUN apk add --no-cache git bash
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts
+# the app workspace has its own lockfile (bs58, react, …) the UI build resolves;
+# legacy-peer-deps matches how the workspace is installed locally
+COPY public/app/package.json public/app/package-lock.json ./public/app/
+RUN cd public/app && npm ci --ignore-scripts --legacy-peer-deps
+COPY public ./public
+COPY scripts ./scripts
+# root.tsx reads the desktop version from tauri.conf.json
+COPY src-tauri/tauri.conf.json ./src-tauri/
+RUN cd public/app/client/ui \
+  && NODE_OPTIONS=--openssl-legacy-provider npm run build \
+  && cd /src && bash scripts/assemble_frontend_dist.sh
+
+FROM nginx:1.27-alpine
+COPY deploy/web/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /src/src-tauri/frontend-dist /usr/share/nginx/html
+EXPOSE 8080

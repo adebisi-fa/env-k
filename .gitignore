@@ -82,3 +82,6 @@ src-tauri/binaries/
 src-tauri/target/
 src-tauri/frontend-dist/
 src-tauri/gen/schemas/
+
+# Static web bundle output (scripts/build_web_dist.sh)
+web-dist/

@@ -1,0 +1,132 @@
+# envk API server on Kubernetes — external MySQL (managed or your own StatefulSet).
+#
+#   kubectl apply -f deploy/k8s/envk.yaml
+#
+# Edit the Secret and ConfigMap first. Images publish to ghcr.io/adebisi-fa;
+# build locally and push to your registry if needed:
+#   docker build -f deploy/docker/Dockerfile.server -t <registry>/envk-server:vX.Y.Z ../..
+#
+# WebSocket broadcasts are process-local, so keep exactly ONE server replica
+# until cross-instance fan-out exists.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: envk
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: envk-db
+  namespace: envk
+type: Opaque
+stringData:
+  # mysql://user:password@host:port/dbname — your external MySQL.
+  DATABASE_URI: "mysql://envkey:CHANGE_ME@db.example.com:3306/envkey"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: envk-server
+  namespace: envk
+data:
+  NODE_ENV: "production"
+  # sha256 of the shared registration phrase (see docs install/server).
+  COMMUNITY_AUTH_HASH: ""
+  SOCKET_PORT: "3002"
+  # Optional transactional email — set SMTP_TRANSPORT_JSON in the Secret too
+  # (it carries credentials), and SENDER_EMAIL here:
+  # SENDER_EMAIL: "envk@example.com"
+---
+# Schema migrations run to completion before the server starts; safe to re-run.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: envk-migrate
+  namespace: envk
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: ghcr.io/adebisi-fa/envk-server:latest
+          args: ["migrate"]
+          envFrom:
+            - secretRef: { name: envk-db }
+            - configMapRef: { name: envk-server }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: envk-server
+  namespace: envk
+spec:
+  # Exactly one replica: socket broadcasts are in-process (see header note).
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: { app: envk-server }
+  template:
+    metadata:
+      labels: { app: envk-server }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: server
+          image: ghcr.io/adebisi-fa/envk-server:latest
+          ports:
+            - { name: http, containerPort: 3000 }
+            - { name: ws, containerPort: 3002 }
+          envFrom:
+            - secretRef: { name: envk-db }
+            - configMapRef: { name: envk-server }
+          readinessProbe:
+            httpGet: { path: /db-health, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 30
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 512Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: envk-server
+  namespace: envk
+spec:
+  selector: { app: envk-server }
+  ports:
+    - { name: http, port: 3000, targetPort: http }
+    - { name: ws, port: 3002, targetPort: ws }
+---
+# Ingress: point a host at the API (3000) and forward WebSocket upgrades to
+# 3002. Example for ingress-nginx — uncomment and adapt.
+#
+# apiVersion: networking.k8s.io/v1
+# kind: Ingress
+# metadata:
+#   name: envk
+#   namespace: envk
+#   annotations:
+#     nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+#     nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+# spec:
+#   rules:
+#     - host: envk.example.com
+#       http:
+#         paths:
+#           - path: /
+#             pathType: Prefix
+#             backend:
+#               service: { name: envk-server, port: { number: 3000 } }
+#           - path: /ws   # your proxy must route WS upgrades here to 3002
+#             pathType: Prefix
+#             backend:
+#               service: { name: envk-server, port: { number: 3002 } }

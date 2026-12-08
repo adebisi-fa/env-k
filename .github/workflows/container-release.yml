@@ -1,0 +1,67 @@
+# Publish container images to GHCR (public packages, no cost).
+#
+#   server-v* tag  -> ghcr.io/<owner>/envk-server
+#   web-v*    tag  -> ghcr.io/<owner>/envk-web
+# workflow_dispatch builds both at once for a manual push.
+name: container-release
+
+on:
+  push:
+    tags:
+      - "server-v*"
+      - "web-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  server:
+    if: startsWith(github.ref_name, 'server-v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile.server
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/envk-server:${{ github.ref_name }}
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/envk-server:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  web:
+    if: startsWith(github.ref_name, 'web-v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile.web
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/envk-web:${{ github.ref_name }}
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/envk-web:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
