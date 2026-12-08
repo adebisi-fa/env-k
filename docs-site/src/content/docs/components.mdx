@@ -93,7 +93,8 @@ it needs device-bound work, it drives the same local **core process** the web UI
 uses.
 
 When the browser needs device-bound work, it reaches that core over loopback
-with a keyring-backed pairing token. The transport and guarantees are covered in
+with a keyring-backed pairing token, pinned to an allowlisted web origin. The
+transport and guarantees are covered in
 [How the browser talks to the core securely](/architecture/#how-the-browser-talks-to-the-core-securely)
 and the [Security model](/security/).
 
@@ -102,8 +103,9 @@ and the [Security model](/security/).
 The desktop shell duplicates a surface the browser already provides. A browser
 UI means one UI release, no per-OS installers, no Tauri/WebView-specific bugs,
 and no separate signing/notarization/updater pipeline for the management
-console. As browser access is hardened and pairing becomes routine, the desktop
-app can become an optional convenience rather than a requirement.
+console. Browser access is now hardened (origin-pinned token pairing, see
+[web hosting](/install/web-hosting/)), so the desktop app is already an
+optional convenience rather than a requirement.
 
 That is a direction, not a removal date. The desktop app may remain valuable for
 offline use, native auto-updates, enterprise-managed installs, and OS

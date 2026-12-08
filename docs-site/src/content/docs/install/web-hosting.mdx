@@ -1,6 +1,6 @@
 ---
-title: Web hosting (preview)
-description: Deploy the packaged envk web UI bundle to Vercel, Netlify, Cloudflare Pages, or Surge — and what still blocks browser pairing.
+title: Web hosting
+description: Deploy the packaged envk web UI bundle to Vercel, Netlify, Cloudflare Pages, or Surge, and pair it with the local core process.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
@@ -8,17 +8,8 @@ import Wordmark from '../../../components/Wordmark.astro';
 
 The <Wordmark /> web UI is a static bundle — `index.html`, one JS file, and
 fonts — so any static host can serve it. No serverless functions, no proxy:
-the UI never calls the API directly.
-
-<Aside type="caution" title="Preview status">
-  The bundle completes its session through the **local core process** on the
-  operator's machine (loopback, UA-token contract). A plain browser on a
-  machine without a paired core loads the shell and waits. Full browser
-  pairing arrives with the `web-access-core` hardening step (Origin/Host
-  checks, CORS, Private Network Access, bearer-token transport). Until then
-  treat these deploys as asset hosting and early evaluation, not a supported
-  management console — the desktop app remains the supported local wrapper.
-</Aside>
+the UI never calls the API directly. Device-bound work goes through the
+**local core process** on each operator's machine, paired with a bearer token.
 
 ## Build the bundle
 
@@ -50,9 +41,50 @@ Each host needs the same two things, and `web-dist/` already ships them:
 `deploy/docker/Dockerfile.web` packages the same bundle into nginx on `:8080`
 for self-hosted infrastructure — see [Docker Compose](/install/docker/).
 
-## When browser access lands
+## Pairing the UI with a core
 
-The same bundle and the same hosts stay valid. The change is in the core
-(token-mode pairing) and the UI transport (bearer token instead of the
-desktop UA contract); hosting is unaffected. This page will drop the preview
-label at that point.
+The UI runs in **browser mode** when it isn't inside the desktop shell. On
+first load it shows a pairing form instead of the console; each operator
+pairs their own machine once per browsing session:
+
+1. On the operator's machine, start the core in token mode and allowlist the
+   UI's origin:
+
+   ```bash
+   export ENVK_CORE_AUTH_MODE=token
+   export ENVK_CORE_ALLOWED_ORIGINS=https://envk.surge.sh   # the UI's exact origin
+   envk core start
+   ```
+
+2. Print the pairing token and paste it into the form:
+
+   ```bash
+   envk core token
+   ```
+
+The token lives in `sessionStorage` only — a new browser session pairs again.
+If it leaks or you just want a clean cut, rotate it; the old token stops
+working immediately:
+
+```bash
+envk core rotate-token
+```
+
+### What the core enforces in token mode
+
+- **Origin allowlist** — requests must carry an `Origin` from
+  `ENVK_CORE_ALLOWED_ORIGINS` (comma-separated); missing or unknown origins
+  get `403` before any route runs. No allowlist means nothing can connect.
+- **Host pinning** — only `localhost`, `127.0.0.1`, or an allowlisted origin's
+  host, which blocks DNS rebinding against the loopback port.
+- **CORS + Private Network Access** — preflight is answered for allowlisted
+  origins only, with no credentials mode.
+- **Rate limit** — more than 10 bad tokens a minute on a listener yields `429`
+  with `Retry-After`.
+- **Loopback bind** — the core listens on `127.0.0.1` only; the token never
+  leaves the machine.
+
+<Aside type="note" title="Desktop users skip this">
+  The desktop app satisfies the legacy User-Agent contract automatically —
+  token mode and pairing are for browser-hosted sessions.
+</Aside>

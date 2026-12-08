@@ -39,7 +39,8 @@ pairs with it. How each one reaches it:
    listeners. Nothing is exposed to the LAN.
 2. **Keyring-backed pairing token.** The core derives the token from the device
    key stored in the OS keyring. `envk core token` prints it locally; the device
-   key itself is never printed.
+   key itself is never printed. `envk core rotate-token` replaces the pairing
+   secret with a fresh one, invalidating the old token immediately.
 3. **Authenticated at the edge.** In token mode every route except `/alive`
    requires the token, including `/state`, `/action`, `/stop`, `/log`, and
    `/report-error`. Unauthenticated requests get `401` and cause no side effect.
@@ -49,11 +50,13 @@ pairs with it. How each one reaches it:
 5. **Remote traffic stays TLS.** The core talks to the <Wordmark /> API over HTTPS; the
    local loopback hop never carries plaintext off the machine.
 
-<Aside type="note" title="Rollout status">
+<Aside type="note" title="Hardened browser access">
   The core exposes this posture through the opt-in
-  `ENVK_CORE_AUTH_MODE=token` seam. Origin allowlisting, Host checks, CORS, and
-  Private Network Access preflight are the `web-access-core` hardening step.
-  Until that lands, the desktop shell remains the supported local wrapper.
+  `ENVK_CORE_AUTH_MODE=token` seam. Token mode additionally pins the request
+  `Origin` to `ENVK_CORE_ALLOWED_ORIGINS`, checks `Host` against DNS
+  rebinding, answers CORS/Private Network Access preflight for allowlisted
+  origins only, and rate-limits token guessing — see
+  [web hosting](/install/web-hosting/#what-the-core-enforces-in-token-mode).
 </Aside>
 
 ## From a click to a decrypted secret

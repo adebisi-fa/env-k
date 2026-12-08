@@ -31,7 +31,7 @@ export default defineConfig({
             { label: 'Docker Compose', link: '/install/docker/' },
             { label: 'Kubernetes', link: '/install/kubernetes/' },
             { label: 'Clients', link: '/install/clients/' },
-            { label: 'Web hosting (preview)', link: '/install/web-hosting/' },
+            { label: 'Web hosting', link: '/install/web-hosting/' },
           ],
         },
         {
