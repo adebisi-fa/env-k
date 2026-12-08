@@ -1,45 +1,67 @@
 ---
-// Architecture diagram: clients -> one API -> MySQL. Vertical on every width
-// so the boxes stay readable and the page stays calm on mobile.
+// Architecture diagram: two real paths.
+// Management clients (web UI, desktop, CLI) go through the local core process;
+// runtime clients (SDKs/CI) call the API directly. Both converge on the API.
 ---
 
-<div class="arch" role="img" aria-label="Desktop, web UI, CLI, and SDK clients connect to the envk API server over HTTPS and WebSocket; the server connects to MySQL. Plaintext never reaches the server; it stores ciphertext, wrapped keys, and metadata.">
-  <div class="clients">
-    <div class="node">Desktop &amp; web UI</div>
-    <div class="node">CLI</div>
-    <div class="node">SDKs &amp; CI</div>
-  </div>
-
-  <div class="link" aria-hidden="true">
-    <span>HTTPS + WebSocket</span>
-    <svg viewBox="0 0 24 48"><path d="M12 4v38M4 34l8 9 8-9"/></svg>
-  </div>
-
-  <div class="server">
-    <div class="node strong">
-      <span class="title">envk API server</span>
-      <span class="sub">Go single binary</span>
+<div class="arch" role="img" aria-label="Web UI, desktop, and CLI connect to a local core process over loopback using a pairing token; the core process then connects to the envk API server over HTTPS and WebSocket. SDKs and CI call the API directly over HTTPS. The API server connects to MySQL. The server stores ciphertext, wrapped keys, and metadata, never plaintext.">
+  <div class="lanes">
+    <div class="lane management">
+      <p class="lane-label">Management path</p>
+      <div class="clients">
+        <div class="node">Web UI</div>
+        <div class="node">Desktop</div>
+        <div class="node">CLI</div>
+      </div>
+      <div class="link">
+        <span>loopback · pairing token</span>
+        <svg viewBox="0 0 24 40"><path d="M12 4v30M4 28l8 8 8-8"/></svg>
+      </div>
+      <div class="node strong core">
+        <span class="title">Local core process</span>
+        <span class="sub">sessions · crypto · cache</span>
+      </div>
+      <div class="link">
+        <span>HTTPS + WebSocket</span>
+        <svg viewBox="0 0 24 40"><path d="M12 4v30M4 28l8 8 8-8"/></svg>
+      </div>
     </div>
-    <p>Auth, RBAC, graph actions, logs, WebSocket broadcasts</p>
+
+    <div class="lane runtime">
+      <p class="lane-label">Runtime path</p>
+      <div class="runtime-spacer" aria-hidden="true"></div>
+      <div class="node strong">
+        <span class="title">SDKs &amp; CI</span>
+        <span class="sub">envkey-source</span>
+      </div>
+      <div class="link">
+        <span>HTTPS</span>
+        <svg viewBox="0 0 24 40"><path d="M12 4v30M4 28l8 8 8-8"/></svg>
+      </div>
+    </div>
   </div>
 
-  <div class="link" aria-hidden="true">
+  <div class="node strong api">
+    <span class="title">envk API server</span>
+    <span class="sub">Go single binary</span>
+  </div>
+  <p class="detail">Auth, RBAC, graph actions, logs, WebSocket broadcasts</p>
+
+  <div class="link">
     <span>SQL</span>
-    <svg viewBox="0 0 24 48"><path d="M12 4v38M4 34l8 9 8-9"/></svg>
+    <svg viewBox="0 0 24 40"><path d="M12 4v30M4 28l8 8 8-8"/></svg>
   </div>
 
-  <div class="db">
-    <div class="node strong">
-      <span class="title">MySQL</span>
-      <span class="sub">Encrypted graph + logs</span>
-    </div>
-    <p>Ciphertext, wrapped keys, metadata</p>
+  <div class="node strong db">
+    <span class="title">MySQL</span>
+    <span class="sub">Encrypted graph + logs</span>
   </div>
+  <p class="detail">Ciphertext, wrapped keys, metadata</p>
 </div>
 
 <p class="caption">
-  The server never needs a decryption key. Plaintext exists only on clients
-  that are allowed to read it.
+  The core process is local and loopback-only; SDKs bypass it for runtime fetches.
+  The server never needs a decryption key.
 </p>
 
 <style>
@@ -55,62 +77,88 @@
     background: var(--sl-color-bg);
   }
 
+  .lanes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    width: 100%;
+    align-items: end;
+  }
+
+  .lane {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: .15rem;
+    min-width: 0;
+  }
+
+  .lane-label {
+    margin: 0 0 .45rem;
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-2xs);
+    font-weight: 700;
+    letter-spacing: .09em;
+    text-transform: uppercase;
+  }
+
   .clients {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: .45rem;
+    gap: .35rem;
     width: 100%;
   }
 
+  .runtime-spacer {
+    flex: 1;
+    min-height: 3.2rem;
+  }
+
   .node {
-    padding: .65rem .8rem;
+    padding: .55rem .65rem;
     border: 1px solid var(--sl-color-hairline-light);
     border-radius: .55rem;
     background: var(--sl-color-bg-sidebar);
-    font-size: var(--sl-text-sm);
+    font-size: var(--sl-text-xs);
     font-weight: 600;
     text-align: center;
+    width: 100%;
   }
 
   .strong {
     display: flex;
-    align-items: baseline;
-    justify-content: center;
-    gap: .55rem;
-    flex-wrap: wrap;
-    padding: .8rem 1rem;
+    flex-direction: column;
+    align-items: center;
+    gap: .15rem;
     border-color: var(--sl-color-accent);
     background: var(--sl-color-accent-low);
   }
 
-  .title { font-size: var(--sl-text-base); }
+  .core,
+  .runtime .strong {
+    width: min(100%, 20rem);
+  }
+
+  .title { font-size: var(--sl-text-sm); }
 
   .sub {
     color: var(--sl-color-gray-3);
-    font-size: var(--sl-text-xs);
+    font-size: var(--sl-text-2xs);
     font-weight: 500;
   }
 
-  .server,
+  .api,
   .db {
     width: 100%;
-    padding: .8rem;
-    border: 1px solid var(--sl-color-hairline-light);
-    border-radius: .8rem;
-    background: var(--sl-color-bg);
+    margin-top: .35rem;
+    padding: .7rem;
   }
 
-  .server .strong,
-  .db .strong {
-    border: 1px solid var(--sl-color-accent);
-  }
-
-  .server p,
-  .db p {
-    margin: .55rem 0 0;
+  .detail {
+    margin: .45rem 0 .2rem;
     color: var(--sl-color-gray-3);
-    font-size: var(--sl-text-xs);
-    line-height: 1.45;
+    font-size: var(--sl-text-2xs);
+    line-height: 1.4;
     text-align: center;
   }
 
@@ -118,22 +166,23 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: .15rem;
-    padding: .2rem 0;
+    gap: .05rem;
+    padding: .15rem 0;
     color: var(--sl-color-accent);
   }
 
   .link span {
     color: var(--sl-color-gray-3);
-    font-size: .58rem;
+    font-size: .55rem;
     font-weight: 700;
     letter-spacing: .04em;
     text-transform: uppercase;
+    text-align: center;
   }
 
   .link svg {
-    width: 18px;
-    height: 32px;
+    width: 16px;
+    height: 28px;
     fill: none;
     stroke: currentColor;
     stroke-width: 1.5;
@@ -148,7 +197,10 @@
     text-align: center;
   }
 
-  @media (max-width: 30rem) {
+  @media (max-width: 36rem) {
+    .lanes { grid-template-columns: 1fr; gap: 1.2rem; }
+    .runtime-spacer { display: none; }
+    .runtime { padding-top: .2rem; }
     .clients { grid-template-columns: 1fr; }
   }
 </style>
