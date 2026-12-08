@@ -6,6 +6,7 @@ package email
 
 import (
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,6 +50,9 @@ func parseConfig(raw string) (Config, error) {
 	if j.Host == "" {
 		return Config{}, errors.New("SMTP_TRANSPORT_JSON: host is required")
 	}
+	if j.Auth == nil || j.Auth.User == "" {
+		return Config{}, errors.New("SMTP_TRANSPORT_JSON: auth.user is required")
+	}
 	c := Config{Host: j.Host, Port: j.Port}
 	if c.Port == 0 {
 		c.Port = 587
@@ -79,7 +83,8 @@ type Sender struct {
 // but a self-hosted fork must boot without a relay and the verification-token
 // flow still works via the documented DB read.
 func FromEnv() (*Sender, error) {
-	raw, from := os.Getenv("SMTP_TRANSPORT_JSON"), os.Getenv("SENDER_EMAIL")
+	raw, from := strings.TrimSpace(os.Getenv("SMTP_TRANSPORT_JSON")), os.Getenv("SENDER_EMAIL")
+	// empty string counts as unset: compose passes ${VAR:-} defaults through.
 	if raw == "" {
 		if os.Getenv("NODE_ENV") == "development" {
 			log.Println("SMTP disabled. Won't send emails in development (logging instead).")
@@ -117,17 +122,21 @@ func (s *Sender) Send(to, subject, body string) error {
 	addr := net.JoinHostPort(s.cfg.Host, strconv.Itoa(s.cfg.Port))
 	tlsCfg := &tls.Config{ServerName: s.cfg.Host, InsecureSkipVerify: s.cfg.InsecureSkipVerify}
 
+	// Post-commit callers run after the response; a hung relay must never hang
+	// the process, so the whole exchange runs under one deadline.
+	dialer := net.Dialer{Timeout: 10 * time.Second}
 	var conn net.Conn
 	var err error
 	if s.cfg.ImplicitTLS {
-		conn, err = tls.Dial("tcp", addr, tlsCfg)
+		conn, err = tls.DialWithDialer(&dialer, "tcp", addr, tlsCfg)
 	} else {
-		conn, err = net.Dial("tcp", addr)
+		conn, err = dialer.Dial("tcp", addr)
 	}
 	if err != nil {
 		return fmt.Errorf("smtp dial: %w", err)
 	}
 	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(30 * time.Second))
 
 	sc, err := smtp.NewClient(conn, s.cfg.Host)
 	if err != nil {
@@ -142,14 +151,18 @@ func (s *Sender) Send(to, subject, body string) error {
 			}
 		}
 	}
-	// PLAIN where advertised (net/smtp only sends it over TLS, which holds here:
-	// implicit TLS or post-STARTTLS); relays advertising only LOGIN get the
-	// fallback.
-	err = sc.Auth(smtp.PlainAuth("", s.cfg.User, s.cfg.Password, s.cfg.Host))
-	if err != nil && strings.Contains(err.Error(), "doesn't support PLAIN") {
-		err = sc.Auth(loginAuth{user: s.cfg.User, pass: s.cfg.Password})
+	// Pick the mechanism from what the server advertises: net/smtp's Client.Auth
+	// sends whatever it is given regardless of advertisement, so a string-match
+	// on a "doesn't support PLAIN" error would never fire. PLAIN is preferred;
+	// LOGIN covers the relays that advertise only that.
+	auth := smtp.Auth(smtp.PlainAuth("", s.cfg.User, s.cfg.Password, s.cfg.Host))
+	if ok, mechs := sc.Extension("AUTH"); ok && !strings.Contains(strings.ToUpper(mechs), "PLAIN") {
+		if !strings.Contains(strings.ToUpper(mechs), "LOGIN") {
+			return fmt.Errorf("smtp relay advertises no usable auth mechanism: %q", mechs)
+		}
+		auth = loginAuth{user: s.cfg.User, pass: s.cfg.Password}
 	}
-	if err != nil {
+	if err := sc.Auth(auth); err != nil {
 		return fmt.Errorf("smtp auth: %w", err)
 	}
 	if err := sc.Mail(s.from); err != nil {
@@ -180,12 +193,23 @@ func (a loginAuth) Next(fromServer []byte, more bool) ([]byte, error) {
 	if !more {
 		return nil, nil
 	}
-	switch strings.ToLower(strings.TrimSpace(string(fromServer))) {
-	case "username:", "user name:", "":
+	// The server's prompts are base64-encoded ("Username:" / "Password:");
+	// anything unrecognized must not receive the password.
+	challenge := ""
+	if len(fromServer) > 0 {
+		decoded, err := base64.StdEncoding.DecodeString(string(fromServer))
+		if err != nil {
+			decoded = fromServer // tolerate plaintext prompts
+		}
+		challenge = strings.ToLower(strings.TrimSpace(string(decoded)))
+	}
+	switch {
+	case challenge == "" || strings.HasPrefix(challenge, "user"):
 		return []byte(a.user), nil
-	default: // "password:" / "password"
+	case strings.HasPrefix(challenge, "pass"):
 		return []byte(a.pass), nil
 	}
+	return nil, fmt.Errorf("smtp LOGIN: unexpected server challenge %q", challenge)
 }
 
 func buildMessage(from, to, subject, body string) string {

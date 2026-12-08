@@ -271,17 +271,30 @@ func handleAction(pool DB, env *api.Env, routes map[string]api.Route) http.Handl
 				socket.ClearOrg(c.SocketClear.OrgID)
 			}
 		}
-		// transactional emails: best-effort after commit, like TS postUpdateActions
-		for _, fn := range c.PostCommit {
-			fn()
-		}
-
 		status := http.StatusOK
 		if c.Status != 0 {
 			status = c.Status
 		}
 		writeJSON(w, status, resp)
+
+		// transactional emails: after the response, like TS postUpdateActions
+		// (fire-and-forget, best-effort). A slow or hung relay must never delay
+		// or abort the client's reply, and a panic here must not kill the server.
+		for _, fn := range c.PostCommit {
+			runQuiet(fn)
+		}
 	}
+}
+
+// runQuiet runs one best-effort post-commit action, logging panics instead of
+// aborting the request.
+func runQuiet(fn func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("post-commit action panicked: %v", r)
+		}
+	}()
+	fn()
 }
 
 // handleFetch serves GET/HEAD /fetch: the envkey bearer read path. Mirrors the

@@ -29,6 +29,12 @@ func TestParseConfig(t *testing.T) {
 	if _, err := parseConfig(`not json`); err == nil {
 		t.Fatal("bad json must error")
 	}
+	if _, err := parseConfig(`{"host":"h"}`); err == nil {
+		t.Fatal("missing auth must error at boot, not at first send")
+	}
+	if _, err := parseConfig(`{"host":"h","auth":{"pass":"p"}}`); err == nil {
+		t.Fatal("missing auth.user must error at boot")
+	}
 }
 
 func TestNilAndDevSenders(t *testing.T) {
@@ -82,8 +88,16 @@ func stubSMTP(t *testing.T, authScheme string) (string, <-chan string) {
 			case strings.HasPrefix(up, "EHLO"):
 				fmt.Fprintf(conn, "250-stub\r\n250 AUTH %s\r\n", authScheme)
 			case strings.HasPrefix(up, "AUTH PLAIN"):
-				fmt.Fprintln(conn, "235 ok")
+				if strings.Contains(authScheme, "PLAIN") {
+					fmt.Fprintln(conn, "235 ok")
+				} else {
+					fmt.Fprintln(conn, "504 unrecognized authentication type")
+				}
 			case strings.HasPrefix(up, "AUTH LOGIN"):
+				if !strings.Contains(authScheme, "LOGIN") {
+					fmt.Fprintln(conn, "504 unrecognized authentication type")
+					break
+				}
 				fmt.Fprintln(conn, "334 VXNlcm5hbWU6") // "Username:"
 				r.ReadString('\n')
 				fmt.Fprintln(conn, "334 UGFzc3dvcmQ6") // "Password:"
@@ -144,6 +158,15 @@ func TestSendLoginFallback(t *testing.T) {
 	}
 	if msg := <-msgs; !strings.Contains(msg, "body-line") {
 		t.Fatalf("body missing:\n%s", msg)
+	}
+}
+
+func TestSendNoUsableMechanism(t *testing.T) {
+	addr, _ := stubSMTP(t, "CRAM-MD5") // neither PLAIN nor LOGIN advertised
+	s := senderAt(t, addr)
+	err := s.Send("dev@envk.test", "s", "body")
+	if err == nil || !strings.Contains(err.Error(), "no usable auth mechanism") {
+		t.Fatalf("expected mechanism error, got %v", err)
 	}
 }
 

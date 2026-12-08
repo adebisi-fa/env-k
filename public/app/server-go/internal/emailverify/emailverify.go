@@ -84,7 +84,10 @@ func Create(c *api.Context) (any, db.ObjectTransactionItems, error) {
 	}
 	// The token goes out by SMTP when configured (Send on a nil sender is a
 	// no-op); without a relay the documented bootstrap reads the row instead.
-	subject, body := srvmail.VerificationEmail(p.AuthType, email, token, expiration/3600000)
+	// Round up: a 15-minute config must not integer-divide down to "0 hours"
+	// (templates clamp 0 to the 24 h default and lie).
+	expirationHours := (expiration + 3599999) / 3600000
+	subject, body := srvmail.VerificationEmail(p.AuthType, email, token, expirationHours)
 	mailer := c.Env.Email
 	c.PostCommit = append(c.PostCommit, func() {
 		if err := mailer.Send(email, subject, body); err != nil {
