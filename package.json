@@ -3,7 +3,10 @@
   "version": "2.0.0",
   "description": "EnvKey monorepo top level dependencies",
   "scripts": {
-    "lint": "eslint . --ext .ts,.tsx"
+    "lint": "eslint . --ext .ts,.tsx",
+    "docs:dev": "npm --prefix docs-site run dev",
+    "docs:build": "npm --prefix docs-site run build",
+    "docs:preview": "npm --prefix docs-site run preview"
   },
   "keywords": [],
   "author": "Envkey Inc",

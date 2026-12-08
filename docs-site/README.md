@@ -41,8 +41,9 @@ docs-site/
   src/content/docs/       # one Markdown/MDX file per page
   src/components/         # architecture + trust-boundary diagrams
   src/styles/custom.css   # envk palette and typography overrides
-  src/assets/logo.svg     # envk mark
-  public/favicon.svg
+  src/assets/logo-*.svg   # envk mark, light/dark variants
+  public/favicon.svg      # app-icon tile for browsers
+  public/mark.svg         # hero watermark
 ```
 
 Pages:

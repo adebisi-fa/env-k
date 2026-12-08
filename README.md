@@ -27,7 +27,8 @@ rules that keep existing EnvKey tooling working. It is an Astro Starlight site;
 preview it with:
 
 ```bash
-cd docs-site && npm install && npm run dev
+npm run docs:dev
+# or: cd docs-site && npm install && npm run dev
 ```
 
 ## Easy integration

@@ -8,7 +8,8 @@ export default defineConfig({
       description:
         'Self-hosted, end-to-end encrypted secrets management. Architecture, security model, components, and compatibility.',
       logo: {
-        src: './src/assets/logo.svg',
+        light: './src/assets/logo-light.svg',
+        dark: './src/assets/logo-dark.svg',
         alt: 'envk',
       },
       favicon: '/favicon.svg',

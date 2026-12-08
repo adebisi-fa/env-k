@@ -60,6 +60,23 @@
   --envk-orange: #ff9d52;
 }
 
+/* Brand */
+.site-title span {
+  font-weight: 800;
+  letter-spacing: -0.045em;
+}
+
+.site-title span::after {
+  content: "";
+  display: inline-block;
+  width: 0.16em;
+  height: 0.16em;
+  margin-left: 0.11em;
+  border-radius: 50%;
+  background: var(--envk-orange);
+  vertical-align: 0.08em;
+}
+
 /* Splash hero */
 .hero {
   position: relative;
@@ -88,6 +105,18 @@
 .hero > * {
   position: relative;
   z-index: 1;
+}
+
+.hero::before {
+  content: "";
+  position: absolute;
+  right: 2rem;
+  bottom: 1.2rem;
+  width: 170px;
+  height: 170px;
+  background: url('/mark.svg') center / contain no-repeat;
+  opacity: 0.08;
+  pointer-events: none;
 }
 
 .hero h1 {
@@ -174,6 +203,7 @@ site-search button {
 }
 
 @media (max-width: 50rem) {
+  .hero::before { display: none; }
   .hero {
     padding: 2rem 1.2rem !important;
     border-radius: 1.1rem;
