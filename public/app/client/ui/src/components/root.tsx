@@ -7,7 +7,13 @@ import React, {
 } from "react";
 import { BaseRoutes } from "./routes";
 import { Client } from "@core/types";
-import { dispatchCore, fetchState, isAlive } from "@core/lib/core_proc";
+import {
+  dispatchCore,
+  fetchState,
+  isAlive,
+  setBearerToken,
+  wsUrl,
+} from "@core/lib/core_proc";
 import {
   LocalUiState,
   ComponentProps,
@@ -37,6 +43,13 @@ declare var window: ElectronWindow;
 
 const LOCAL_UI_STATE_KEY = "localUiState";
 
+// Browser mode (web-access-core): without the Tauri bridge the UA-token
+// contract cannot be met, so the UI pairs once with the token
+// `envk core token` prints and keeps it in sessionStorage for the browsing
+// session only (never localStorage).
+const isDesktop = !!(window as any).__TAURI_INTERNALS__?.invoke,
+  PAIRING_TOKEN_KEY = "envk-core-pairing-token";
+
 const defaultLocalStateWithoutTimestamp: Omit<LocalUiState, "now"> = {
   accountId: undefined,
   loadedAccountId: undefined,
@@ -45,6 +58,105 @@ const defaultLocalStateWithoutTimestamp: Omit<LocalUiState, "now"> = {
   selectedCategoryFilter: "all",
   sidebarWidth: styles.layout.SIDEBAR_WIDTH,
   pendingFooterHeight: 0,
+};
+
+const PairingForm: React.FC<{
+  error: string;
+  onSubmit: (token: string) => Promise<void>;
+}> = ({ error, onSubmit }) => {
+  const [value, setValue] = useState(""),
+    [busy, setBusy] = useState(false);
+
+  return (
+    <div
+      id="preloader"
+      className={style({
+        opacity: "1 !important",
+        pointerEvents: "initial !important" as any,
+      })}
+    >
+      <div className="container">
+        <EnvkeyLogo scale={1.7} />
+        <form
+          className={style({
+            marginTop: "30px",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+          })}
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!value.trim() || busy) {
+              return;
+            }
+            setBusy(true);
+            await onSubmit(value.trim());
+            setBusy(false);
+          }}
+        >
+          <p
+            className={style({
+              margin: "0 0 4px",
+              fontSize: "16px",
+              color: "rgba(255,255,255,0.9)",
+            })}
+          >
+            Enter the core-process pairing token
+          </p>
+          <p
+            className={style({
+              margin: "0 0 16px",
+              fontSize: "13px",
+              color: "rgba(255,255,255,0.6)",
+            })}
+          >
+            Run `envk core token` on this machine and paste the value here.
+          </p>
+          <input
+            type="password"
+            autoFocus
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            placeholder="pairing token"
+            className={style({
+              width: "320px",
+              maxWidth: "80vw",
+              padding: "10px 12px",
+              fontSize: "14px",
+              borderRadius: "4px",
+              border: "none",
+              outline: "none",
+            })}
+          />
+          <button
+            type="submit"
+            disabled={busy || !value.trim()}
+            className={style({
+              marginTop: "16px",
+              padding: "8px 32px",
+              fontSize: "14px",
+              borderRadius: "4px",
+              border: "none",
+              cursor: "pointer",
+            })}
+          >
+            {busy ? "Pairing..." : "Pair"}
+          </button>
+          {error ? (
+            <p
+              className={style({
+                margin: "12px 0 0",
+                fontSize: "13px",
+                color: "#ff9d52",
+              })}
+            >
+              {error}
+            </p>
+          ) : null}
+          </form>
+      </div>
+    </div>
+  );
 };
 
 let establishedInitialSocketConnection = false;
@@ -118,6 +230,8 @@ const clientParams: Client.ClientParams<"app"> = {
       [upgradeDownloaded, setUpgradeDownloaded] = useState(false),
       [startedUpgrade, setStartedUpgrade] = useState(false),
       [isStartingCore, setIsStartingCore] = useState(false),
+      [needsPairing, setNeedsPairing] = useState(false),
+      [pairingError, setPairingError] = useState(""),
       [winWidth, winHeight] = useWindowSize(uiState),
       fetchingStateRef = useRef(false),
       queueFetchStateRef = useRef(false),
@@ -307,11 +421,9 @@ const clientParams: Client.ClientParams<"app"> = {
       };
 
     const initLocalSocket = () => {
-      const client = new ReconnectingWebSocket(
-        "ws://localhost:19048",
-        undefined,
-        { debug: true }
-      );
+      const client = new ReconnectingWebSocket(wsUrl(), undefined, {
+        debug: true,
+      });
       client.addEventListener("open", onSocketFullStateUpdate);
       client.addEventListener("message", onSocketMessage);
       client.addEventListener("error", (e) => {
@@ -319,9 +431,58 @@ const clientParams: Client.ClientParams<"app"> = {
       });
     };
 
+    // startSession is the point where credentials work and state can flow:
+    // desktop reaches it through the UA gate, browser mode through pairing.
+    const startSession = () => {
+        window.addEventListener("beforeunload", () => {
+          console.log(
+            new Date().toISOString(),
+            "window beforeunload event--disconnecting client"
+          );
+          if (coreState && !coreState.locked) {
+            dispatch({ type: Client.ActionType.DISCONNECT_CLIENT });
+          }
+        });
+        initLocalSocket();
+        fetchCoreState({ forceUpdate: true });
+      },
+      // pairWithToken validates a candidate pairing token against the core
+      // (401 -> wrong token: clear storage and show the form again).
+      pairWithToken = async (token: string) => {
+        setPairingError("");
+        setBearerToken(token);
+        try {
+          const res = (await fetchState()) as any;
+          if (res.status === 401) {
+            setBearerToken(undefined);
+            sessionStorage.removeItem(PAIRING_TOKEN_KEY);
+            setPairingError(
+              "That token was not accepted. Run `envk core token` again."
+            );
+            setNeedsPairing(true);
+            return;
+          }
+          sessionStorage.setItem(PAIRING_TOKEN_KEY, token);
+          setNeedsPairing(false);
+          startSession();
+        } catch (err) {
+          setBearerToken(undefined);
+          setPairingError(
+            "Couldn't reach the core process. Start it with `envk core start`, then paste the token."
+          );
+          setNeedsPairing(true);
+        }
+      };
+
     const init = useCallback(
       (n = 0) =>
         (async () => {
+          // browser mode pairs through the form below instead of waiting on
+          // the UA contract the desktop webview satisfies
+          if (!isDesktop) {
+            return;
+          }
+
           // ensures we don't start trying to connect to core proc until it's running and the auth token has been retrieved from OS keyring and added to user agent
           if (!navigator.userAgent.startsWith(Client.CORE_PROC_AGENT_NAME)) {
             console.log(
@@ -336,17 +497,7 @@ const clientParams: Client.ClientParams<"app"> = {
             return;
           }
 
-          window.addEventListener("beforeunload", () => {
-            console.log(
-              new Date().toISOString(),
-              "window beforeunload event--disconnecting client"
-            );
-            if (coreState && !coreState.locked) {
-              dispatch({ type: Client.ActionType.DISCONNECT_CLIENT });
-            }
-          });
-          initLocalSocket();
-          fetchCoreState({ forceUpdate: true });
+          startSession();
         })(),
       [coreState]
     );
@@ -354,6 +505,20 @@ const clientParams: Client.ClientParams<"app"> = {
     useEffect(() => {
       init();
     }, [navigator.userAgent]);
+
+    // Browser pairing: reuse a token stored for this session, otherwise show
+    // the pairing form.
+    useEffect(() => {
+      if (isDesktop) {
+        return;
+      }
+      const stored = sessionStorage.getItem(PAIRING_TOKEN_KEY);
+      if (stored) {
+        pairWithToken(stored);
+      } else {
+        setNeedsPairing(true);
+      }
+    }, []);
 
     useLayoutEffect(() => {
       forceRenderStyles();
@@ -398,10 +563,16 @@ const clientParams: Client.ClientParams<"app"> = {
     );
 
     useEffect(() => {
+      if (!window.electron) {
+        return; // browser mode: no desktop bridge; upgrades are desktop-only
+      }
       window.electron.registerUpgradeProgressHandler(upgradeProgressHandler);
     }, [upgradeProgressHandler]);
 
     useEffect(() => {
+      if (!window.electron) {
+        return;
+      }
       window.electron.registerUpgradeAvailableHandler((availableUpgrade) => {
         console.log(
           new Date().toISOString(),
@@ -433,6 +604,10 @@ const clientParams: Client.ClientParams<"app"> = {
         setIsStartingCore(false);
       });
     }, []);
+
+    if (!isDesktop && needsPairing) {
+      return <PairingForm error={pairingError} onSubmit={pairWithToken} />;
+    }
 
     if (coreState && !isStartingCore) {
       const props: ComponentBaseProps = {

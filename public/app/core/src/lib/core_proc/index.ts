@@ -5,8 +5,23 @@ import { v4 as uuid } from "uuid";
 
 export const clientId = uuid(), // unique per client (ephemeral)
   CORE_PROC_MAIN_PORT = "19047",
-  CORE_PROC_STATUS_PORT = "19049",
-  coreMethod = async (
+  CORE_PROC_WS_PORT = "19048",
+  CORE_PROC_STATUS_PORT = "19049";
+
+// Bearer mode (web-access-core): a browser-hosted UI cannot set the
+// EnvKey-Client User-Agent, so it pairs once with the token `envk core token`
+// prints and presents it as Authorization: Bearer (HTTP) and ?token= (WS).
+// Desktop/CLI never call setBearerToken, keeping the UA path byte-identical.
+let bearerToken: string | undefined;
+export const setBearerToken = (token?: string) => {
+  bearerToken = token;
+};
+export const wsUrl = () =>
+  `ws://localhost:${CORE_PROC_WS_PORT}${
+    bearerToken ? "?token=" + encodeURIComponent(bearerToken) : ""
+  }`;
+
+export const coreMethod = async (
     method: string,
     encryptedAuthToken?: string,
     args?: FetchRequestInit,
@@ -30,6 +45,9 @@ export const clientId = uuid(), // unique per client (ephemeral)
                 "User-Agent": `${Client.CORE_PROC_AGENT_NAME}|Node|${encryptedAuthToken}`,
               }
             : {}),
+          // bearer mode (browser pairing); never set in desktop/CLI flows, so
+          // their requests stay byte-identical
+          ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
         },
       }
     );
