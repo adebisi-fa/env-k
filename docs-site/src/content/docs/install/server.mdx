@@ -10,15 +10,16 @@ The production path: a signed Go binary, your MySQL, your reverse proxy.
 
 ## 1. Get the binary
 
-Releases publish `envkey-server-<os>-<arch>` with a detached `.minisig` and
+Releases publish `envk-server_<version>_<os>_<arch>.tar.gz` (binary
+`envk-server` at the archive root) with a detached `.minisig` and
 `SHA256SUMS` on the
 [fork's releases](https://github.com/adebisi-fa/env-k/releases) (`server-v*`
 tags). Verify before running — fail closed:
 
 ```bash
-minisign -Vm envkey-server-linux-amd64 -P "$(sed -n '2p' minisign-server.pub)"
+minisign -Vm envk-server_2.5.0_linux_amd64.tar.gz -P "$(sed -n '2p' minisign-server.pub)"
 sha256sum -c SHA256SUMS --ignore-missing
-install -m 0755 envkey-server-linux-amd64 /opt/envkey/envkey-server
+tar xzf envk-server_2.5.0_linux_amd64.tar.gz -C /opt/envkey
 ```
 
 `scripts/release/deploy_server_go.sh` automates verify + install + migrate +
@@ -53,8 +54,8 @@ The server reads its whole config from the environment:
 Migrations never run at startup; run them once per deploy (safe to retry):
 
 ```bash
-envkey-server migrate
-envkey-server -port 3000 -socket-port 3002
+envk-server migrate
+envk-server -port 3000 -socket-port 3002
 curl -fsS http://127.0.0.1:3000/health     # {"type":"success"}
 curl -fsS http://127.0.0.1:3000/db-health  # also proves MySQL is reachable
 ```
@@ -69,7 +70,7 @@ After=network-online.target
 [Service]
 User=envkey
 EnvironmentFile=/etc/envkey/env
-ExecStart=/opt/envkey/envkey-server -port 3000 -socket-port 3002
+ExecStart=/opt/envkey/envk-server -port 3000 -socket-port 3002
 Restart=on-failure
 
 [Install]
@@ -101,6 +102,6 @@ The token is single-use and expires with `EMAIL_TOKEN_EXPIRATION_MS`.
 ## Upgrade and rollback
 
 1. Publish the new artifact, verify its signature, replace the binary.
-2. Run `envkey-server migrate` (increments only, serialized with `GET_LOCK`).
+2. Run `envk-server migrate` (increments only, serialized with `GET_LOCK`).
 3. Restart the service. Rollback is the old binary — the schema stays
    compatible with the previous release.

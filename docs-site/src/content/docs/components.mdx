@@ -57,7 +57,7 @@ The self-hosted backend. It only ever sees ciphertext.
 How running processes get their secrets.
 
 <CardGrid>
-  <Card title="SDKs & envkey-source" icon="rocket">
+  <Card title="SDKs & envk-source" icon="rocket">
     Runtime and CI integrations that fetch secrets directly from the API and
     decrypt locally.
   </Card>
@@ -116,7 +116,8 @@ security, and operability for those cases.
 
 - The **CLI** is a Go binary; the **core process** runs from the same binary.
 - The **web UI** is a static build served with the API.
-- The **desktop app** bundles the CLI and `envkey-source` as sidecars.
+- The **desktop app** bundles the CLI and `envk-source` as sidecars
+  (`envk-cli`, `envk-source`).
 
 <Aside>
   The TypeScript server is no longer a production runtime in this fork. It is

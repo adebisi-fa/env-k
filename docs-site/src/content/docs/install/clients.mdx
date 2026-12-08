@@ -1,6 +1,6 @@
 ---
 title: Clients
-description: Install the envk CLI, envkey-source, and desktop app, and point them at your server.
+description: Install the envk CLI, envk-source, and desktop app, and point them at your server.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
@@ -33,14 +33,15 @@ envk whoami            # proves the core is reachable and signed in
 CLI keys created in the UI encode their server host, so `envk` talks to your
 deployment with no extra config.
 
-## envkey-source and SDKs
+## envk-source and SDKs
 
-`envkey-source` and the language SDKs are runtime fetchers: they call your
+`envk-source` and the language SDKs are runtime fetchers: they call your
 server's `/fetch` directly with an envkey and decrypt locally. No core
-process, no daemon.
+process, no daemon. The TS-era name `envkey-source` is kept as an alias, so
+existing launch lines keep working:
 
 ```bash
-envkey-source -- your-app-command
+envk-source -- your-app-command
 ```
 
 Point them at your deployment by using envkeys generated there (the envkey
@@ -48,10 +49,11 @@ encodes its host). Wrappers exist for Node.js, Python, Go, Ruby, and PHP.
 
 ## Desktop app
 
-The desktop app is the supported local wrapper today: a native window around
-the same UI that starts the core process for you. Installers publish as fork
-release artifacts; the first launch installs the bundled CLI and
-`envkey-source` into `~/bin`.
+The desktop app is an optional local wrapper: a native window around the same
+UI that starts the core process for you (see
+[web hosting](/install/web-hosting/) for the browser path). Installers publish
+as fork release artifacts; the first launch installs `envk` and `envk-source`
+into `~/bin`, each with its `envkey` / `envkey-source` compat alias beside it.
 
 <Aside type="note" title="Which surface manages what?">
   Day-to-day management happens in the browser-hosted UI; the desktop app adds
@@ -65,5 +67,5 @@ From a registered device:
 
 ```bash
 envk apps list                 # reaches your API through the core
-envkey-source --print | head   # runtime fetch path works
+envk-source --print | head     # runtime fetch path works
 ```

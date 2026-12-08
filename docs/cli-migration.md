@@ -118,7 +118,7 @@ tar -xzf envk_2.5.0_linux_amd64.tar.gz envk
 ./envk --version
 ```
 
-## The TypeScript CLI and envkey-source
+## The TypeScript CLI and envk-source
 
 The frozen TypeScript CLI is no longer shipped — not as a standalone release and
 not in the desktop bundle. Its source stays in the repo as the parity oracle
@@ -126,7 +126,8 @@ that the Go binary is tested against ([ci-cli-producers.md](ci-cli-producers.md)
 An old installed copy keeps working against the same state, but it receives no
 fixes.
 
-`envkey-source` is separate and unchanged. It remains the upstream 2.4.3 Go
+`envk-source` (upstream name `envkey-source`, kept as an alias) is separate and
+unchanged. It remains the upstream 2.4.3 Go
 binary fetched and verified by the desktop release tooling
 (`scripts/release/fetch_sidecars.sh --source-only`); this migration does not
 affect it.

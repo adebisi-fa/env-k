@@ -60,4 +60,5 @@ Pages:
 
 The product brand is **envk**. “EnvKey-compatible” describes the protocol and
 upstream lineage. Keep machine identifiers such as `envkey/api/*`, `ENVKEY`,
-and `envkey-source` intact; they are compatibility contracts, not branding.
+and the `envkey-source` alias intact; they are compatibility contracts, not
+branding.

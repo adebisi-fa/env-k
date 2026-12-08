@@ -20,7 +20,7 @@ deliberate.
 | --- | --- |
 | Product and CLI name | `envk` |
 | API protocol | `envkey/api/*` action namespaces |
-| SDK environment | `ENVKEY`, `envkey-source` |
+| SDK environment | `ENVKEY`, `envk-source` (upstream name `envkey-source` kept as alias) |
 | Database | Existing schema, keys, and migrations |
 | Client state | Existing config and keyring locations |
 | User agent | `EnvKey-Client`, used by the client handshake |
@@ -33,7 +33,8 @@ the same environment variable, and stored data is keyed the same way. Keeping
 those identifiers stable means:
 
 - Existing clients can talk to a <Wordmark /> server where the protocol matches.
-- Existing SDKs and CI setups can keep using `envkey-source`.
+- Existing SDKs and CI setups can keep using the `envkey-source` name — it is
+  kept as an alias beside every `envk-source` install.
 - Existing self-hosted databases do not need a migration just for branding.
 - The TypeScript parity oracle remains comparable.
 

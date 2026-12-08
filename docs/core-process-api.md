@@ -297,7 +297,7 @@ Every enumerated call site maps to a documented route (or is explicitly non-HTTP
 
 - `core start` — HTTP: `GET /alive` (adopt running core; if its `cliVersion` is older
   than the CLI's, `GET /stop` then respawn). Lifecycle: `spawn` detached
-  `envkey-cli core start --inline` (production) / `npm run core-process` (dev), then
+  `envk-cli core start --inline` (production) / `npm run core-process` (dev), then
   poll `GET /alive` every 200 ms until alive (`lib/core.ts:62-115`).
 - `core stop` — `GET /alive` then `GET /stop` + death poll. Pure HTTP.
 - `core status` — `GET /alive` only. Pure HTTP.
@@ -310,7 +310,7 @@ Every enumerated call site maps to a documented route (or is explicitly non-HTTP
 | --- | --- |
 | `core_proc.rs::is_alive` (plain TCP HTTP/1.1 GET, 19049 then 19047) | `GET /alive` |
 | `core_proc.rs::stop_core_http` | `GET /stop` |
-| `core_proc.rs::start_core` / `spawn_core_daemon` | process-level: sidecar `envkey-cli core start` (env replacement + `LOG_REQUESTS=1`, carrying `HOME`/`XDG_*` from the launching process and failing closed without HOME), wait exit 0, poll `/alive`; stale-version escalation ladder (HTTP stop → owned-pid kill → `lsof` port kill) |
+| `core_proc.rs::start_core` / `spawn_core_daemon` | process-level: sidecar `envk-cli core start` (env replacement + `LOG_REQUESTS=1`, carrying `HOME`/`XDG_*` from the launching process and failing closed without HOME), wait exit 0, poll `/alive`; stale-version escalation ladder (HTTP stop → owned-pid kill → `lsof` port kill) |
 | `core_proc.rs::run_monitor` / `spawn_monitor` | `GET /alive` every 2 s; on death emits `lost-core-process`, restarts, emits `core-process-alive` |
 | `ua_auth.rs::attach_user_agent` | no HTTP — derives the UA token and sets it on the webview (per-OS handle paths), then reloads |
 | `ua_auth.rs::core_proc_http` (Tauri command) | generic GET/POST proxy for the UI: guards scheme/host/port (loopback, 19047/19049), injects `User-Agent: EnvKey-Client|envk|<token>`, strips `host`/`content-length`/`user-agent` from forwarded headers, returns `{status, body}` |
@@ -363,7 +363,7 @@ All steps are `POST /action` unless noted; `context.client.clientName` is `"app"
 or `"cli"` (CLI). Action type constants: `types/client/action_type.ts` (client actions)
 and `types/api/action_type.ts` (API-backed actions, dispatched through the same route).
 
-1. **Bring up core** — `envkey-cli core start` (or Tauri `start_core`); poll
+1. **Bring up core** — `envk-cli core start` (or Tauri `start_core`); poll
    `GET /alive` → `{cliVersion}`.
 2. **Read state** — `GET /state?clientId=<uuid>` → `Client.State`. If `locked: true`,
    unlock: `POST /action UNLOCK_DEVICE {passphrase}` (response diffs are the patch from

@@ -68,7 +68,7 @@ Language-specific wrappers are also available for:
 
 ## Install
 
-Fork installers (the envk desktop app, CLI, and `envkey-source`) will be published as fork release artifacts. The CLI is a Go build: `.github/workflows/cli-release.yml` builds, signs and publishes `envk_<ver>_<os>_<arch>.tar.gz` plus a detached `.minisig` (linux/amd64, darwin/amd64, darwin/arm64, windows/amd64) to the fork's GitHub Releases when a `cli-v<ver>` tag is pushed. The installer only supports those four targets; Linux/Windows ARM64 are not in this release.
+Fork installers (the envk desktop app, CLI, and `envk-source`) will be published as fork release artifacts. The CLI is a Go build: `.github/workflows/cli-release.yml` builds, signs and publishes `envk_<ver>_<os>_<arch>.tar.gz` plus a detached `.minisig` (linux/amd64, darwin/amd64, darwin/arm64, windows/amd64) to the fork's GitHub Releases when a `cli-v<ver>` tag is pushed. The installer only supports those four targets; Linux/Windows ARM64 are not in this release.
 
 Once the first `cli-v*` release is published, install with:
 
@@ -81,7 +81,7 @@ The installer requires [minisign](https://jedisct1.github.io/minisign/) and veri
 > [!WARNING]
 > **TBD fork releases:** no `cli-v*` release has been published yet (no tag has been pushed), so the default URLs 404 today. Until the first release is published, either [build the Go CLI from source](public/app/client/cli-go/README.md#build--run--test) or use the final upstream release of `envkey-desktop` from [envkey/envkey releases](https://github.com/envkey/envkey/releases) (frozen — upstream is no longer releasing).
 
-The first time you open the app, the [CLI](https://docs-v2.envkey.com/docs/cli-overview) and the [envkey-source](https://docs-v2.envkey.com/docs/envkey-source) integration tool are installed for you. The desktop installer writes the bundled CLI as **`envkey` only** into `~/bin`; it does not edit `PATH`, so add `~/bin` if the app prompts that it is missing. The curl installer above installs `envk` and adds the `envkey` alias. Both tools can also be installed individually on a server.
+The first time you open the app, the [CLI](https://docs-v2.envkey.com/docs/cli-overview) and the [envk-source](https://docs-v2.envkey.com/docs/envkey-source) integration tool are installed for you: `envk` and `envk-source` land in `~/bin`, each with its `envkey` / `envkey-source` compat alias beside it. The installer does not edit `PATH`, so add `~/bin` if the app prompts that it is missing. The curl installer above installs `envk` and adds the `envkey` alias. Both tools can also be installed individually on a server.
 
 Here's a [quick overview on verifying releases with minisign](https://docs-v2.envkey.com/docs/verifying-releases).
 

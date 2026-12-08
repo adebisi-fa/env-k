@@ -174,8 +174,8 @@ daemon logs to `~/.envkey/logs/core.log`.
 
 ## Desktop sidecar (task 4.3)
 
-The Tauri shell spawns the bundled sidecar (`app.sidecar("envkey-cli")`, dev
-path `<exe dir>/envkey-cli`) as `core start`. To run the real desktop app
+The Tauri shell spawns the bundled sidecar (`app.sidecar("envk-cli")`, dev
+path `<exe dir>/envk-cli`) as `core start`. To run the real desktop app
 against this Go binary in dev:
 
 ```
@@ -187,7 +187,7 @@ scripts/parity/desktop_go_session.sh /tmp/opencode/envk-desktop-go-<name>
 ```
 
 The script builds this module `CGO_ENABLED=0`, copies the build over
-`src-tauri/target/debug/envkey-cli` (backup restored in every exit path), runs
+`src-tauri/target/debug/envk-cli` (backup restored in every exit path), runs
 the app in a `/tmp/opencode` sandbox HOME, drives sign-in/bootstrap → select
 app/env → read → edit → commit, then proves the WS push with a second-client
 write while the UI is open. It also moves the TS `envkey-cli.js`/`envkey-core.js`
@@ -223,12 +223,12 @@ not pushed back; only `cli`/`v1` actions push final diffs.
 
 ## Desktop release sidecar (task 5.2)
 
-The desktop bundle's `envkey-cli` externalBin is now this Go module, not the
+The desktop bundle's `envk-cli` externalBin is now this Go module, not the
 upstream 2.5.0 pkg tarball:
 
 ```
 scripts/release/build_sidecar.sh x86_64-unknown-linux-gnu
-# -> src-tauri/binaries/envkey-cli-x86_64-unknown-linux-gnu
+# -> src-tauri/binaries/envk-cli-x86_64-unknown-linux-gnu
 ```
 
 The script builds `CGO_ENABLED=0` for the triple (same five triples
@@ -239,7 +239,7 @@ check and stale-core upgrade path are unchanged. Native targets are executed
 with `--version`; cross targets are checked statically from `go version -m`
 (GOOS/GOARCH/CGO) and their runtime is PENDING-HOST.
 
-`envkey-source` is **not** part of this switch: it stays the upstream 2.4.3 Go
+`envk-source` (upstream name `envkey-source`) is **not** part of this switch: it stays the upstream 2.4.3 Go
 binary, fetched and sha256/minisign-verified by
 `scripts/release/fetch_sidecars.sh --source-only` (the mode added in 5.2).
 `fetch_sidecars.sh` without `--source-only` still fetches the frozen TS CLI

@@ -9,13 +9,14 @@ oracle until the rollout is signed off.
 ```bash
 VERSION=2.5.0 MINISIGN_SECRET_KEY=/secure/minisign.key \
   scripts/release/build_server_go.sh    # MINISIGN_PASSWORD unlocks the key in CI
-# dist/server-go/envkey-server-<os>-<arch>[.exe] and .minisig + SHA256SUMS
+# dist/server-go/envk-server_<version>_<os>_<arch>.tar.gz (binary envk-server at
+# the archive root) and .minisig + SHA256SUMS
 ```
 
 Verify before installing (fail closed):
 
 ```bash
-minisign -Vm envkey-server-linux-amd64 -P "$(sed -n '2p' minisign-server.pub)"
+minisign -Vm envk-server_2.5.0_linux_amd64.tar.gz -P "$(sed -n '2p' minisign-server.pub)"
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
@@ -45,7 +46,7 @@ The Go binary does **not** run DDL at startup. Run migrations once per deploy
 (serialized with `GET_LOCK`, safe to retry):
 
 ```bash
-envkey-server-go migrate
+envk-server migrate
 ```
 
 - greenfield: applies the embedded freeze-point `schema.sql` + increments;
@@ -61,7 +62,7 @@ knex-latest schema (and `NEGATIVE_TEST=1` proves it catches one-sided changes).
    against the candidate binary (node, keyable_parents, blocks, orgs, apps,
    invites, devices, cli_users, recovery_keys, firewall, logs,
    import_export_archive, websocket) — the same gate used during the port.
-2. Run `envkey-server-go migrate` against a production copy; confirm it reports
+2. Run `envk-server migrate` against a production copy; confirm it reports
    adoption/increments and changes no baseline DDL.
 3. Deploy the binary next to the bundle with a signature check; keep the TS
    process as the oracle on the old port.
