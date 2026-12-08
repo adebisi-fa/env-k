@@ -28,8 +28,9 @@ self-hosted core alive and gives it a home.
   shapes are preserved so clients and tooling can keep working.
 - **The brand is independent.** envk has its own name, look, and release
   cadence, while the compatibility contract remains explicit.
-- **Upstream gets the credit.** The cryptographic model, graph design, API, and
-  original clients came from EnvKey and its contributors.
+- **Upstream gets the credit.** The design and the original implementation came
+  from EnvKey and its contributors; the [Upstream](/upstream/) page says thanks
+  in full.
 
 > When the hosted service ended, the open-source work did not have to. envk is
 > the continuation of the self-hosted pieces for the people who still need them.

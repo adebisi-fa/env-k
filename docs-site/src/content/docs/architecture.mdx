@@ -20,28 +20,17 @@ requests, applies graph actions, writes audit logs, and broadcasts change
 signals. MySQL stores the resulting objects: users, apps, blocks, environments,
 devices, roles, wrapped keys, encrypted blobs, and logs.
 
-The web UI and desktop app are management surfaces. The CLI and SDKs are the
-developer surface. The web UI, desktop app, and CLI rely on a local **core
-process**, which owns sessions, client-side crypto, and the cached graph. The
-desktop app and CLI start it; the browser pairs with it.
+The web UI is the primary management surface and the desktop app an optional
+wrapper around it (see [Components](/components/)). The web UI, desktop app, and
+CLI all rely on a local **core process**, which owns sessions, client-side
+crypto, and the cached graph. The desktop app and CLI start it; the browser
+pairs with it. How each one reaches it:
 
-## Web-first, desktop-secondary
-
-The web UI is the primary management surface. It is browser-hosted, works the
-same on Linux, macOS, and Windows, and is updated with the server instead of a
-per-OS installer. The desktop app is an optional secondary wrapper: a native
-window, automatic updates, and OS integration around the same UI.
-
-Both rely on the local **core process** for device-bound work — sessions, client
-crypto, and the cached graph. The difference is how they reach it:
-
-- **Web UI:** pairs with the core over loopback using a keyring-backed bearer
-  token (`ENVK_CORE_AUTH_MODE=token`).
+- **Web UI:** pairs over loopback with a keyring-backed bearer token
+  (`ENVK_CORE_AUTH_MODE=token`).
 - **Desktop:** the Tauri shell starts and adopts the core, then routes the UI
-  through its native bridge; it uses the core’s default User-Agent token mode,
-  not the pairing token.
-- **CLI:** talks to the same core over loopback with the User-Agent token; it
-  does not use the browser pairing token either.
+  through its native bridge; it uses the core’s default User-Agent token mode.
+- **CLI:** talks to the same core over loopback with the User-Agent token.
 
 ### How the browser talks to the core securely
 
@@ -64,14 +53,6 @@ crypto, and the cached graph. The difference is how they reach it:
   `ENVK_CORE_AUTH_MODE=token` seam. Origin allowlisting, Host checks, CORS, and
   Private Network Access preflight are the `web-access-core` hardening step.
   Until that lands, the desktop shell remains the supported local wrapper.
-</Aside>
-
-<Aside type="note" title="Why the desktop could fade">
-  A browser UI removes duplicate shell maintenance: one UI release, no per-OS
-  installers, no separate Tauri/WebView packaging, signing, notarization, and
-  updater pipeline for the console. If browser pairing and hardening prove
-  solid, desktop becomes an optional convenience for offline, enterprise
-  installs, and native update flows rather than the primary path.
 </Aside>
 
 ## From a click to a decrypted secret
@@ -116,11 +97,6 @@ Runtime access follows the same boundary. An envkey, `envkey-source`, or a
 language SDK calls the fetch endpoint, receives the encrypted material it is
 entitled to, and decrypts on the machine that runs the app or job. No extra
 service holds a plaintext secret.
-
-<Aside>
-  The TypeScript API server remains in the repository as the parity oracle. The
-  Go server is tested against it for wire behavior and schema compatibility.
-</Aside>
 
 ## What the server does and does not do
 

@@ -74,11 +74,11 @@ How running processes get their secrets.
 
 ## How they connect
 
-The web UI, desktop app, CLI, and SDKs all speak to the same API. The web UI,
-desktop app, and CLI additionally talk to a **local core process** over loopback
-HTTP and a local WebSocket. That core process is where sessions, client-side
-crypto, and cached state live; the UI and CLI do not hold those responsibilities
-themselves.
+Every client speaks to the same API. The management clients — web UI, desktop
+app, CLI — additionally reach device-bound work through a **local core process**
+on loopback. [How it works](/architecture/) shows both paths and how each
+client authenticates to the core; the [Security model](/security/) explains why
+the browser never holds the device key.
 
 ## Web-first, desktop-secondary
 
@@ -92,26 +92,10 @@ app updates, and OS integration, but it does not own product capability. When
 it needs device-bound work, it drives the same local **core process** the web UI
 uses.
 
-### Secure browser-to-core interaction
-
-The core process is the local trust boundary:
-
-- It binds only to **loopback** (`127.0.0.1`), never to the LAN.
-- It derives a **pairing token** from the device key in the OS keyring. The
-  browser presents that token as `Authorization: Bearer` on HTTP; the local
-  WebSocket handshake carries it as `?token=` because browsers cannot set
-  WebSocket headers.
-- In token mode, every route except `/alive` is authenticated — including
-  `/state`, `/action`, `/stop`, `/log`, and `/report-error`.
-- The remote API connection is TLS; the device key never leaves the machine.
-
-<Aside type="note" title="Rollout status">
-  Browser-hosted management is the direction of the next client milestone. The
-  core already exposes the loopback and token-auth seam
-  (`ENVK_CORE_AUTH_MODE=token`); Origin allowlisting, Host checks, CORS, and
-  Private Network Access hardening belong to the `web-access-core` step. Until
-  that lands, the desktop shell remains the supported local wrapper.
-</Aside>
+When the browser needs device-bound work, it reaches that core over loopback
+with a keyring-backed pairing token. The transport and guarantees are covered in
+[How the browser talks to the core securely](/architecture/#how-the-browser-talks-to-the-core-securely)
+and the [Security model](/security/).
 
 ## Why the desktop may eventually be deprecated
 
@@ -128,11 +112,9 @@ security, and operability for those cases.
 
 ## What ships together
 
-- The **server** is one portable Go binary plus MySQL.
 - The **CLI** is a Go binary; the **core process** runs from the same binary.
-- The **web UI** is the primary management surface, served as a static build.
-- The **desktop app** bundles the CLI and `envkey-source` as sidecars; it is an
-  optional wrapper around the web UI.
+- The **web UI** is a static build served with the API.
+- The **desktop app** bundles the CLI and `envkey-source` as sidecars.
 
 <Aside>
   The TypeScript server is no longer a production runtime in this fork. It is
