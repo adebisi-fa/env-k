@@ -1,36 +1,63 @@
 # envk documentation site
 
-A single-page, dependency-free static site explaining what envk is, why the
-fork exists, how the components fit together, and what stays compatible with
+A small, static Astro Starlight site explaining what envk is, why the fork
+exists, how the components fit together, and what stays compatible with
 upstream EnvKey.
 
 ## Preview
 
 ```bash
 cd docs-site
-python3 -m http.server 4173
-# open http://127.0.0.1:4173/
+npm install
+npm run dev
+# open the URL Astro prints (usually http://localhost:4321/)
 ```
 
-There is no build step. `index.html`, `styles.css`, `app.js`, and
-`favicon.svg` are the whole site.
+## Build
+
+```bash
+npm run build
+npm run preview
+```
+
+The static output is written to `docs-site/dist/`. Search is indexed at build
+time with Pagefind; it is available in the built site and in `npm run preview`.
 
 ## Deploy
 
-The folder is plain static output. Any of these work:
+The build is plain static output. No server, database, or environment variables
+are required.
 
-- **Cloudflare Pages**: connect the repo, set the root directory to
-  `docs-site`, leave the build command empty, output directory `.`.
-- **GitHub Pages**: publish the `docs-site` folder to the Pages branch.
-- **S3/R2**: upload the four files; set `index.html` as the index document.
+- **Cloudflare Pages**: root directory `docs-site`, build command
+  `npm run build`, output directory `dist`.
+- **GitHub Pages**: run `npm run build` and publish `docs-site/dist`.
+- **S3/R2**: upload `docs-site/dist`; set `index.html` as the index document.
 
-No environment variables, secrets, server process, or database are required.
+## Structure
 
-## Editing
+```text
+docs-site/
+  astro.config.mjs        # Starlight config: title, sidebar, search, theme
+  src/content/docs/       # one Markdown/MDX file per page
+  src/components/         # architecture + trust-boundary diagrams
+  src/styles/custom.css   # envk palette and typography overrides
+  src/assets/logo.svg     # envk mark
+  public/favicon.svg
+```
 
-- Content lives in `index.html`.
-- The palette and layout live in `styles.css`; the `data-theme="dark"` block
-  controls dark mode.
-- `app.js` only handles the theme toggle, scrollspy, and request-flow tabs.
-- Keep machine identifiers (`envkey/api/*`, `ENVKEY`, `envkey-source`) out of
-  brand copy unless they are being discussed as compatibility contracts.
+Pages:
+
+- `index.mdx` — overview
+- `why-envk.md` — why the fork exists
+- `architecture.mdx` — request flow and runtime fetch
+- `components.mdx` — UI, desktop, core process, CLI, server, database, SDKs
+- `security.mdx` — encryption boundary
+- `whats-different.mdx` — operational differences from upstream
+- `compatibility.mdx` — machine identifiers that stay stable
+- `upstream.mdx` — credit, license, and links
+
+## Editorial rule
+
+The product brand is **envk**. “EnvKey-compatible” describes the protocol and
+upstream lineage. Keep machine identifiers such as `envkey/api/*`, `ENVKEY`,
+and `envkey-source` intact; they are compatibility contracts, not branding.

@@ -1,0 +1,58 @@
+---
+title: What’s different
+description: The operational differences between envk and the upstream EnvKey project, and why they matter.
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+envk continues the self-hosted EnvKey tooling with a focused, independently
+operated stack. The differences are mostly about how the software is built,
+shipped, and run.
+
+<CardGrid>
+  <Card title="Self-hosted first" icon="server">
+    envk continues the self-hosted server and tooling after the hosted service
+    wound down.
+  </Card>
+  <Card title="Go server, CLI, and core process" icon="code-branch">
+    The API server and local client engine are portable Go binaries with small
+    operational footprints.
+  </Card>
+  <Card title="Tauri desktop" icon="desktop">
+    The desktop shell is built on Tauri, with the same web UI and local core
+    process underneath.
+  </Card>
+  <Card title="Verifiable releases" icon="approve-check">
+    Release artifacts are signed and checked, and schema and wire behavior are
+    tested against the TypeScript reference server.
+  </Card>
+  <Card title="Compatible by contract" icon="puzzle">
+    Action namespaces, database shape, and SDK-facing identifiers stay stable so
+    existing tooling keeps working.
+  </Card>
+  <Card title="Independent and open" icon="open-book">
+    MIT licensed, community-run, and explicit about what it inherits from
+    upstream.
+  </Card>
+</CardGrid>
+
+## The practical comparison
+
+| Area | Upstream EnvKey | envk |
+| --- | --- | --- |
+| Hosted service | EnvKey Cloud, wound down February 2025 | Not offered; self-hosted only |
+| API server | TypeScript / Express | Go single binary |
+| Local core process | Node/TypeScript | Go, run from the CLI binary |
+| Desktop | Electron-era shell | Tauri 2 |
+| Protocol | `envkey/api/*` | Same namespace, intentionally |
+| Database | MySQL + knex migrations | Same shape, Go migration runner |
+| Release path | Upstream release infrastructure | Fork-owned, signed artifacts |
+
+## What stays the same
+
+Compatibility is not an accident. Existing action names, database keys, SDK
+environment variables, and client state locations are preserved so upstream
+clients, SDKs, and data can keep working. The product name is new; the machine
+contract is not.
+
+The compatibility details are on the [Compatibility](/compatibility/) page.

@@ -1,0 +1,63 @@
+---
+title: Components
+description: The web UI, desktop shell, core process, CLI, API server, database, SDKs, and parity oracle.
+---
+
+import { Card, CardGrid, Aside } from '@astrojs/starlight/components';
+
+Each component has a narrow job. Keeping those jobs separate is what makes the
+system understandable — and what keeps plaintext away from the server.
+
+<CardGrid>
+  <Card title="Web UI" icon="laptop">
+    React management console for apps, environments, people, devices, roles, and
+    logs.
+  </Card>
+  <Card title="Desktop" icon="setting">
+    Tauri shell that wraps the same UI and manages the local core process.
+  </Card>
+  <Card title="Core process" icon="puzzle">
+    A local Go daemon that owns sessions, graph cache, crypto, and client state.
+    Used by the desktop app and CLI.
+  </Card>
+  <Card title="CLI" icon="code-branch">
+    `envk` commands for setup, accounts, environments, and core-process
+    lifecycle.
+  </Card>
+  <Card title="API server" icon="server">
+    Go HTTP + WebSocket server. Authenticates requests, applies graph actions,
+    writes logs, and broadcasts updates.
+  </Card>
+  <Card title="MySQL" icon="document">
+    Stores the encrypted object graph, wrapped keys, encrypted blobs, and audit
+    indexes.
+  </Card>
+  <Card title="SDKs & envkey-source" icon="rocket">
+    Runtime and CI integrations that fetch secrets for the process that needs
+    them.
+  </Card>
+  <Card title="Parity oracle" icon="approve-check">
+    The original TypeScript server remains in the repo as the reference for wire
+    and schema compatibility tests.
+  </Card>
+</CardGrid>
+
+## How they connect
+
+The UI, desktop app, CLI, and SDKs all speak to the same API. The desktop app
+and CLI additionally talk to a **local core process** over loopback HTTP and a
+local WebSocket. That core process is where sessions, client-side crypto, and
+cached state live; the UI and CLI do not hold those responsibilities
+themselves.
+
+## What ships together
+
+- The **server** is one portable Go binary plus MySQL.
+- The **CLI** is a Go binary; the **core process** runs from the same binary.
+- The **desktop app** bundles the CLI and `envkey-source` as sidecars.
+- The **web UI** is a static build served alongside the API.
+
+<Aside>
+  The TypeScript server is no longer a production runtime in this fork. It is
+  kept so the Go implementation can be checked against a known-good oracle.
+</Aside>

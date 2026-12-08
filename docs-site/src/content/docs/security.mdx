@@ -1,0 +1,51 @@
+---
+title: Security model
+description: The end-to-end encryption boundary, per-device keys, and what the server can and cannot see.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import TrustBoundary from '../../components/TrustBoundary.astro';
+
+envk is built so the server can store, organize, and serve secrets without being
+able to read them. The boundary is the client, not the database.
+
+<TrustBoundary />
+
+## What the server stores
+
+- The encrypted graph: orgs, users, apps, blocks, environments, roles, devices,
+  and associations.
+- Per-device wrapped keys and encrypted blobs.
+- Public keys, signatures, and trust-chain metadata.
+- Audit logs and operational indexes.
+
+## What the server never needs
+
+- A root decryption key.
+- Plaintext environment values.
+- The ability to decrypt a blob on behalf of a client.
+
+<Aside type="note" title="The short version">
+  Secrets are encrypted before they leave the client. Access changes re-wrap keys
+  for the devices that should keep access. The server stores ciphertext and
+  routes it; it does not hold the keys that make it readable.
+</Aside>
+
+## The guarantees in detail
+
+- **Client-side encryption.** Secrets are encrypted before they leave the
+  client.
+- **Per-device keys.** Each device gets its own wrapped copy of the keys it
+  needs.
+- **Access changes re-wrap.** When access changes, keys are re-wrapped for the
+  devices that should keep access.
+- **Verifiable trust.** Signatures and trust chains let clients verify device
+  and key changes.
+- **Filtered responses.** The server returns only the part of the graph the
+  caller is permitted to see.
+
+## A useful mental model
+
+Think of the server as a locked filing cabinet with an index. It can tell you
+which folders exist, who may request them, and where they are. It can hand you a
+sealed envelope. It cannot open the envelope — and it never needs to.

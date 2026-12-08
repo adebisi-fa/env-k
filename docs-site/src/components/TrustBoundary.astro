@@ -1,0 +1,95 @@
+---
+// The encryption boundary: plaintext devices on one side, server on the other.
+---
+
+<div class="boundary" role="img" aria-label="Your device holds plaintext and keys; the envk server holds ciphertext, wrapped keys, and metadata.">
+  <p class="label">Trust boundary</p>
+  <div class="row">
+    <div class="side">
+      <span class="side-title">Your device</span>
+      <span class="side-sub">plaintext + keys</span>
+    </div>
+    <div class="lock" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+    </div>
+    <div class="side muted">
+      <span class="side-title">envk server</span>
+      <span class="side-sub">ciphertext only</span>
+    </div>
+  </div>
+</div>
+
+<style>
+  .boundary {
+    margin: 1.5rem 0;
+    padding: 1.25rem;
+    border: 1px solid var(--sl-color-hairline-light);
+    border-radius: 1rem;
+    background:
+      linear-gradient(135deg, var(--sl-color-accent-low), transparent 70%),
+      var(--sl-color-bg);
+  }
+
+  .label {
+    margin: 0 0 1rem;
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-2xs);
+    font-weight: 700;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+  }
+
+  .side {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: .15rem;
+    padding: .7rem .6rem;
+    border: 1px solid var(--sl-color-accent);
+    border-radius: .55rem;
+    background: var(--sl-color-bg);
+    text-align: center;
+  }
+
+  .side.muted {
+    border-color: var(--sl-color-hairline-light);
+    background: var(--sl-color-bg-sidebar);
+  }
+
+  .side-title {
+    font-size: var(--sl-text-sm);
+    font-weight: 650;
+  }
+
+  .side-sub {
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-2xs);
+  }
+
+  .lock {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 50%;
+    background: var(--sl-color-text);
+    color: var(--sl-color-bg);
+  }
+
+  .lock svg {
+    width: 1rem;
+    height: 1rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+</style>

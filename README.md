@@ -23,11 +23,11 @@ End-to-end encryption for app secrets. Superpowers for managing config.
 
 The [envk documentation site](docs-site/) explains the architecture, the
 end-to-end encryption boundary, the client components, and the compatibility
-rules that keep existing EnvKey tooling working. It is a dependency-free static
-site; preview it with:
+rules that keep existing EnvKey tooling working. It is an Astro Starlight site;
+preview it with:
 
 ```bash
-cd docs-site && python3 -m http.server 4173
+cd docs-site && npm install && npm run dev
 ```
 
 ## Easy integration

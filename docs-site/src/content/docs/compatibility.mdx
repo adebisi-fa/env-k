@@ -1,0 +1,50 @@
+---
+title: Compatibility
+description: The EnvKey identifiers and contracts envk keeps, and the surfaces that use the envk brand.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+envk uses its own name on human-facing surfaces while keeping the machine
+identifiers that clients, SDKs, and databases depend on. That is what makes the
+fork usable rather than a new ecosystem.
+
+## Brand the product. Preserve the contract.
+
+The product is **envk**. The protocol and upstream lineage are
+**EnvKey-compatible**. The two names are not interchangeable, and that is
+deliberate.
+
+| Surface | What stays |
+| --- | --- |
+| Product and CLI name | `envk` |
+| API protocol | `envkey/api/*` action namespaces |
+| SDK environment | `ENVKEY`, `envkey-source` |
+| Database | Existing schema, keys, and migrations |
+| Client state | Existing config and keyring locations |
+| User agent | `EnvKey-Client`, used by the client handshake |
+
+## Why identifiers stay
+
+Renaming a protocol or a database key is not a rebrand — it is a breaking
+change. Existing clients compute signatures over the same fields, SDKs look for
+the same environment variable, and stored data is keyed the same way. Keeping
+those identifiers stable means:
+
+- Existing clients can talk to an envk server where the protocol matches.
+- Existing SDKs and CI setups can keep using `envkey-source`.
+- Existing self-hosted databases do not need a migration just for branding.
+- The TypeScript parity oracle remains comparable.
+
+## Where the brand changes
+
+- The web UI, desktop app, docs, installers, and CLI help say **envk**.
+- New envk-only settings can use an `ENVK_` prefix, with the corresponding
+  `ENVKEY_` value accepted as a fallback.
+- Human-readable error messages use the envk name.
+- Release tooling and desktop updates are fork-owned.
+
+<Aside type="note" title="Compatibility, not endorsement">
+  “EnvKey-compatible” describes the protocol and the upstream lineage. It does
+  not imply affiliation with or endorsement by EnvKey Inc.
+</Aside>

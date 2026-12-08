@@ -1,0 +1,83 @@
+---
+title: How it works
+description: How clients, the envk API server, MySQL, and local decryption fit together.
+---
+
+import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+import Architecture from '../../components/Architecture.astro';
+
+envk has one shared source of truth — the encrypted graph — and a clear
+encryption boundary. Clients read and write that graph through actions. Runtime
+secrets come back through a dedicated fetch path. In both cases, decryption
+happens on the client.
+
+<Architecture />
+
+## The moving parts
+
+The API server is a Go binary that speaks HTTP and WebSocket. It authenticates
+requests, applies graph actions, writes audit logs, and broadcasts change
+signals. MySQL stores the resulting objects: users, apps, blocks, environments,
+devices, roles, wrapped keys, encrypted blobs, and logs.
+
+The web UI and desktop app are management surfaces. The CLI and SDKs are the
+developer surface. The desktop app and CLI also run a local **core process**,
+which owns sessions, client-side crypto, and the cached graph.
+
+## From a click to a decrypted secret
+
+<Tabs>
+  <TabItem label="1. Authenticate">
+    The client sends an action with signed auth material — a session token, CLI
+    key, invite, device grant, or recovery key. The server verifies the
+    signature against the device’s public key.
+
+    Requests carry the client version and a `graphUpdatedAt` value. The server
+    uses that to reject stale clients before an action is applied.
+  </TabItem>
+  <TabItem label="2. Authorize">
+    The server loads the organization graph and checks the caller’s role, app
+    access, environment permissions, and the action’s own rules. Authorization
+    happens before anything is written.
+
+    The result is also filtered: a client only receives the part of the graph it
+    is allowed to see.
+  </TabItem>
+  <TabItem label="3. Persist">
+    Graph changes, encrypted keys and blobs, and audit log rows commit together
+    in one transaction. The server bumps the organization’s graph timestamp and
+    returns a compact diff of the caller’s permitted view.
+
+    Connected clients receive a WebSocket signal so they can refresh.
+  </TabItem>
+  <TabItem label="4. Decrypt">
+    Responses contain only ciphertext and keys wrapped for that device. The
+    client decrypts locally with its device key. The server cannot perform this
+    step.
+
+    That is the whole security model in one sentence: the server can organize
+    and serve secrets without being able to read them.
+  </TabItem>
+</Tabs>
+
+## Runtime fetches
+
+Runtime access follows the same boundary. An envkey, `envkey-source`, or a
+language SDK calls the fetch endpoint, receives the encrypted material it is
+entitled to, and decrypts on the machine that runs the app or job. No extra
+service holds a plaintext secret.
+
+<Aside>
+  The TypeScript API server remains in the repository as the parity oracle. The
+  Go server is tested against it for wire behavior and schema compatibility.
+</Aside>
+
+## What the server does and does not do
+
+| The server does | The server does not |
+| --- | --- |
+| Authenticate devices and sessions | Hold plaintext secrets |
+| Enforce roles and access rules | Generate client decryption keys |
+| Store the encrypted graph | Decrypt environment blobs |
+| Wrap and route per-device keys | Trust an unverified device automatically |
+| Write audit logs and broadcast changes | Decide what a permitted client may see |

@@ -1,0 +1,61 @@
+---
+title: Secrets, encrypted end to end
+description: envk is a self-hosted, end-to-end encrypted secrets manager. Learn the architecture, security model, components, and compatibility story.
+template: splash
+hero:
+  tagline: envk keeps app secrets in one place, encrypted on your devices and decrypted only by the people and services you trust. The server stores ciphertext — never your plaintext secrets.
+  actions:
+    - text: See how it works
+      link: /architecture/
+      variant: primary
+    - text: Why this fork exists
+      link: /why-envk/
+      variant: minimal
+---
+
+import { LinkCard, CardGrid, Aside } from '@astrojs/starlight/components';
+
+envk is a self-hosted secrets manager for apps, environments, and the people who
+build them. It gives a team one place to manage variables, access, and deployment
+config, with a web UI, a desktop app, a CLI, and SDKs that fetch secrets at
+runtime.
+
+<CardGrid>
+  <LinkCard
+    title="How it works"
+    href="/architecture/"
+    description="Follow a request from a signed client action to a locally decrypted secret."
+  />
+  <LinkCard
+    title="Security model"
+    href="/security/"
+    description="Why the server can organize and serve secrets without being able to read them."
+  />
+  <LinkCard
+    title="Components"
+    href="/components/"
+    description="The UI, desktop shell, core process, CLI, server, database, and SDKs."
+  />
+  <LinkCard
+    title="Compatibility"
+    href="/compatibility/"
+    description="What stays EnvKey-compatible, and what the envk brand changes."
+  />
+</CardGrid>
+
+## The short version
+
+- **Encrypted on the client.** Secrets are encrypted before they leave your
+  device. The server stores encrypted blobs and per-device wrapped keys.
+- **Self-hosted by design.** Run the API server and MySQL on infrastructure you
+  control. No hosted dependency is required.
+- **Built for developers.** Manage config in a UI, fetch it in CI and at runtime,
+  and keep the same workflow across languages.
+- **A continuation, not a replacement.** envk continues the self-hosted EnvKey
+  tooling after the hosted service wound down.
+
+<Aside type="note" title="Independent fork">
+  envk is not affiliated with or endorsed by EnvKey Inc. The upstream project
+  and its contributors deserve the credit for the ideas and code this work
+  builds on.
+</Aside>
