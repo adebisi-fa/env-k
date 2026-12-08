@@ -118,7 +118,7 @@ function normalize(obj: any, key?: string): any {
     // material — never B64-normalize them or the parity oracle loses the very
     // field it must verify (e.g. "envkey/api/REGISTER", "envsAndOrChangesets")
     if (key !== "type" && B64_RE.test(obj)) return "<B64>";
-    if (TOKEN_RE.test(obj)) return "<TOKEN>";
+    if (key !== "type" && TOKEN_RE.test(obj)) return "<TOKEN>";
     return obj;
   }
   if (typeof obj === "number") {

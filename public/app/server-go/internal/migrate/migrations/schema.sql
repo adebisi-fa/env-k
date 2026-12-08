@@ -1,0 +1,112 @@
+-- envkey-server-go baseline schema (change server-go-port, task 12.4).
+-- Generated from a MySQL 8 database migrated by knex up to the fork freeze
+-- point 202303110000000_dev_index. Applied verbatim by `envkey-server-go
+-- migrate` on a greenfield database; incremental migrations after the freeze
+-- live beside this file.
+
+CREATE TABLE IF NOT EXISTS `ips` (
+  `ip` varchar(45) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `orgId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `createdAt` bigint NOT NULL,
+  `lastRequestAt` bigint NOT NULL,
+  PRIMARY KEY (`ip`,`orgId`),
+  KEY `ips_orgid_createdat_lastrequestat_index` (`orgId`,`createdAt`,`lastRequestAt`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `logs` (
+  `orgId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `loggableType` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `actorId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `deviceId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `actionType` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `clientName` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `ip` varchar(45) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `error` tinyint(1) NOT NULL DEFAULT '0',
+  `errorReason` text COLLATE utf8mb4_unicode_ci,
+  `errorStatus` int DEFAULT NULL,
+  `createdAt` bigint NOT NULL,
+  `transactionId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `body` mediumtext COLLATE utf8mb4_unicode_ci NOT NULL,
+  `loggableType2` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `loggableType3` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `loggableType4` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `index_logs_on_transactionId` (`transactionId`),
+  KEY `idx_actor` (`orgId`,`actionType`,`clientName`,`error`,`loggableType`,`loggableType2`,`loggableType3`,`loggableType4`,`actorId`,`createdAt`),
+  KEY `idx_actor_with_ip` (`orgId`,`actionType`,`clientName`,`error`,`loggableType`,`loggableType2`,`loggableType3`,`loggableType4`,`actorId`,`ip`,`createdAt`),
+  KEY `idx_device` (`orgId`,`actionType`,`clientName`,`error`,`loggableType`,`loggableType2`,`loggableType3`,`loggableType4`,`deviceId`,`createdAt`),
+  KEY `idx_device_with_ip` (`orgId`,`actionType`,`clientName`,`error`,`loggableType`,`loggableType2`,`loggableType3`,`loggableType4`,`deviceId`,`ip`,`createdAt`),
+  KEY `idx_base` (`orgId`,`actionType`,`clientName`,`error`,`loggableType`,`loggableType2`,`loggableType3`,`loggableType4`,`createdAt`),
+  KEY `idx_base_with_ip` (`orgId`,`actionType`,`clientName`,`error`,`loggableType`,`loggableType2`,`loggableType3`,`loggableType4`,`ip`,`createdAt`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `objects` (
+  `pkey` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `skey` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `body` mediumtext COLLATE utf8mb4_unicode_ci NOT NULL,
+  `data` longtext COLLATE utf8mb4_unicode_ci,
+  `createdAt` bigint NOT NULL,
+  `updatedAt` bigint NOT NULL,
+  `deletedAt` bigint NOT NULL DEFAULT '0',
+  `orderIndex` bigint DEFAULT NULL,
+  `secondaryIndex` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `excludeFromDeletedGraph` tinyint(1) NOT NULL DEFAULT '0',
+  `fullKey` varchar(382) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `bytes` bigint NOT NULL,
+  `tertiaryIndex` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  PRIMARY KEY (`pkey`,`skey`),
+  UNIQUE KEY `idx_deleted` (`pkey`,`skey`,`deletedAt`,`excludeFromDeletedGraph`),
+  UNIQUE KEY `idx_ts` (`pkey`,`skey`,`deletedAt`,`orderIndex`,`createdAt`),
+  KEY `objects_secondaryindex_index` (`secondaryIndex`),
+  KEY `idx_skey` (`skey`,`deletedAt`),
+  KEY `objects_fullkey_index` (`fullKey`),
+  KEY `objects_tertiaryindex_index` (`tertiaryIndex`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `transaction_ids` (
+  `orgId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `loggableType` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `actorId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `deviceId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `actionType` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `clientName` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `ip` varchar(45) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `error` tinyint(1) NOT NULL DEFAULT '0',
+  `errorReason` text COLLATE utf8mb4_unicode_ci,
+  `errorStatus` int DEFAULT NULL,
+  `createdAt` bigint NOT NULL,
+  `transactionId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `loggableType2` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `loggableType3` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `loggableType4` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  PRIMARY KEY (`transactionId`),
+  KEY `idx_actor` (`orgId`,`actionType`,`clientName`,`error`,`loggableType`,`loggableType2`,`loggableType3`,`loggableType4`,`actorId`,`createdAt`),
+  KEY `idx_actor_with_ip` (`orgId`,`actionType`,`clientName`,`error`,`loggableType`,`loggableType2`,`loggableType3`,`loggableType4`,`actorId`,`ip`,`createdAt`),
+  KEY `idx_device` (`orgId`,`actionType`,`clientName`,`error`,`loggableType`,`loggableType2`,`loggableType3`,`loggableType4`,`deviceId`,`createdAt`),
+  KEY `idx_device_with_ip` (`orgId`,`actionType`,`clientName`,`error`,`loggableType`,`loggableType2`,`loggableType3`,`loggableType4`,`deviceId`,`ip`,`createdAt`),
+  KEY `idx_base` (`orgId`,`actionType`,`clientName`,`error`,`loggableType`,`loggableType2`,`loggableType3`,`loggableType4`,`createdAt`),
+  KEY `idx_base_with_ip` (`orgId`,`actionType`,`clientName`,`error`,`loggableType`,`loggableType2`,`loggableType3`,`loggableType4`,`ip`,`createdAt`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS `transaction_ids_by_target_id` (
+  `orgId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `loggableType` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `actorId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `deviceId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `actionType` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `clientName` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `ip` varchar(45) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `error` tinyint(1) NOT NULL DEFAULT '0',
+  `errorReason` text COLLATE utf8mb4_unicode_ci,
+  `errorStatus` int DEFAULT NULL,
+  `createdAt` bigint NOT NULL,
+  `targetId` varchar(160) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `transactionId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `loggableType2` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `loggableType3` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `loggableType4` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  PRIMARY KEY (`targetId`,`transactionId`,`actionType`),
+  KEY `idx_actor` (`orgId`,`actionType`,`clientName`,`error`,`loggableType`,`loggableType2`,`loggableType3`,`loggableType4`,`actorId`,`targetId`,`createdAt`),
+  KEY `idx_actor_with_ip` (`orgId`,`actionType`,`clientName`,`error`,`loggableType`,`loggableType2`,`loggableType3`,`loggableType4`,`actorId`,`targetId`,`ip`,`createdAt`),
+  KEY `idx_device` (`orgId`,`actionType`,`clientName`,`error`,`loggableType`,`loggableType2`,`loggableType3`,`loggableType4`,`deviceId`,`targetId`,`createdAt`),
+  KEY `idx_device_with_ip` (`orgId`,`actionType`,`clientName`,`error`,`loggableType`,`loggableType2`,`loggableType3`,`loggableType4`,`deviceId`,`targetId`,`ip`,`createdAt`),
+  KEY `idx_base` (`orgId`,`actionType`,`clientName`,`error`,`loggableType`,`loggableType2`,`loggableType3`,`loggableType4`,`targetId`,`createdAt`),
+  KEY `idx_base_with_ip` (`orgId`,`actionType`,`clientName`,`error`,`loggableType`,`loggableType2`,`loggableType3`,`loggableType4`,`targetId`,`ip`,`createdAt`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

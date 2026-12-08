@@ -1,4 +1,3 @@
-fixtures/
-fixtures-replay/
+fixtures*/
 node_modules/
 .auth.json

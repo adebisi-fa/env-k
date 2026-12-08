@@ -59,7 +59,7 @@ export const canCreateDeviceGrant = (
     if (currentOrgPermissions.has("org_approve_devices_for_permitted")) {
       // ensure user has approve device permissions for each of the target user's apps
       const currentUserAppRoles = getUserAppRolesByAppId(graph, currentUserId),
-        targetAppUserRoles = getUserAppRolesByAppId(graph, currentUserId);
+        targetAppUserRoles = getUserAppRolesByAppId(graph, granteeId);
 
       for (let appId in targetAppUserRoles) {
         const currentUserAppRole = currentUserAppRoles[appId];
