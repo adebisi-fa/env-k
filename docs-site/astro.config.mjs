@@ -17,7 +17,7 @@ export default defineConfig({
         {
           icon: 'github',
           label: 'GitHub',
-          href: 'https://github.com/envkey/envkey',
+          href: 'https://github.com/adebisi-fa/env-k',
         },
       ],
       sidebar: [

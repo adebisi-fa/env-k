@@ -46,11 +46,11 @@ $ envkey-source -- any-shell-command
 
 Language-specific wrappers are also available for:
 
-- [Node.js](https://github.com/envkey/envkey/tree/main/public/sdks/languages-and-frameworks/node)
-- [Python](https://github.com/envkey/envkey/tree/main/public/sdks/languages-and-frameworks/python)
-- [Go](https://github.com/envkey/envkey/tree/main/public/sdks/languages-and-frameworks/go)
-- [Ruby](https://github.com/envkey/envkey/tree/main/public/sdks/languages-and-frameworks/ruby)
-- [PHP](https://github.com/envkey/envkey/tree/main/public/sdks/languages-and-frameworks/php)
+- [Node.js](https://github.com/adebisi-fa/env-k/tree/main/public/sdks/languages-and-frameworks/node)
+- [Python](https://github.com/adebisi-fa/env-k/tree/main/public/sdks/languages-and-frameworks/python)
+- [Go](https://github.com/adebisi-fa/env-k/tree/main/public/sdks/languages-and-frameworks/go)
+- [Ruby](https://github.com/adebisi-fa/env-k/tree/main/public/sdks/languages-and-frameworks/ruby)
+- [PHP](https://github.com/adebisi-fa/env-k/tree/main/public/sdks/languages-and-frameworks/php)
 
 ## Why envk?
 
