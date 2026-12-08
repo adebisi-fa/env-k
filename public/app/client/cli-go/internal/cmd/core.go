@@ -56,6 +56,13 @@ func (a *app) coreCommand() *cobra.Command {
 		Short: "Print the local core-process pairing token (token-mode clients)",
 		RunE:  func(*cobra.Command, []string) error { return a.runCoreToken() },
 	}, &cobra.Command{
+		// Fork addition (no TS counterpart): replace the pairing token with a
+		// fresh one; tokens derived from the previous secret stop working
+		// immediately (authenticators reload the secret per request).
+		Use:   "rotate-token",
+		Short: "Replace the core-process pairing token with a fresh one",
+		RunE:  func(*cobra.Command, []string) error { return a.runCoreRotateToken() },
+	}, &cobra.Command{
 		// Hidden implementation detail spawned by `core start` (the TS CLI
 		// self-execs `core start --inline`; a named subcommand keeps the
 		// yargs-parity surface clean).
@@ -83,6 +90,33 @@ func (a *app) runCoreToken() error {
 		return err
 	}
 	token, err := coreproc.EncryptedAuthToken(dk.Auth)
+	if err != nil {
+		return err
+	}
+	if a.auto() {
+		return a.writeOut(cliout.Object{{Key: "token", Value: token}})
+	}
+	a.line(token)
+	return nil
+}
+
+// runCoreRotateToken writes a fresh pairing secret and prints the new token.
+// The previous token is rejected from then on; UA mode (desktop) is unaffected
+// because it keeps verifying against the device key itself.
+func (a *app) runCoreRotateToken() error {
+	dir, err := state.Dir(a.opts.ConfigDir)
+	if err != nil {
+		return err
+	}
+	kr := a.opts.Keyring
+	if kr == nil {
+		kr = state.DefaultKeyring()
+	}
+	secret, err := state.RotatePairingSecret(dir, kr)
+	if err != nil {
+		return err
+	}
+	token, err := coreproc.EncryptedAuthToken(secret)
 	if err != nil {
 		return err
 	}

@@ -28,6 +28,9 @@ func (emptyKeyring) Get(string, string) (string, error) {
 	return "", errors.New("no keyring entry in tests")
 }
 
+// testOrigin is the allowlisted web origin token-mode test servers get.
+const testOrigin = "http://core.test"
+
 const fixtureDir = "../../../testdata/state"
 
 // fixtureStateCopy copies the committed TS-CLI snapshot into a temp dir: the
@@ -79,6 +82,11 @@ func startServerAt(t *testing.T, dir string, mutate func(*Config)) (*Server, str
 	}
 	if mutate != nil {
 		mutate(&cfg)
+	}
+	// Token-mode tests run against one allowlisted origin by default (the
+	// bearer helpers send it); browser_test.go covers the deny paths.
+	if cfg.AuthMode == AuthModeToken && cfg.AllowedOrigins == nil {
+		cfg.AllowedOrigins = []string{testOrigin}
 	}
 	srv, err := New(cfg)
 	if err != nil {

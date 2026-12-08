@@ -59,6 +59,10 @@ type Config struct {
 	Version string
 	// AuthMode is "ua" (default) or "token"; empty means ua.
 	AuthMode string
+	// AllowedOrigins are the web origins permitted in token mode
+	// (ENVK_CORE_ALLOWED_ORIGINS). Empty means no origin is allowed —
+	// token-mode requests fail closed with 403.
+	AllowedOrigins []string
 	// LogFilePath receives POST /log batches (empty:
 	// ~/.envkey/logs/core.log, the desktop daemon log).
 	LogFilePath string
@@ -75,11 +79,12 @@ type Config struct {
 func DefaultConfig() Config {
 	ports := coreproc.DefaultPorts()
 	return Config{
-		MainPort:   ports.Main,
-		WSPort:     ports.WS,
-		StatusPort: ports.Status,
-		Version:    coreproc.CLIVersion,
-		AuthMode:   os.Getenv(AuthModeEnv),
+		MainPort:       ports.Main,
+		WSPort:         ports.WS,
+		StatusPort:     ports.Status,
+		Version:        coreproc.CLIVersion,
+		AuthMode:       os.Getenv(AuthModeEnv),
+		AllowedOrigins: parseAllowedOrigins(os.Getenv(AllowedOriginsEnv)),
 	}
 }
 
@@ -97,6 +102,13 @@ type Server struct {
 
 	auth *authenticator
 	ws   *wsHub
+
+	// token-mode browser guards (see browser.go)
+	allowedOrigins map[string]struct{}
+	allowedHosts   map[string]struct{}
+	mainFails      failLimiter
+	statusFails    failLimiter
+	wsFails        failLimiter
 
 	store     *stateStore
 	persister *persister
@@ -144,14 +156,20 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	allowed := make(map[string]struct{}, len(cfg.AllowedOrigins))
+	for _, o := range cfg.AllowedOrigins {
+		allowed[o] = struct{}{}
+	}
 	return &Server{
-		cfg:       cfg,
-		auth:      &authenticator{dir: cfg.ConfigDir, keyring: cfg.Keyring},
-		ws:        newWSHub(),
-		store:     store,
-		persister: newPersister(store, cfg.Logf),
-		api:       newAPIClient(),
-		done:      make(chan struct{}),
+		cfg:            cfg,
+		auth:           &authenticator{dir: cfg.ConfigDir, keyring: cfg.Keyring},
+		ws:             newWSHub(),
+		store:          store,
+		persister:      newPersister(store, cfg.Logf),
+		api:            newAPIClient(),
+		allowedOrigins: allowed,
+		allowedHosts:   originHosts(cfg.AllowedOrigins),
+		done:           make(chan struct{}),
 	}, nil
 }
 
@@ -196,6 +214,17 @@ func (s *Server) Start() error {
 	wsMux := mux.NewRouter()
 	wsMux.Use(s.logMiddleware)
 	wsMux.PathPrefix("/").HandlerFunc(s.handleWebSocket)
+
+	if s.cfg.AuthMode == AuthModeToken {
+		// CORS preflight must reach the browser guard: mux answers method
+		// mismatches before middleware, so OPTIONS needs a (last, catch-all)
+		// route to be routed through it. browserGuard always answers
+		// preflight, so the fallback below is unreachable in practice.
+		mainMux.PathPrefix("/").Methods(http.MethodOptions).HandlerFunc(
+			func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+			})
+	}
 
 	s.mainServer = &http.Server{Handler: mainMux}
 	s.wsServer = &http.Server{Handler: wsMux}
@@ -357,7 +386,15 @@ func (s *Server) authenticate(next http.Handler, mainListener bool) http.Handler
 			return
 		}
 		if s.cfg.AuthMode == AuthModeToken {
+			// Browser-origin protections run before auth (web-access-core).
+			if s.browserGuard(w, r) {
+				return
+			}
 			if !s.auth.validBearer(r.Header.Get("Authorization")) {
+				if blocked, retry := s.failFor(mainListener).recordFail(); blocked {
+					tooManyRequests(w, retry)
+					return
+				}
 				unauthorized(w)
 				return
 			}

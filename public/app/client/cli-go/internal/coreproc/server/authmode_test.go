@@ -35,6 +35,7 @@ func requestWithBearer(t *testing.T, method, url, token string) (int, string) {
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
+	req.Header.Set("Origin", testOrigin)
 	res, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, url, err)
@@ -94,21 +95,26 @@ func TestTokenModeRequestMatrix(t *testing.T) {
 	}
 
 	// WS handshake: query token works, missing/wrong is a 401 refusal.
+	// Browsers always send Origin on the handshake; gorilla doesn't for
+	// ws:// URLs, so the tests set the allowlisted one explicitly.
 	url := "ws://" + srv.WSAddr() + "/"
-	conn, _, err := websocket.DefaultDialer.Dial(url+"?token="+token, nil)
+	wsHdr := http.Header{"Origin": []string{testOrigin}}
+	conn, _, err := websocket.DefaultDialer.Dial(url+"?token="+token, wsHdr)
 	if err != nil {
 		t.Fatalf("token-mode WS dial: %v", err)
 	}
 	defer conn.Close()
-	if _, res, err := websocket.DefaultDialer.Dial(url, nil); err == nil || res == nil || res.StatusCode != http.StatusUnauthorized {
+	if _, res, err := websocket.DefaultDialer.Dial(url, wsHdr); err == nil || res == nil || res.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("WS without token = %v/%v, want 401", err, res)
 	}
-	if _, res, err := websocket.DefaultDialer.Dial(url+"?token=wrong", nil); err == nil || res == nil || res.StatusCode != http.StatusUnauthorized {
+	if _, res, err := websocket.DefaultDialer.Dial(url+"?token=wrong", wsHdr); err == nil || res == nil || res.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("WS with wrong token = %v/%v, want 401", err, res)
 	}
 
 	// /stop is refused without the token while the core keeps running; with
-	// the token it answers and shuts down.
+	// the token it answers and shuts down. (Reset the failed-token budget
+	// first — the matrix above spent it and would answer 429 instead.)
+	srv.mainFails.reset()
 	if status, _ := requestWithBearer(t, http.MethodGet, base+"/stop", ""); status != http.StatusUnauthorized {
 		t.Fatalf("/stop without token = %d, want 401", status)
 	}

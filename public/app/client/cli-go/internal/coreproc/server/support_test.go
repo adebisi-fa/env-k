@@ -96,6 +96,7 @@ func postBearer(t *testing.T, url, token, body string) (int, string) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", testOrigin)
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}

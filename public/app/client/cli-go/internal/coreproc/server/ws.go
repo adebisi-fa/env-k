@@ -104,7 +104,18 @@ func (h *wsHub) closeAll() {
 func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	authorized := false
 	if s.cfg.AuthMode == AuthModeToken {
+		// Same browser guards as HTTP: allowlisted Origin, loopback-or-origin
+		// Host, and the WS listener's own failed-token budget.
+		if s.browserGuard(w, r) {
+			return
+		}
 		authorized = s.auth.validWS(r)
+		if !authorized {
+			if blocked, retry := s.wsFails.recordFail(); blocked {
+				tooManyRequests(w, retry)
+				return
+			}
+		}
 	} else {
 		authorized = s.auth.valid(r.Header.Get("User-Agent"))
 	}

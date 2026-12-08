@@ -39,6 +39,12 @@ func (SystemKeyring) Get(service, account string) (string, error) {
 	return keyring.Get(service, account)
 }
 
+// Set implements KeyringSetter (fork-owned entries such as the pairing
+// secret; the TS device key is never written from Go).
+func (SystemKeyring) Set(service, account, value string) error {
+	return keyring.Set(service, account, value)
+}
+
 // DefaultKeyring mirrors key_store.ts's `needsKeytar = ["darwin",
 // "win32"].includes(os.platform())`: the OS credential store is the device-key
 // source on macOS/Windows only. On Linux the TS CLI never writes there (it uses

@@ -51,11 +51,14 @@ func (a *authenticator) validToken(token string) bool {
 	if token == "" {
 		return false
 	}
-	dk, err := state.LoadDeviceKey(a.dir, a.keyring)
+	// Token mode only: verify against the pairing secret (rotated secret when
+	// `core rotate-token` has written one, else the device key's auth field).
+	// UA mode keeps verifying against dk.Auth directly.
+	secret, err := state.PairingSecret(a.dir, a.keyring)
 	if err != nil {
 		return false
 	}
-	return VerifyToken(token, dk.Auth)
+	return VerifyToken(token, secret)
 }
 
 // bearerToken parses an Authorization header, accepting the scheme
