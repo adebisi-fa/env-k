@@ -35,9 +35,13 @@ window, automatic updates, and OS integration around the same UI.
 Both rely on the local **core process** for device-bound work — sessions, client
 crypto, and the cached graph. The difference is how they reach it:
 
-- **Web UI:** pairs with the core over loopback using a keyring-backed token.
+- **Web UI:** pairs with the core over loopback using a keyring-backed bearer
+  token (`ENVK_CORE_AUTH_MODE=token`).
 - **Desktop:** the Tauri shell starts and adopts the core, then routes the UI
-  through its native bridge.
+  through its native bridge; it uses the core’s default User-Agent token mode,
+  not the pairing token.
+- **CLI:** talks to the same core over loopback with the User-Agent token; it
+  does not use the browser pairing token either.
 
 ### How the browser talks to the core securely
 

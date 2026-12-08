@@ -131,6 +131,7 @@
 
 .card {
   border-radius: var(--envk-radius);
+  min-height: 15rem;
 }
 
 .card .title {
