@@ -19,6 +19,17 @@ End-to-end encryption for app secrets. Superpowers for managing config.
 
 ![EnvKey CLI](https://user-images.githubusercontent.com/545350/150350715-c7c1ca15-ac37-406c-bc29-c8d922542d2f.gif)
 
+## Documentation
+
+The [envk documentation site](docs-site/) explains the architecture, the
+end-to-end encryption boundary, the client components, and the compatibility
+rules that keep existing EnvKey tooling working. It is a dependency-free static
+site; preview it with:
+
+```bash
+cd docs-site && python3 -m http.server 4173
+```
+
 ## Easy integration
 
 Check out the [integration quickstart](https://docs-v2.envkey.com/docs/integration-quickstart).
