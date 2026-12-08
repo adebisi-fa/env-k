@@ -52,9 +52,8 @@ docker compose --profile web up -d --build
 
 ## Email
 
-Set `SMTP_TRANSPORT_JSON` and `SENDER_EMAIL` in `.env` (uncomment them in
-`compose.yaml`) to send verification and recovery tokens. Without them the
-server boots with email disabled — see
+Set `SMTP_TRANSPORT_JSON` and `SENDER_EMAIL` in `.env` to send verification and
+recovery tokens. Without them the server boots with email disabled — see
 [first admin without SMTP](/install/server/#first-admin-without-smtp).
 
 ## Upgrade
@@ -70,6 +69,7 @@ docker compose up -d   # the migrate service re-runs first; server waits for it
 The only state is the MySQL volume:
 
 ```bash
+set -a; source .env; set +a
 docker compose exec mysql mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" envkey \
   > envk-$(date +%F).sql
 ```

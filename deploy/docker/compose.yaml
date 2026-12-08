@@ -12,9 +12,10 @@ x-server-env: &server-env
   NODE_ENV: production
   DATABASE_URI: mysql://${DATABASE_USER}:${DATABASE_PASSWORD}@mysql:3306/${DATABASE_NAME}
   COMMUNITY_AUTH_HASH: ${COMMUNITY_AUTH_HASH}
-  # Optional transactional email (nodemailer-shaped JSON, see docs):
-  # SMTP_TRANSPORT_JSON: ${SMTP_TRANSPORT_JSON}
-  # SENDER_EMAIL: ${SENDER_EMAIL}
+  # Transactional email (nodemailer-shaped JSON, see docs). Empty = disabled;
+  # the server treats an empty value as unset.
+  SMTP_TRANSPORT_JSON: ${SMTP_TRANSPORT_JSON:-}
+  SENDER_EMAIL: ${SENDER_EMAIL:-}
 
 services:
   mysql:

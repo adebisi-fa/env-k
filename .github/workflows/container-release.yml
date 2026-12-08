@@ -2,7 +2,6 @@
 #
 #   server-v* tag  -> ghcr.io/<owner>/envk-server
 #   web-v*    tag  -> ghcr.io/<owner>/envk-web
-# workflow_dispatch builds both at once for a manual push.
 name: container-release
 
 on:
@@ -10,7 +9,6 @@ on:
     tags:
       - "server-v*"
       - "web-v*"
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,7 +19,7 @@ env:
 
 jobs:
   server:
-    if: startsWith(github.ref_name, 'server-v') || github.event_name == 'workflow_dispatch'
+    if: startsWith(github.ref_name, 'server-v')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -44,7 +42,7 @@ jobs:
           cache-to: type=gha,mode=max
 
   web:
-    if: startsWith(github.ref_name, 'web-v') || github.event_name == 'workflow_dispatch'
+    if: startsWith(github.ref_name, 'web-v')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

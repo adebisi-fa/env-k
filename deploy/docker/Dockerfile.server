@@ -15,7 +15,8 @@ RUN adduser -D -u 10001 envkey
 COPY --from=build /out/envkey-server-go /usr/local/bin/envkey-server-go
 USER envkey
 EXPOSE 3000 3002
-# busybox wget ships in the base image; PORT mirrors the -port default
+# busybox wget ships in the base image; the healthcheck port must match the
+# -port flag (the binary has no PORT env — compose maps host ports separately)
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s \
-  CMD wget -qO- "http://127.0.0.1:${PORT:-3000}/health" >/dev/null || exit 1
+  CMD wget -qO- "http://127.0.0.1:3000/health" >/dev/null || exit 1
 ENTRYPOINT ["envkey-server-go"]

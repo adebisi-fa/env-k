@@ -16,8 +16,7 @@ database tier).
 | --- | --- |
 | `Secret envk-db` | `DATABASE_URI` for your MySQL |
 | `ConfigMap envk-server` | `NODE_ENV`, `COMMUNITY_AUTH_HASH`, `SOCKET_PORT` |
-| `Job envk-migrate` | Runs `envkey-server-go migrate` to completion |
-| `Deployment envk-server` | The API server, `Recreate` strategy |
+| `Deployment envk-server` | `migrate` init container, then the API server, `Recreate` strategy |
 | `Service envk-server` | ClusterIP on `3000` (HTTP) and `3002` (WebSocket) |
 | `Ingress` (commented) | Example ingress-nginx routing, WS upgrades included |
 
@@ -27,8 +26,7 @@ database tier).
 # 1. Edit the Secret (DATABASE_URI) and ConfigMap (COMMUNITY_AUTH_HASH)
 kubectl apply -f deploy/k8s/envk.yaml
 
-# 2. Wait for the migration Job, then the server
-kubectl -n envk wait --for=condition=complete job/envk-migrate
+# 2. The migrate init container runs first; wait for the rollout
 kubectl -n envk rollout status deploy/envk-server
 
 # 3. Verify from inside the cluster
@@ -41,9 +39,10 @@ the image field if you mirror to a private registry.
 
 <Aside type="caution" title="One replica only">
   WebSocket broadcasts are process-local, so a second replica would serve
-  stale live updates. Keep `replicas: 1` (the manifest enforces it with
-  `Recreate`) until cross-instance fan-out exists. The API itself is
-  stateless — the limit is the socket fan-out, not the database.
+  stale live updates. Keep `replicas: 1` until cross-instance fan-out exists
+  (the manifest sets it, with `Recreate` so two pods never share the schema).
+  The API itself is stateless — the limit is the socket fan-out, not the
+  database.
 </Aside>
 
 ## Ingress notes
@@ -56,10 +55,10 @@ public host for both, and the proxy must pass `X-Forwarded-For`.
 ## Upgrade
 
 ```bash
-# new image tag in the Deployment and Job, then:
+# new image tag in the Deployment, then:
 kubectl apply -f deploy/k8s/envk.yaml
-kubectl -n envk delete job envk-migrate && kubectl apply -f deploy/k8s/envk.yaml
+kubectl -n envk rollout status deploy/envk-server
 ```
 
-Migrations are increments and safe to re-run; the `Recreate` strategy avoids
-two servers on the schema at once.
+Migrations are increments and safe to re-run; the init container applies them
+on every rollout, and `Recreate` keeps two servers off the schema at once.

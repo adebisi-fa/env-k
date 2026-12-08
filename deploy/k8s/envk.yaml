@@ -7,7 +7,8 @@
 #   docker build -f deploy/docker/Dockerfile.server -t <registry>/envk-server:vX.Y.Z ../..
 #
 # WebSocket broadcasts are process-local, so keep exactly ONE server replica
-# until cross-instance fan-out exists.
+# until cross-instance fan-out exists. Migrations run in an init container,
+# so every rollout (and first boot) migrates before serving.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -37,26 +38,8 @@ data:
   # (it carries credentials), and SENDER_EMAIL here:
   # SENDER_EMAIL: "envk@example.com"
 ---
-# Schema migrations run to completion before the server starts; safe to re-run.
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: envk-migrate
-  namespace: envk
-spec:
-  backoffLimit: 3
-  ttlSecondsAfterFinished: 600
-  template:
-    spec:
-      restartPolicy: Never
-      containers:
-        - name: migrate
-          image: ghcr.io/adebisi-fa/envk-server:latest
-          args: ["migrate"]
-          envFrom:
-            - secretRef: { name: envk-db }
-            - configMapRef: { name: envk-server }
----
+# Migrations run as an init container before the server starts (safe to re-run),
+# so the Deployment can never boot against an unmigrated schema.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -76,6 +59,13 @@ spec:
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
+      initContainers:
+        - name: migrate
+          image: ghcr.io/adebisi-fa/envk-server:latest
+          args: ["migrate"]
+          envFrom:
+            - secretRef: { name: envk-db }
+            - configMapRef: { name: envk-server }
       containers:
         - name: server
           image: ghcr.io/adebisi-fa/envk-server:latest

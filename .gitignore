@@ -85,3 +85,6 @@ src-tauri/gen/schemas/
 
 # Static web bundle output (scripts/build_web_dist.sh)
 web-dist/
+
+# local compose env (copy .env.example)
+deploy/docker/.env
