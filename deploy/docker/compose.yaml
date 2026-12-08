@@ -63,7 +63,7 @@ services:
       context: ../..
       dockerfile: deploy/docker/Dockerfile.web
     ports:
-      - "8080:8080"
+      - "${WEB_PORT:-8080}:8080"
     depends_on:
       - server
 
