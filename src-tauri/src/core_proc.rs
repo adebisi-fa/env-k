@@ -47,7 +47,7 @@ const CHECK_ALIVE_INTERVAL: Duration = Duration::from_millis(2000);
 const STOP_MAX_WAIT: Duration = Duration::from_secs(7);
 /// TS `stop` fetch timeout (index.ts:69).
 const STOP_REQUEST_TIMEOUT: Duration = Duration::from_millis(2000);
-/// Bounded wait for the one-shot `envkey-cli --version` (not in the TS — the
+/// Bounded wait for the one-shot `envk-cli --version` (not in the TS — the
 /// TS reads its bundled version from package.json at build time).
 const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -206,7 +206,7 @@ pub fn is_alive(timeout: Duration) -> Option<String> {
         })
 }
 
-/// Bundled sidecar version, from `envkey-cli --version` (prints e.g. `2.5.0`),
+/// Bundled sidecar version, from `envk-cli --version` (prints e.g. `2.5.0`),
 /// run ONCE at startup and cached (brief). The TS equivalent is the build-time
 /// `import { version } from "../../cli/package.json"`.
 fn bundled_version(app: &AppHandle) -> Result<String, String> {
@@ -217,7 +217,7 @@ fn bundled_version(app: &AppHandle) -> Result<String, String> {
 
     let (mut rx, _child) = app
         .shell()
-        .sidecar("envkey-cli")
+        .sidecar("envk-cli")
         .map_err(|e| format!("resolving sidecar: {e}"))?
         .args(["--version"])
         .env_clear()
@@ -420,11 +420,11 @@ fn require_sidecar_home(env: &[(String, String)]) -> Result<String, String> {
 type SidecarSpawn = (tokio::sync::mpsc::Receiver<CommandEvent>, CommandChild);
 
 /// One-line spawn record for the app log: the sidecar path we expect Tauri to
-/// resolve (`<exe dir>/envkey-cli[.exe]`) and the carried HOME, so evidence can
+/// resolve (`<exe dir>/envk-cli[.exe]`) and the carried HOME, so evidence can
 /// prove the child did not fall back to a passwd home. Paths only — no tokens
 /// or key material.
 fn spawn_sidecar(app: &AppHandle) -> Result<SidecarSpawn, String> {
-    let name = format!("envkey-cli{}", std::env::consts::EXE_SUFFIX);
+    let name = format!("envk-cli{}", std::env::consts::EXE_SUFFIX);
     let program = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(|dir| dir.join(&name)))
@@ -434,7 +434,7 @@ fn spawn_sidecar(app: &AppHandle) -> Result<SidecarSpawn, String> {
     let home = require_sidecar_home(&env)?;
     println!("[envk] spawning sidecar {program} core start (home={home})");
     app.shell()
-        .sidecar("envkey-cli")
+        .sidecar("envk-cli")
         .map_err(|e| format!("resolving sidecar: {e}"))?
         .args(["core", "start"])
         .env_clear()
@@ -443,7 +443,7 @@ fn spawn_sidecar(app: &AppHandle) -> Result<SidecarSpawn, String> {
         .map_err(|e| format!("spawning core start: {e}"))
 }
 
-/// Spawn the sidecar `envkey-cli core start` and wait for it to exit 0,
+/// Spawn the sidecar `envk-cli core start` and wait for it to exit 0,
 /// mirroring the TS spawn (args, env replacement, ignored stdio). The CLI
 /// daemonizes the core process itself; we do not own the daemon pid — the
 /// monitor (4.1) watches `/alive`, not a pid.

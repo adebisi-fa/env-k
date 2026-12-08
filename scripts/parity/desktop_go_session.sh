@@ -31,8 +31,8 @@ GO=${GO:-/home/adebisi-fa/.local/go/bin/go}
 export GOROOT=/home/adebisi-fa/.local/go
 export PATH="$(dirname "$GO"):$PATH"
 APP="$REPO/src-tauri/target/debug/envk"
-SIDECAR="$REPO/src-tauri/target/debug/envkey-cli"
-SIDECAR_BAK="$OUT/envkey-cli.ts.bak"
+SIDECAR="$REPO/src-tauri/target/debug/envk-cli"
+SIDECAR_BAK="$OUT/envk-cli.ts.bak"
 HOME_DIR="$OUT/home"
 CONFIG_DIR="$HOME_DIR/.config/envkey"
 DISPLAY_NUM=${ENVK_SESSION_DISPLAY:-:19}
@@ -67,7 +67,7 @@ esac
 
 mkdir -p "$OUT" "$OUT/bin" "$HOME_DIR"
 OUT=$(cd "$OUT" && pwd)
-SIDECAR_BAK="$OUT/envkey-cli.ts.bak"
+SIDECAR_BAK="$OUT/envk-cli.ts.bak"
 
 assert_ports_free() {
   if ss -ltn 2>/dev/null | awk 'NR > 1 {print $4}' \

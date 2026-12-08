@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
-# Build the Go CLI (public/app/client/cli-go) as the Tauri `envkey-cli`
+# Build the Go CLI (public/app/client/cli-go) as the Tauri `envk-cli`
 # externalBin for one target triple (change port-cli-to-go, task 5.2).
 #
 # Usage: scripts/release/build_sidecar.sh [target-triple]
 #   Default target: host triple reported by rustc.
 #
-# Output: src-tauri/binaries/envkey-cli-<target-triple>[.exe] (gitignored),
-# exactly the name tauri.conf.json's externalBin `binaries/envkey-cli`
+# Output: src-tauri/binaries/envk-cli-<target-triple>[.exe] (gitignored),
+# exactly the name tauri.conf.json's externalBin `binaries/envk-cli`
 # requires. The binary is CGO-free and version-stamped from
 # coreproc.CLIVersion, so `--version` (2.5.0 today) keeps satisfying the
 # desktop's bundled-version check.
 #
 # The upstream `envkey-source` sidecar is NOT touched here: it stays the
 # pinned upstream artifact fetched by `fetch_sidecars.sh --source-only` (that
-# tool was not ported to Go). The Go CLI needs no sha256 pin — it is built from
+# tool was not ported to Go) and is installed under the fork name
+# `envk-source`. The Go CLI needs no sha256 pin — it is built from
 # the checked-out source; `go version -m` on the output is the provenance check.
 #
 # Native targets are executed (`--version`) as a runtime proof; cross-targets
@@ -43,9 +44,9 @@ command -v go >/dev/null || { echo "build_sidecar: go is required" >&2; exit 1; 
 VERSION=$(sed -n 's/^var CLIVersion = "\([^"]*\)"$/\1/p' "$CLIENT_GO")
 [ -n "$VERSION" ] || { echo "build_sidecar: cannot parse coreproc.CLIVersion from $CLIENT_GO" >&2; exit 1; }
 
-OUT="$BIN_DIR/envkey-cli-$TARGET$EXE"
+OUT="$BIN_DIR/envk-cli-$TARGET$EXE"
 mkdir -p "$BIN_DIR"
-TMP="$BIN_DIR/.envkey-cli-$TARGET.$$$EXE"
+TMP="$BIN_DIR/.envk-cli-$TARGET.$$$EXE"
 trap 'rm -f "$TMP"' EXIT
 
 echo "building Go CLI for $TARGET (GOOS=$GOOS GOARCH=$GOARCH, CGO_ENABLED=0)" >&2

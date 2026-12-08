@@ -7,13 +7,14 @@
 #
 # Since task 5.2 (port-cli-to-go) the desktop no longer fetches the CLI from
 # upstream: scripts/release/build_sidecar.sh builds it from cli-go. This script
-# keeps fetching `envkey-source` (still upstream, pinned) and can still fetch
+# keeps fetching upstream `envkey-source` (still pinned), installed as the fork
+# sidecar `envk-source`, and can still fetch
 # the frozen TS CLI 2.5.0 as a local fallback. No CI path uses that fallback:
 # desktop-release.yml always passes --source-only, and the TS CLI is retained
 # only as the parity oracle (task 6.1, docs/ci-cli-producers.md).
 #
 # Usage: scripts/release/fetch_sidecars.sh [--source-only] [target-triple]
-#   --source-only     fetch only the envkey-source sidecar; skip the CLI
+#   --source-only     fetch only the upstream source sidecar (installed as envk-source); skip the CLI
 #                     (the desktop release workflow builds the CLI from Go)
 #   Default target: host triple reported by rustc.
 #
@@ -28,6 +29,8 @@ REPO_ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 # Pinned upstream versions (upstream project is archived; artifacts are frozen).
 # Asset names were taken from the GitHub release bodies for tags cli-v2.5.0 and
 # envkeysource-v2.4.3: <name>_<version>_<goos>_<goarch>.tar.gz (+ .minisig).
+# The sidecars are INSTALLED under the fork names (envk-cli / envk-source);
+# the pin keys are those installed sidecar names — the bytes are upstream's.
 CLI_VERSION=2.5.0
 SOURCE_VERSION=$(cat "$REPO_ROOT/releases/envkeysource/envkeysource-version.txt")
 
@@ -47,8 +50,8 @@ TARBALL_PINS=(
   "envkey-cli_2.5.0_linux_amd64.tar.gz=bd23f646dbc1fa2c87ad4586338fffe3c09ea42b64237031c5f3a580c27f30dd"
 )
 BINARY_PINS=(
-  "envkey-cli-x86_64-unknown-linux-gnu=1e92f5ff8fd3fc9701f10a1fa0e7a1ea5306758608de9d7d2d124f86f5980691"
-  "envkey-source-x86_64-unknown-linux-gnu=76a356adccc1c97ca9495143e872d03a77885e7178437544fc7ec0786508d0a1"
+  "envk-cli-x86_64-unknown-linux-gnu=1e92f5ff8fd3fc9701f10a1fa0e7a1ea5306758608de9d7d2d124f86f5980691"
+  "envk-source-x86_64-unknown-linux-gnu=76a356adccc1c97ca9495143e872d03a77885e7178437544fc7ec0786508d0a1"
 )
 
 TARGET=""
@@ -80,9 +83,9 @@ trap 'rm -rf "$TMP"' EXIT
 # "<s3 project path> <sidecar name> <version> <binary name in tarball>"
 ARTIFACTS=()
 if [ "$SOURCE_ONLY" -eq 0 ]; then
-  ARTIFACTS+=("cli envkey-cli $CLI_VERSION envkey")
+  ARTIFACTS+=("cli envk-cli $CLI_VERSION envkey")
 fi
-ARTIFACTS+=("envkeysource envkey-source $SOURCE_VERSION envkey-source")
+ARTIFACTS+=("envkeysource envk-source $SOURCE_VERSION envkey-source")
 
 get_pin() { # get_pin <key> <pin entries...> — print the pinned hash for <key>
   local key=$1 entry

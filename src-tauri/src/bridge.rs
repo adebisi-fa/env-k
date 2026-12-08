@@ -12,8 +12,8 @@
 //! - `ui_logger.ts` — batch-entry transform, `[ui-console]` prefix, and the
 //!   uncaught-UI-error dialog (10-minute throttle, 1 s report delay).
 //! - `cli_tools.ts getCliBinPath` — installed CLI preferred
-//!   (`/usr/local/bin/envkey`, `~/bin/envkey.exe` on Windows); per the brief
-//!   the bundled sidecar is the fallback.
+//!   (`/usr/local/bin/envk`, `~/bin/envk.exe` on Windows, `envkey` compat
+//!   fallback); per the brief the bundled sidecar is the fallback.
 //! - `core/src/lib/utils/logger.ts` — one-line JSON log shape
 //!   `{ts, proc, msg, ...data}` (`ts` ISO-8601 UTC, `proc` "main"), file
 //!   `<logdir>/<name>-<YYYY-MM-DD>.log`, name "desktop" from
@@ -382,20 +382,30 @@ fn report_error_args(msg: Option<&str>, user: Option<&str>, email: Option<&str>)
     args
 }
 
-/// `cli_tools.ts getBinPath("cli")`: the installed CLI.
+/// `cli_tools.ts getBinPath("cli")`: the installed CLI — the fork name first,
+/// the TS-era `envkey` name as compat fallback.
 fn installed_cli_path(app: &AppHandle) -> Option<PathBuf> {
     #[cfg(windows)]
-    let path = app
+    let candidates: Vec<PathBuf> = app
         .path()
         .home_dir()
         .ok()
-        .map(|home| home.join("bin").join("envkey.exe"));
+        .map(|home| {
+            vec![
+                home.join("bin").join("envk.exe"),
+                home.join("bin").join("envkey.exe"),
+            ]
+        })
+        .unwrap_or_default();
     #[cfg(not(windows))]
-    let path: Option<PathBuf> = {
+    let candidates: Vec<PathBuf> = {
         let _ = app;
-        Some(PathBuf::from("/usr/local/bin/envkey"))
+        vec![
+            PathBuf::from("/usr/local/bin/envk"),
+            PathBuf::from("/usr/local/bin/envkey"),
+        ]
     };
-    path.filter(|p| p.exists())
+    candidates.into_iter().find(|p| p.exists())
 }
 
 /// Bundled-sidecar fallback (brief), resolved through the shell plugin's
@@ -403,7 +413,7 @@ fn installed_cli_path(app: &AppHandle) -> Option<PathBuf> {
 fn bundled_cli_path(app: &AppHandle) -> Result<PathBuf, String> {
     let cmd: std::process::Command = app
         .shell()
-        .sidecar("envkey-cli")
+        .sidecar("envk-cli")
         .map_err(|e| e.to_string())?
         .into();
     Ok(PathBuf::from(cmd.get_program()))
@@ -720,13 +730,13 @@ mod tests {
             installed.or(bundled).ok_or("Couldn't find CLI")
         };
         assert_eq!(
-            pick(Some("/usr/local/bin/envkey".into()), Some("/sidecar/envkey-cli".into()))
+            pick(Some("/usr/local/bin/envk".into()), Some("/sidecar/envk-cli".into()))
                 .unwrap(),
-            PathBuf::from("/usr/local/bin/envkey")
+            PathBuf::from("/usr/local/bin/envk")
         );
         assert_eq!(
-            pick(None, Some("/sidecar/envkey-cli".into())).unwrap(),
-            PathBuf::from("/sidecar/envkey-cli")
+            pick(None, Some("/sidecar/envk-cli".into())).unwrap(),
+            PathBuf::from("/sidecar/envk-cli")
         );
         assert_eq!(pick(None, None).unwrap_err(), "Couldn't find CLI");
     }

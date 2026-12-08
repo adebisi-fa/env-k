@@ -94,7 +94,7 @@ fn check_interval() -> Duration {
 
 /// `AvailableClientUpgrade.desktop` shape (`core/src/types/electron.ts`, same
 /// as the 3.3 emit-test sample). Only `desktop` is filled: the TS stopped
-/// offering independent CLI/envkey-source upgrades once both ship with the
+/// offering independent CLI/envk-source upgrades once both ship with the
 /// desktop bundle (app_upgrades.ts:239-266). `notes` is the TS
 /// version->note map (`R.fromPairs` over missed versions, app_upgrades.ts:228-234)
 /// — the Tauri feed carries one `notes` string for the release, keyed here

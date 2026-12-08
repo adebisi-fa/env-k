@@ -1,6 +1,6 @@
 # Desktop release build matrix for the Tauri app (change migrate-desktop-to-tauri, task 7.1).
 #
-# Each leg: build the Go CLI sidecar -> fetch the pinned envkey-source sidecar
+# Each leg: build the Go CLI sidecar -> fetch the pinned upstream source sidecar (installed as envk-source)
 # -> build UI + assemble frontend-dist -> tauri-action builds + bundles +
 # uploads per-run artifacts -> optional updater signing when the fork signer
 # secret is configured. A `publish` job then merges the feed fragments and
@@ -8,9 +8,9 @@
 #
 # HONESTY NOTES (see task-7.1-report.md for the full matrix, and the
 # task-5.2-report.md of port-cli-to-go for the sidecar sourcing switch):
-# 1. Task 5.2 of port-cli-to-go: `envkey-cli` is BUILT from
+# 1. Task 5.2 of port-cli-to-go: `envk-cli` is BUILT from
 #    public/app/client/cli-go by scripts/release/build_sidecar.sh (CGO-free,
-#    version-stamped, staged as src-tauri/binaries/envkey-cli-<triple>). It has
+#    version-stamped, staged as src-tauri/binaries/envk-cli-<triple>). It has
 #    no sha256 pin to wait for; the old `sidecar_pinned` matrix flag is now
 #    `envkey_source_pinned`, because it only tracks the upstream `envkey-source`
 #    artifact.
@@ -126,17 +126,18 @@ jobs:
       - name: Unpinned envkey-source target notice
         if: '!matrix.envkey_source_pinned'
         run: |
-          echo "::warning::No committed sha256 pin for the envkey-source sidecar on ${{ matrix.target }} — fetch_sidecars.sh --source-only will refuse it and this leg is expected to fail (continue-on-error) until pins are added. The Go envkey-cli sidecar itself is built from source and is not affected."
+          echo "::warning::No committed sha256 pin for the upstream source sidecar (envk-source) on ${{ matrix.target }} — fetch_sidecars.sh --source-only will refuse it and this leg is expected to fail (continue-on-error) until pins are added. The Go envk-cli sidecar itself is built from source and is not affected."
 
       # The CLI sidecar is the Go build (task 5.2): no upstream tarball, no pin.
       - name: Build Go CLI sidecar (CGO-free)
         run: scripts/release/build_sidecar.sh "${{ matrix.target }}"
 
-      # envkey-source stays the upstream 2.4.3 Go binary (not ported here).
+      # The source sidecar stays the upstream 2.4.3 envkey-source binary (not
+      # ported here), installed as envk-source.
       # Fail-fast for unpinned legs, before the expensive Node/UI steps. The
       # upstream envkey S3 bucket is dead (404s), so a bare fetch here always
       # dies cryptically on curl; require the mirror explicitly.
-      - name: Fetch envkey-source sidecar (sha256-pinned + minisign-verified)
+      - name: Fetch upstream source sidecar -> envk-source (sha256-pinned + minisign-verified)
         run: |
           [ -n "${ENVKEY_ARTIFACTS_DIR:-}" ] \
             || { echo "::error::upstream envkey S3 bucket is dead (404) — set ENVKEY_ARTIFACTS_DIR to the fork artifact mirror; the fetch cannot succeed without it"; exit 1; }
