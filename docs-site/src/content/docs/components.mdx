@@ -8,6 +8,10 @@ import { Card, CardGrid, Aside } from '@astrojs/starlight/components';
 Each component has a narrow job. Keeping those jobs separate is what makes the
 system understandable — and what keeps plaintext away from the server.
 
+### Management surfaces
+
+Where people manage apps, environments, people, and logs.
+
 <CardGrid>
   <Card title="Web UI" icon="laptop">
     **Primary surface.** Browser-hosted management console for every OS.
@@ -15,14 +19,29 @@ system understandable — and what keeps plaintext away from the server.
   <Card title="Desktop" icon="window">
     **Secondary.** Optional Tauri wrapper with native updates and OS integration.
   </Card>
+</CardGrid>
+
+### On the local machine
+
+What runs on your machine: the daemon that holds secrets in memory, and the
+command line that drives it.
+
+<CardGrid>
   <Card title="Core process" icon="puzzle">
     A local Go daemon that owns sessions, graph cache, crypto, and client state.
-    Used by the desktop app and CLI.
+    Used by the web UI, desktop app, and CLI.
   </Card>
   <Card title="CLI" icon="code-branch">
     `envk` commands for setup, accounts, environments, and core-process
     lifecycle.
   </Card>
+</CardGrid>
+
+### On the server
+
+The self-hosted backend. It only ever sees ciphertext.
+
+<CardGrid>
   <Card title="API server" icon="server">
     Go HTTP + WebSocket server. Authenticates requests, applies graph actions,
     writes logs, and broadcasts updates.
@@ -31,10 +50,22 @@ system understandable — and what keeps plaintext away from the server.
     Stores the encrypted object graph, wrapped keys, encrypted blobs, and audit
     indexes.
   </Card>
+</CardGrid>
+
+### Runtime access
+
+How running processes get their secrets.
+
+<CardGrid>
   <Card title="SDKs & envkey-source" icon="rocket">
-    Runtime and CI integrations that fetch secrets for the process that needs
-    them.
+    Runtime and CI integrations that fetch secrets directly from the API and
+    decrypt locally.
   </Card>
+</CardGrid>
+
+### Development reference
+
+<CardGrid>
   <Card title="Parity oracle" icon="approve-check">
     The original TypeScript server remains in the repo as the reference for wire
     and schema compatibility tests.
