@@ -6,11 +6,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"log"
 	"strings"
 
 	"github.com/envkey/envkey/public/app/server-go/internal/api"
 	"github.com/envkey/envkey/public/app/server-go/internal/crypto"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
+	srvmail "github.com/envkey/envkey/public/app/server-go/internal/email"
 	"github.com/envkey/envkey/public/app/server-go/internal/graphkey"
 )
 
@@ -80,8 +82,15 @@ func Create(c *api.Context) (any, db.ObjectTransactionItems, error) {
 	if userID != "" {
 		put.Body["userId"] = userID
 	}
-	// ponytail: no email delivery yet — the dev/test flow reads the token back out
-	// of the verification row, which is what the e2e suite does too.
+	// The token goes out by SMTP when configured (Send on a nil sender is a
+	// no-op); without a relay the documented bootstrap reads the row instead.
+	subject, body := srvmail.VerificationEmail(p.AuthType, email, token, expiration/3600000)
+	mailer := c.Env.Email
+	c.PostCommit = append(c.PostCommit, func() {
+		if err := mailer.Send(email, subject, body); err != nil {
+			log.Printf("verification email to %s failed: %v", email, err)
+		}
+	})
 	return map[string]any{"type": "success"},
 		db.ObjectTransactionItems{Puts: []db.Put{put}, SoftDeleteKeys: revoked}, nil
 }

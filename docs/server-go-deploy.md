@@ -24,6 +24,9 @@ sha256sum -c SHA256SUMS --ignore-missing
 Identical to the TS server: `NODE_ENV`, `COMMUNITY_AUTH_HASH`,
 `DATABASE_HOST/PORT/NAME/CREDENTIALS_JSON` (or a `mysql://user:pass@host:port/db`
 `DATABASE_URI`), `DEPLOYMENT_TAG`, `EMAIL_TOKEN_EXPIRATION_MS`, `SOCKET_PORT`.
+`SMTP_TRANSPORT_JSON` (nodemailer-shaped) + `SENDER_EMAIL` enable transactional
+email (verification and recovery tokens); without them the server boots with
+email disabled and tokens are read from the verification rows.
 `FAILOVER_SIGNING_PUBKEY` (base64 ed25519) enables verification of the
 `signedSourceIp` query parameter on `/fetch`; set it when a failover proxy signs
 source IPs.

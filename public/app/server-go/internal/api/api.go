@@ -11,6 +11,7 @@ import (
 
 	"github.com/envkey/envkey/public/app/server-go/internal/auth"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
+	"github.com/envkey/envkey/public/app/server-go/internal/email"
 )
 
 // Error is an Api.ApiError: a message plus the HTTP status to answer with.
@@ -54,6 +55,8 @@ type Env struct {
 	// FailoverSigningPubkey is FAILOVER_SIGNING_PUBKEY (base64 ed25519): signed
 	// source IPs from the failover proxy are verified against it.
 	FailoverSigningPubkey string
+	// Email sends transactional mail after commit; nil disables sending.
+	Email *email.Sender
 }
 
 // Context is one action invocation. Tx is the request's transaction: a handler
@@ -89,6 +92,9 @@ type Context struct {
 	// SocketClear closes matching live device sockets after commit; empty
 	// UserID = every user in the org, empty DeviceID = every device of the user.
 	SocketClear *SocketClear
+	// PostCommit runs after the transaction commits (transactional emails —
+	// TS postUpdateActions). Failures are logged, never surfaced.
+	PostCommit []func()
 }
 
 // SocketClear is one clearUserSockets entry (handler.ts): a device, a user's

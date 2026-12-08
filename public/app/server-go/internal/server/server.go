@@ -271,6 +271,10 @@ func handleAction(pool DB, env *api.Env, routes map[string]api.Route) http.Handl
 				socket.ClearOrg(c.SocketClear.OrgID)
 			}
 		}
+		// transactional emails: best-effort after commit, like TS postUpdateActions
+		for _, fn := range c.PostCommit {
+			fn()
+		}
 
 		status := http.StatusOK
 		if c.Status != 0 {

@@ -16,6 +16,7 @@ import (
 	"github.com/envkey/envkey/public/app/server-go/internal/cliusers"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
 	"github.com/envkey/envkey/public/app/server-go/internal/devices"
+	"github.com/envkey/envkey/public/app/server-go/internal/email"
 	"github.com/envkey/envkey/public/app/server-go/internal/emailverify"
 	"github.com/envkey/envkey/public/app/server-go/internal/envs"
 	"github.com/envkey/envkey/public/app/server-go/internal/fetch"
@@ -141,6 +142,11 @@ func main() {
 		EmailTokenExpirationMs: getenvInt("EMAIL_TOKEN_EXPIRATION_MS", 86400000),
 		FailoverSigningPubkey:  os.Getenv("FAILOVER_SIGNING_PUBKEY"),
 	}
+	mailer, err := email.FromEnv()
+	if err != nil {
+		log.Fatalf("email: %v", err)
+	}
+	env.Email = mailer
 
 	go func() {
 		if err := socket.Start(pool, env, *socketPort); err != nil {

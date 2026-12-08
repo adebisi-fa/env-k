@@ -4,6 +4,7 @@ package recovery
 
 import (
 	"encoding/json"
+	"log"
 	"time"
 
 	"github.com/envkey/envkey/public/app/server-go/internal/api"
@@ -11,6 +12,7 @@ import (
 	"github.com/envkey/envkey/public/app/server-go/internal/blob"
 	"github.com/envkey/envkey/public/app/server-go/internal/crypto"
 	"github.com/envkey/envkey/public/app/server-go/internal/db"
+	srvmail "github.com/envkey/envkey/public/app/server-go/internal/email"
 	"github.com/envkey/envkey/public/app/server-go/internal/graph"
 	"github.com/envkey/envkey/public/app/server-go/internal/graphaction"
 	"github.com/envkey/envkey/public/app/server-go/internal/graphkey"
@@ -137,6 +139,16 @@ var LoadRecoveryKey = graphaction.Handler{
 			key.Body["updatedAt"] = now
 			key.UpdatedAt = now
 			g[bodyStr(active, "id")] = key
+			// TS sends the confirmation mail as a postUpdateAction; same here,
+			// after commit (nil sender is a no-op).
+			mailer, to := c.Env.Email, bodyStr(c.Auth.User, "email")
+			subject, body := srvmail.RecoveryEmail(
+				bodyStr(c.Auth.User, "firstName"), bodyStr(c.Auth.Org, "name"), token)
+			c.PostCommit = append(c.PostCommit, func() {
+				if err := mailer.Send(to, subject, body); err != nil {
+					log.Printf("recovery email to %s failed: %v", to, err)
+				}
+			})
 			return graphaction.Result{HandlerContext: map[string]any{
 				"type": "requiresEmailAuth", "email": c.Auth.User.Body["email"],
 			}}, nil
