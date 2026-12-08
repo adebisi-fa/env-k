@@ -7,11 +7,6 @@ export default defineConfig({
       title: 'envk',
       description:
         'Self-hosted, end-to-end encrypted secrets management. Architecture, security model, components, and compatibility.',
-      logo: {
-        light: './src/assets/logo-light.svg',
-        dark: './src/assets/logo-dark.svg',
-        alt: 'envk',
-      },
       favicon: '/favicon.svg',
       social: [
         {
@@ -45,6 +40,9 @@ export default defineConfig({
           ],
         },
       ],
+      components: {
+        SiteTitle: './src/components/SiteTitle.astro',
+      },
       customCss: ['./src/styles/custom.css'],
       credits: true,
     }),

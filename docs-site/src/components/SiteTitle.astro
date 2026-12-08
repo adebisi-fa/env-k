@@ -1,0 +1,31 @@
+---
+const { siteTitleHref } = Astro.locals.starlightRoute;
+---
+
+<a href={siteTitleHref} class="site-title sl-flex" aria-label="envk home">
+  <span class="envk-wordmark" translate="no">env<span class="envk-k">k</span><span class="envk-dot">.</span></span>
+</a>
+
+<style>
+  @layer starlight.core {
+    .site-title {
+      align-items: center;
+      color: var(--sl-color-white);
+      text-decoration: none;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    .envk-wordmark {
+      font-size: 1.6rem;
+      font-weight: 800;
+      letter-spacing: -0.05em;
+      line-height: 1;
+    }
+
+    .envk-k,
+    .envk-dot {
+      color: var(--envk-orange, #ff8833);
+    }
+  }
+</style>
