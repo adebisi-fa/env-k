@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
-# Install a verified envkey-server-go artifact (change server-go-port, 12.2).
+# Install a verified envk-server artifact (change server-go-port, 12.2).
 #
-#   scripts/release/deploy_server_go.sh <artifact> [install-dir]
+#   scripts/release/deploy_server_go.sh <artifact.tar.gz> [install-dir]
 #
-# Verifies the .minisig next to the artifact against minisign-server.pub, installs
-# the binary, runs `migrate`, and (START=1) starts it and waits for /health.
+# Verifies the .minisig next to the artifact against minisign-server.pub,
+# extracts the tarball and installs the `envk-server` binary, runs `migrate`,
+# and (START=1) starts it and waits for /health.
 # ALLOW_UNSIGNED=1 is a development escape hatch; production must leave it unset.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ARTIFACT="${1:?usage: deploy_server_go.sh <artifact> [install-dir]}"
-INSTALL_DIR="${2:-/opt/envkey-server-go}"
-BIN_NAME="${BIN_NAME:-envkey-server-go}"
+INSTALL_DIR="${2:-/opt/envk-server}"
+BIN_NAME="${BIN_NAME:-envk-server}"
 if [ -n "${MINISIGN_PUBKEY:-}" ]; then
   PUBKEY="$MINISIGN_PUBKEY"
 elif [ -s "$ROOT/minisign-server.pub" ]; then
@@ -35,7 +36,15 @@ else
 fi
 
 mkdir -p "$INSTALL_DIR"
-install -m 0755 "$ARTIFACT" "$INSTALL_DIR/$BIN_NAME"
+if [ "${ARTIFACT##*.}" = "gz" ]; then
+  stage="$(mktemp -d)"
+  trap 'rm -rf "$stage"' EXIT
+  tar -xzf "$ARTIFACT" -C "$stage"
+  install -m 0755 "$stage/$BIN_NAME" "$INSTALL_DIR/$BIN_NAME"
+else
+  # raw binary (pre-tarball artifacts or a local build)
+  install -m 0755 "$ARTIFACT" "$INSTALL_DIR/$BIN_NAME"
+fi
 echo "installed $INSTALL_DIR/$BIN_NAME"
 
 # schema first: greenfield/adopt/increments, serialized with GET_LOCK

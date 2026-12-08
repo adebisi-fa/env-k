@@ -64,8 +64,8 @@ names with `--only a,b,c` so not-yet-ported routes don't fail the diff.
 Run it and capture:
 
 ```bash
-(cd public/app/server-go && go build -o /tmp/envkey-server-go .)
-/tmp/envkey-server-go --port 3002
+(cd public/app/server-go && go build -o /tmp/envk-server .)
+/tmp/envk-server --port 3002
 npx ts-node scripts/parity-server/capture.ts --port 3002 --out scripts/parity-server/fixtures-go/
 ```
 

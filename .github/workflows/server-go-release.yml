@@ -1,7 +1,7 @@
 # Go API server release job (change server-go-port, task 12.1).
 #
 # Cross-compiles the portable server for linux/amd64+arm64, darwin/amd64+arm64
-# and windows/amd64, signs each binary with minisign and uploads the artifacts.
+# and windows/amd64 into tarballs, signs each with minisign and uploads them.
 #
 # Secrets: SERVER_MINISIGN_SECRET_KEY = base64 of the server minisign .sec file
 # (public key minisign-server.pub) and SERVER_MINISIGN_PASSWORD = its passphrase.
@@ -67,7 +67,7 @@ jobs:
           TARGETS="linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64" \
             scripts/release/build_server_go.sh
           if [ -n "${MINISIGN_SECRET_KEY:-}" ]; then
-            for f in dist/server-go/envkey-server-*; do
+            for f in dist/server-go/envk-server_*.tar.gz; do
               case "$f" in *.minisig) continue ;; esac
               minisign -Vm "$f" -P "$(sed -n '2p' minisign-server.pub)"
             done
@@ -75,7 +75,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: envkey-server-go
+          name: envk-server
           path: dist/server-go/*
           if-no-files-found: error
 
@@ -87,25 +87,28 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            artifact: envkey-server-linux-amd64
+            artifact: envk-server_*_linux_amd64.tar.gz
+            bin: envk-server
           # This repo has no macOS runners (macos-13 never picks up, macos-14
           # arm64 unsupported). Both darwin binaries are still cross-built and
           # signed; macOS execution stays unverified until a runner is available.
           - os: windows-latest
-            artifact: envkey-server-windows-amd64.exe
+            artifact: envk-server_*_windows_amd64.tar.gz
+            bin: envk-server.exe
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: envkey-server-go
+          name: envk-server
           path: dist
 
-      - name: Start the binary and check /health
+      - name: Extract and start the binary, check /health
         shell: bash
         run: |
           set -euo pipefail
-          bin="dist/${{ matrix.artifact }}"
+          tar xzf dist/${{ matrix.artifact }} -C dist
+          bin="dist/${{ matrix.bin }}"
           chmod +x "$bin" 2>/dev/null || true
           NODE_ENV=development \
           COMMUNITY_AUTH_HASH=ci COMMUNITY_AUTH_DEV_ONLY=ci \

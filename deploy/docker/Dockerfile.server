@@ -8,15 +8,15 @@ WORKDIR /src
 COPY public/app/server-go/go.mod public/app/server-go/go.sum ./
 RUN go mod download
 COPY public/app/server-go/ ./
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/envkey-server-go .
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/envk-server .
 
 FROM alpine:3.22
-RUN adduser -D -u 10001 envkey
-COPY --from=build /out/envkey-server-go /usr/local/bin/envkey-server-go
-USER envkey
+RUN adduser -D -u 10001 envk
+COPY --from=build /out/envk-server /usr/local/bin/envk-server
+USER envk
 EXPOSE 3000 3002
 # busybox wget ships in the base image; the healthcheck port must match the
 # -port flag (the binary has no PORT env — compose maps host ports separately)
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s \
   CMD wget -qO- "http://127.0.0.1:3000/health" >/dev/null || exit 1
-ENTRYPOINT ["envkey-server-go"]
+ENTRYPOINT ["envk-server"]

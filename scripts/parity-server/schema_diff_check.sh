@@ -2,7 +2,7 @@
 # Schema-diff guard (change server-go-port, tasks 12.4/12.5).
 #
 # Starts a throwaway MySQL 8, migrates one database with the fork's knex
-# migrations (the TS source of truth) and another with `envkey-server-go
+# migrations (the TS source of truth) and another with `envk-server
 # migrate` (baseline schema.sql + Go increments), then diffs a normalized
 # information_schema fingerprint. Fails on any one-sided change.
 #
@@ -59,8 +59,8 @@ echo "== knex: migrate knex_src to latest"
 tail -2 "$TMP/knex.log"
 
 echo "== go: build + migrate go_dst"
-(cd "$GO_BIN" && go build -o "$TMP/envkey-server-go" .)
-db_env env DATABASE_NAME=go_dst "$TMP/envkey-server-go" migrate
+(cd "$GO_BIN" && go build -o "$TMP/envk-server" .)
+db_env env DATABASE_NAME=go_dst "$TMP/envk-server" migrate
 
 fingerprint() {
   local db="$1"
