@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -36,19 +37,58 @@ type DB interface {
 const actionPrefix = "envkey/api/"
 
 // Handler builds the root HTTP handler. routes maps action types (without the
-// envkey/api/ prefix) to their handlers.
-func Handler(db DB, env *api.Env, routes map[string]api.Route) http.Handler {
+// envkey/api/ prefix) to their handlers. uiDist, when non-empty, is a
+// directory holding the web UI bundle (index.html + hashed assets), served
+// under /ui/ — the fork's single-host path (a minor breakaway from the TS
+// server, which never served the UI). The bundle uses relative asset paths,
+// so it works under this prefix without a rebuild.
+func Handler(db DB, env *api.Env, routes map[string]api.Route, uiDist string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", handleOK)
 	mux.HandleFunc("GET /db-health", handleDBHealth(db))
 	mux.HandleFunc("GET /{$}", handleRoot)
 	mux.HandleFunc("POST /action", handleAction(db, env, routes))
 	mux.HandleFunc("GET /fetch", handleFetch(db, env))
+	if uiDist != "" {
+		mux.HandleFunc("GET /ui", func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "/ui/", http.StatusMovedPermanently)
+		})
+		mux.Handle("GET /ui/", uiHandler(uiDist))
+	}
 	// "/" is the least-specific pattern: it catches everything the routes above
 	// don't, including method mismatches — matching Express's finalhandler 404
 	// rather than net/http's default 405.
 	mux.HandleFunc("/", handleNotFound)
 	return mux
+}
+
+// uiHandler serves the static web UI bundle from dir under the /ui/ prefix,
+// with SPA fallback: a request that matches no file serves index.html, because
+// the UI is a single page and deep links must render the app, not a 404.
+// index.html is never cached (it is the only unhashed file); hashed assets
+// (index.js, *.woff2) cache for a week — the same split as deploy/web.
+// http.Dir.Open sanitizes the path, so traversal attempts fall to the fallback.
+func uiHandler(dir string) http.Handler {
+	file := http.Dir(dir)
+	fs := http.FileServer(file)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/ui")
+		f, err := file.Open(name)
+		if err != nil {
+			w.Header().Set("Cache-Control", "no-cache")
+			http.ServeFile(w, r, filepath.Join(dir, "index.html"))
+			return
+		}
+		info, _ := f.Stat()
+		f.Close()
+		if info.IsDir() || name == "/index.html" {
+			w.Header().Set("Cache-Control", "no-cache")
+		} else {
+			w.Header().Set("Cache-Control", "public, max-age=604800")
+		}
+		r.URL.Path = name
+		fs.ServeHTTP(w, r)
+	})
 }
 
 // clientIP mirrors extractIpHost: the raw x-forwarded-for header when present,

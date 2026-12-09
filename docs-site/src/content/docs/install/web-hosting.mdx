@@ -32,6 +32,12 @@ npm ci
 scripts/build_web_dist.sh    # emits web-dist/ with SPA rewrites included
 ```
 
+## On your <Wordmark /> server
+
+The server binary can serve this bundle itself at `/ui/` — one process and one
+origin for API and UI, no separate host at all. See
+[server install](/install/server/#5-serve-the-web-ui-from-the-server-optional).
+
 ## One-liner per host
 
 | Host | Command (from the repo root) |

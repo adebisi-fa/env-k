@@ -1,18 +1,42 @@
 # syntax=docker/dockerfile:1
-# envk API server image. Build context is the repository root:
+# envk API server image: pull the signed envk-server release binary and run it.
+# Build context is the repository root:
 #   docker build -f deploy/docker/Dockerfile.server -t envk-server .
 # Run the API:  docker run -e DATABASE_URI=... envk-server
 # Migrations:   docker run --entrypoint "" envk-server migrate  (or compose `migrate` service)
-FROM golang:1.25-alpine AS build
-WORKDIR /src
-COPY public/app/server/go.mod public/app/server/go.sum ./
-RUN go mod download
-COPY public/app/server/ ./
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/envk-server .
+#
+# The binary is no longer built here: server-v* releases are built once in CI,
+# signed with the server key, and this image fetches + verifies + runs them.
+# The bytes are provenance-checked against minisign-server.pub rather than
+# merely trusted, and the build takes seconds. Pin a version with
+# --build-arg SERVER_VERSION=1.0.0; the default resolves the newest server-v*
+# from the release list, so no hand-typed version lives in this file.
+# To build from source instead, use the Go toolchain directly (see the
+# install/server docs) — this image is the release path.
+FROM alpine:3.22 AS fetch
+ARG SERVER_VERSION=
+ARG REPO=adebisi-fa/env-k
+RUN apk add --no-cache curl minisign
+COPY minisign-server.pub /tmp/minisign-server.pub
+RUN set -eu; \
+    version="$SERVER_VERSION"; \
+    if [ -z "$version" ]; then \
+      version=$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100" \
+        | grep -o '"tag_name":[[:space:]]*"server-v[0-9][^"]*"' \
+        | head -1 | sed 's/.*"server-v\([^"]*\)".*/\1/'); \
+    fi; \
+    [ -n "$version" ] || { echo "no server-v* release found; pass --build-arg SERVER_VERSION=<ver>"; exit 1; }; \
+    echo "fetching envk-server ${version}"; \
+    base="https://github.com/$REPO/releases/download/server-v${version}"; \
+    curl -fsSL -o /tmp/server.tar.gz "$base/envk-server_${version}_linux_amd64.tar.gz"; \
+    curl -fsSL -o /tmp/server.tar.gz.minisig "$base/envk-server_${version}_linux_amd64.tar.gz.minisig"; \
+    minisign -Vq -p /tmp/minisign-server.pub -m /tmp/server.tar.gz; \
+    tar -xzf /tmp/server.tar.gz -C /tmp; \
+    install -m 0755 /tmp/envk-server /tmp/envk-server.bin
 
 FROM alpine:3.22
 RUN adduser -D -u 10001 envk
-COPY --from=build /out/envk-server /usr/local/bin/envk-server
+COPY --from=fetch /tmp/envk-server.bin /usr/local/bin/envk-server
 USER envk
 EXPOSE 3000 3002
 # busybox wget ships in the base image; the healthcheck port must match the

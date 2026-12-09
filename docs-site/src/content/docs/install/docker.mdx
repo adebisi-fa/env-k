@@ -14,6 +14,15 @@ migrations, the API server, and an optional web UI container.
 Everything lives in [`deploy/docker/`](https://github.com/adebisi-fa/env-k/tree/main/deploy/docker):
 `compose.yaml`, `Dockerfile.server`, `Dockerfile.web`, and `.env.example`.
 
+<Aside type="note" title="Images pull signed releases">
+
+The build fetches the newest `server-v*` / `web-ui-v*` release artifacts and
+verifies their minisign signatures inside the build — no Go or node toolchain
+runs there. Pin a version with `docker compose build --build-arg
+SERVER_VERSION=1.0.0 --build-arg UI_VERSION=3.0.0`.
+
+</Aside>
+
 ## Run it
 
 ```bash

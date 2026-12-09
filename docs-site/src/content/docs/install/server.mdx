@@ -92,6 +92,23 @@ Terminate TLS in front of the server and forward:
 - WebSocket upgrades → port `3002`, passing `Upgrade`/`Connection` headers
 - Set `X-Forwarded-For` so audit logs record real client IPs
 
+## 5. Serve the web UI from the server (optional)
+
+The server can serve the web UI bundle itself under `/ui/` — one process, one
+port, one TLS vhost for API and UI (a fork addition; the TS server never
+served the UI):
+
+```bash
+curl -fsSL https://env-k.dev/web-ui/install.sh | bash   # verifies, extracts ./envk-web-ui
+envk-server -port 3000 -socket-port 3002 -ui-dist ./envk-web-ui
+```
+
+or set `ENVK_UI_DIST=/opt/envkey/envk-web-ui` in the environment file. The UI
+then lives at `https://your-host/ui/`, and because it shares the API origin,
+pairing needs only that origin in each operator's allowlist
+(`ENVK_CORE_ALLOWED_ORIGINS=https://your-host`). Updating the UI is swapping
+the folder and restarting — the server binary is untouched.
+
 ## First admin without SMTP
 
 Sign-up creates an email-verification row; with no relay, read the token back

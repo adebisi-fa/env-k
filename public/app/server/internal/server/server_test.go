@@ -8,6 +8,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -35,7 +37,7 @@ func (errDB) QueryContext(context.Context, string, ...any) (*sql.Rows, error) {
 }
 
 // testHandler wires the surface with no routes, which is what the C0 gate checks.
-func testHandler(db DB) http.Handler { return Handler(db, &api.Env{}, nil) }
+func testHandler(db DB) http.Handler { return Handler(db, &api.Env{}, nil, "") }
 
 // C0 gate: the static + error-fallback surface must match the TS server's captured
 // fixtures (status, content-type presence/value, exact body).
@@ -176,5 +178,52 @@ func TestFetchSignedSourceIPVerification(t *testing.T) {
 		"/fetch?envkeyIdPart=abc&signedSourceIp=not-base64!", nil))
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("missing failover key = %d, want 500", rec.Code)
+	}
+}
+
+// --ui-dist: the fork's single-host UI mount (a minor breakaway from the TS
+// server). The bundle uses relative asset paths, so /ui/ needs no rewriting;
+// deep links fall back to index.html (the UI is a single page); only
+// index.html is uncached, hashed assets cache long.
+func TestUIServing(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<html>ui</html>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte("js"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := Handler(okDB{}, &api.Env{}, nil, dir)
+	get := func(target string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", target, nil))
+		return rec
+	}
+
+	if rec := get("/ui/"); rec.Code != 200 || !strings.Contains(rec.Body.String(), "ui") ||
+		rec.Header().Get("Cache-Control") != "no-cache" {
+		t.Fatalf("GET /ui/ = %d %q cc=%q", rec.Code, rec.Body.String(), rec.Header().Get("Cache-Control"))
+	}
+	if rec := get("/ui/index.js"); rec.Code != 200 || rec.Body.String() != "js" ||
+		!strings.HasPrefix(rec.Header().Get("Cache-Control"), "public, max-age=") {
+		t.Fatalf("GET /ui/index.js = %d %q cc=%q", rec.Code, rec.Body.String(), rec.Header().Get("Cache-Control"))
+	}
+	if rec := get("/ui/apps/whatever"); rec.Code != 200 || !strings.Contains(rec.Body.String(), "ui") {
+		t.Fatalf("SPA fallback = %d %q", rec.Code, rec.Body.String())
+	}
+	if rec := get("/ui"); rec.Code != 301 {
+		t.Fatalf("GET /ui = %d, want 301 to /ui/", rec.Code)
+	}
+	// Traversal must never leak outside the bundle directory (the mux cleans
+	// the path or the fallback serves index.html).
+	if rec := get("/ui/../../etc/passwd"); strings.Contains(rec.Body.String(), "root:") {
+		t.Fatalf("traversal leaked a passwd body")
+	}
+
+	// Disabled by default: no uiDist, no /ui/.
+	rec := httptest.NewRecorder()
+	Handler(okDB{}, &api.Env{}, nil, "").ServeHTTP(rec, httptest.NewRequest("GET", "/ui/", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("ui disabled: GET /ui/ = %d, want 404", rec.Code)
 	}
 }

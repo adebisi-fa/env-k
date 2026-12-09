@@ -143,6 +143,8 @@ func main() {
 	port := flag.Int("port", 3000, "port to listen on")
 	socketPort := flag.Int("socket-port", int(getenvInt("SOCKET_PORT", 3002)),
 		"port for the WebSocket listener (SOCKET_PORT)")
+	uiDist := flag.String("ui-dist", getenv("ENVK_UI_DIST", ""),
+		"directory with the web UI bundle to serve at /ui/ (ENVK_UI_DIST); empty disables it")
 	flag.Parse()
 
 	pool, err := db.Open()
@@ -172,7 +174,7 @@ func main() {
 
 	addr := fmt.Sprintf(":%d", *port)
 	log.Printf("envk-server %s listening on %s", version, addr)
-	if err := http.ListenAndServe(addr, server.Handler(pool, env, routes)); err != nil {
+	if err := http.ListenAndServe(addr, server.Handler(pool, env, routes, *uiDist)); err != nil {
 		log.Fatal(err)
 	}
 }
