@@ -21,6 +21,12 @@ verifies their minisign signatures inside the build — no Go or node toolchain
 runs there. Pin a version with `docker compose build --build-arg
 SERVER_VERSION=1.0.0 --build-arg UI_VERSION=3.0.0`.
 
+The **server image also serves the web UI** at `http://127.0.0.1:3000/ui/`
+(the bundle is fetched as a plain directory, not embedded, and mounted via
+`ENVK_UI_DIST`). The separate `web` profile is only for running the UI on its
+own host; to disable the mount, set `ENVK_UI_DIST=` in the service
+environment.
+
 </Aside>
 
 ## Run it

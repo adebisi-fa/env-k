@@ -1,42 +1,75 @@
 # syntax=docker/dockerfile:1
-# envk API server image: pull the signed envk-server release binary and run it.
+# envk API server image: pull the signed envk-server release binary AND the
+# signed web-ui release bundle, and serve both from one process.
 # Build context is the repository root:
 #   docker build -f deploy/docker/Dockerfile.server -t envk-server .
 # Run the API:  docker run -e DATABASE_URI=... envk-server
 # Migrations:   docker run --entrypoint "" envk-server migrate  (or compose `migrate` service)
 #
-# The binary is no longer built here: server-v* releases are built once in CI,
-# signed with the server key, and this image fetches + verifies + runs them.
-# The bytes are provenance-checked against minisign-server.pub rather than
-# merely trusted, and the build takes seconds. Pin a version with
-# --build-arg SERVER_VERSION=1.0.0; the default resolves the newest server-v*
-# from the release list, so no hand-typed version lives in this file.
-# To build from source instead, use the Go toolchain directly (see the
-# install/server docs) — this image is the release path.
+# Neither artifact is built here: server-v* and web-ui-v* releases are built
+# once in CI and signed; this image fetches + verifies + installs them, so the
+# build takes seconds and every byte is provenance-checked (server binary
+# against minisign-server.pub, UI bundle against minisign-fork.pub).
+#
+# The UI is NOT embedded in the binary — it is a plain directory
+# (/usr/share/envk-ui) that the server serves at /ui/ via ENVK_UI_DIST.
+# Rebuilding the image with a newer UI_VERSION updates the UI; the server
+# binary is untouched. Set ENVK_UI_DIST="" at runtime to disable the mount.
+#
+# Pin versions with --build-arg SERVER_VERSION=1.0.0 UI_VERSION=3.0.0; the
+# defaults resolve the newest releases from the release list, so no hand-typed
+# version lives in this file. To build from source instead, use the Go
+# toolchain directly (see the install/server docs) — this image is the
+# release path.
 FROM alpine:3.22 AS fetch
 ARG SERVER_VERSION=
+ARG UI_VERSION=
 ARG REPO=adebisi-fa/env-k
 RUN apk add --no-cache curl minisign
-COPY minisign-server.pub /tmp/minisign-server.pub
+COPY minisign-server.pub minisign-fork.pub /tmp/
 RUN set -eu; \
     version="$SERVER_VERSION"; \
-    if [ -z "$version" ]; then \
+    if [ -n "$version" ]; then \
+      base="https://github.com/$REPO/releases/download/server-v${version}"; \
+    else \
       version=$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100" \
         | grep -o '"tag_name":[[:space:]]*"server-v[0-9][^"]*"' \
         | head -1 | sed 's/.*"server-v\([^"]*\)".*/\1/'); \
+      [ -n "$version" ] || { echo "no server-v* release found; pass --build-arg SERVER_VERSION=<ver>"; exit 1; }; \
+      base="https://github.com/$REPO/releases/download/server-v${version}"; \
     fi; \
-    [ -n "$version" ] || { echo "no server-v* release found; pass --build-arg SERVER_VERSION=<ver>"; exit 1; }; \
     echo "fetching envk-server ${version}"; \
-    base="https://github.com/$REPO/releases/download/server-v${version}"; \
     curl -fsSL -o /tmp/server.tar.gz "$base/envk-server_${version}_linux_amd64.tar.gz"; \
     curl -fsSL -o /tmp/server.tar.gz.minisig "$base/envk-server_${version}_linux_amd64.tar.gz.minisig"; \
     minisign -Vq -p /tmp/minisign-server.pub -m /tmp/server.tar.gz; \
     tar -xzf /tmp/server.tar.gz -C /tmp; \
     install -m 0755 /tmp/envk-server /tmp/envk-server.bin
 
+RUN set -eu; \
+    version="$UI_VERSION"; \
+    if [ -n "$version" ]; then \
+      base="https://github.com/$REPO/releases/download/web-ui-v${version}"; \
+    else \
+      version=$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100" \
+        | grep -o '"tag_name":[[:space:]]*"web-ui-v[0-9][^"]*"' \
+        | head -1 | sed 's/.*"web-ui-v\([^"]*\)".*/\1/'); \
+      [ -n "$version" ] || { echo "no web-ui-v* release found; pass --build-arg UI_VERSION=<ver>"; exit 1; }; \
+      base="https://github.com/$REPO/releases/download/web-ui-v${version}"; \
+    fi; \
+    echo "fetching envk-web-ui ${version}"; \
+    curl -fsSL -o /tmp/ui.tar.gz "$base/envk-web-ui_${version}.tar.gz"; \
+    curl -fsSL -o /tmp/ui.tar.gz.minisig "$base/envk-web-ui_${version}.tar.gz.minisig"; \
+    minisign -Vq -p /tmp/minisign-fork.pub -m /tmp/ui.tar.gz; \
+    mkdir -p /tmp/ui; \
+    tar -xzf /tmp/ui.tar.gz -C /tmp/ui
+
 FROM alpine:3.22
 RUN adduser -D -u 10001 envk
 COPY --from=fetch /tmp/envk-server.bin /usr/local/bin/envk-server
+COPY --from=fetch /tmp/ui /usr/share/envk-ui
+# The server serves /usr/share/envk-ui at /ui/ (see -ui-dist). Override or
+# disable at runtime with -e ENVK_UI_DIST=... .
+ENV ENVK_UI_DIST=/usr/share/envk-ui
 USER envk
 EXPOSE 3000 3002
 # busybox wget ships in the base image; the healthcheck port must match the

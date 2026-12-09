@@ -40,6 +40,7 @@ services:
       dockerfile: deploy/docker/Dockerfile.server
       args:
         SERVER_VERSION: ${SERVER_VERSION:-}
+        UI_VERSION: ${UI_VERSION:-}
     command: ["migrate"]
     environment:
       DATABASE_URI: mysql://${DATABASE_USER}:${DATABASE_PASSWORD}@mysql:3306/${DATABASE_NAME}
@@ -54,6 +55,7 @@ services:
       dockerfile: deploy/docker/Dockerfile.server
       args:
         SERVER_VERSION: ${SERVER_VERSION:-}
+        UI_VERSION: ${UI_VERSION:-}
     ports:
       - "${API_PORT:-3000}:3000"   # HTTP API (/action, /fetch, /health, /db-health)
       - "${WS_PORT:-3002}:3002"    # WebSocket listener (proxy must forward Upgrade headers)
