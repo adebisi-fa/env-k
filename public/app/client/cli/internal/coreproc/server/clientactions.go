@@ -388,7 +388,7 @@ func (s *stateStore) proxiedAction(accountID, clientID, actionType string, paylo
 	p.runStart(s, clientID, accountID, payload)
 	res, err := s.proxyGraphAction(accountID, actionType, payload, client, api, spec)
 	if err != nil {
-		p.runFailure(s, clientID, accountID, payload, clientError(err))
+		p.runFailure(s, clientID, accountID, payload, failurePayload(err))
 		p.runEnd(s, clientID, accountID, payload)
 		return nil, err
 	}

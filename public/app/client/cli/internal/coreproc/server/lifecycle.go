@@ -126,7 +126,7 @@ func (s *stateStore) loadKeyable(flow keyableFlow, clientID string, payload map[
 	delete(c, flow.loadErrorKey)
 	end := func() { delete(c, flow.isLoadingKey) }
 	fail := func(err error) (any, error) {
-		c[flow.loadErrorKey] = clientError(err)
+		c[flow.loadErrorKey] = failurePayload(err)
 		delete(c, flow.prefix)
 		for _, suffix := range []string{"IdentityHash", "Privkey", "EmailToken", "OrgId", "HostUrl"} {
 			delete(c, flow.prefix+suffix)
@@ -161,7 +161,15 @@ func (s *stateStore) loadKeyable(flow keyableFlow, clientID string, payload map[
 		return fail(err)
 	}
 	if asString(res["type"]) == "requiresExternalAuthError" {
-		return fail(errors.New("external auth required"))
+		// The UI switches to the SAML flow off this structured payload, so the
+		// failure keeps the API result instead of a clientError.
+		c[flow.loadErrorKey] = res
+		delete(c, flow.prefix)
+		for _, suffix := range []string{"IdentityHash", "Privkey", "EmailToken", "OrgId", "HostUrl"} {
+			delete(c, flow.prefix+suffix)
+		}
+		end()
+		return nil, &payloadError{payload: res}
 	}
 
 	keyable := asMap(res[flow.keyField])

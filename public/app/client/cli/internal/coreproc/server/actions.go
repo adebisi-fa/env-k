@@ -178,13 +178,16 @@ var recordedActionSubset = map[string]actionSpec{
 	"envkey/client/ACCEPT_INVITE":       {kind: actionAsync},
 	"envkey/client/LOAD_DEVICE_GRANT":   {kind: actionAsync},
 	"envkey/client/ACCEPT_DEVICE_GRANT": {kind: actionAsync},
-	"envkey/client/LOAD_RECOVERY_KEY":   {kind: actionAsync},
-	"envkey/client/REDEEM_RECOVERY_KEY": {kind: actionAsync},
-	"envkey/client/CREATE_CLI_USER":     {kind: actionAsync},
-	"envkey/client/EXPORT_ENVIRONMENT":  {kind: actionAsync},
-	"envkey/client/EXPORT_ORG":          {kind: actionAsync},
-	"envkey/client/REENCRYPT_ENVS":      {kind: actionAsync},
-	"envkey/client/IMPORT_ORG":          {kind: actionAsync},
+	// External auth (externalauth.go, task 7.3e).
+	actionCreateExternalAuthSessionForLogin:  {kind: actionAsync},
+	actionCreateExternalAuthSessionForInvite: {kind: actionAsync},
+	"envkey/client/LOAD_RECOVERY_KEY":        {kind: actionAsync},
+	"envkey/client/REDEEM_RECOVERY_KEY":      {kind: actionAsync},
+	"envkey/client/CREATE_CLI_USER":          {kind: actionAsync},
+	"envkey/client/EXPORT_ENVIRONMENT":       {kind: actionAsync},
+	"envkey/client/EXPORT_ORG":               {kind: actionAsync},
+	"envkey/client/REENCRYPT_ENVS":           {kind: actionAsync},
+	"envkey/client/IMPORT_ORG":               {kind: actionAsync},
 	// Import phase markers (importorg.go).
 	"envkey/api/STARTED_ORG_IMPORT":  {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/FINISHED_ORG_IMPORT": {kind: actionAsync, loggableType: "orgAction", graphAction: true},
@@ -531,8 +534,17 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		successPayload, actionErr = store.reencryptEnvs(accountID, clientID, payload, client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
 	case actionImportOrg:
+		failureDiffs = true // importOrgError/importOrgStatus are set on failure
 		successPayload, actionErr = store.importOrg(accountID, clientID, payload, client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
+	case actionCreateExternalAuthSessionForLogin:
+		failureDiffs = true // startingExternalAuthSessionError
+		actionErr = store.createExternalAuthSessionForLogin(accountID, clientID, payload, client, s.api, s.backgroundStateUpdate)
+		resultAction = successAction(actionType, action, nil)
+	case actionCreateExternalAuthSessionForInvite:
+		failureDiffs = true // startingExternalAuthSessionInviteError
+		actionErr = store.createExternalAuthSessionForInvite(clientID, payload, client, s.api, s.backgroundStateUpdate)
+		resultAction = successAction(actionType, action, nil)
 	case actionRegister:
 		successPayload, actionErr = store.register(clientID, payload, client, s.api)
 		if actionErr == nil {
@@ -571,7 +583,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 					"type":    actionType,
 					"payload": payload,
 				}},
-				"payload": clientError(actionErr),
+				"payload": failurePayload(actionErr),
 			},
 			"diffs": []any{},
 		}
@@ -634,6 +646,15 @@ func successAction(actionType string, action map[string]any, payload any) map[st
 			"payload": action["payload"],
 		}},
 		"payload": payload,
+	}
+}
+
+// backgroundStateUpdate persists state changed outside a dispatch and tells
+// open UIs to refetch it (the TS background dispatch pushes socket diffs).
+func (s *Server) backgroundStateUpdate() {
+	s.persister.notify()
+	if s.ws != nil {
+		s.ws.broadcast(map[string]any{"type": "update"})
 	}
 }
 

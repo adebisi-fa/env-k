@@ -28,6 +28,8 @@ type fakeAPI struct {
 
 	unauthPayload map[string]any
 	unauthErr     error
+	unauthCalls   []string
+	unauthHook    func(actionType string, payload any) (map[string]any, error)
 	perAction     map[string]map[string]any
 
 	updatePayload  map[string]any
@@ -97,11 +99,27 @@ func (f *fakeAPI) postActionWithAuthAtHost(store *stateStore, hostURL, actionTyp
 
 func (f *fakeAPI) postUnauthAction(store *stateStore, actionType string, payload any, client any, loggableTypes []string) (map[string]any, error) {
 	f.calls = append(f.calls, actionType)
+	f.unauthCalls = append(f.unauthCalls, actionType)
 	f.unauthPayload = asMap(payload)
+	if f.unauthHook != nil {
+		if res, err := f.unauthHook(actionType, payload); res != nil || err != nil {
+			return res, err
+		}
+	}
+	if canned, ok := f.perAction[actionType]; ok {
+		return canned, nil
+	}
 	if f.unauthErr != nil {
 		return nil, f.unauthErr
 	}
 	return f.proxy, nil
+}
+
+// postUnauthActionAtHost is the explicit-host variant (external auth sessions
+// resolve their host from the account record or the invite token).
+func (f *fakeAPI) postUnauthActionAtHost(store *stateStore, hostURL, actionType string, payload any, client any, loggableTypes []string) (map[string]any, error) {
+	f.lastHost = hostURL
+	return f.postUnauthAction(store, actionType, payload, client, loggableTypes)
 }
 
 var errUnknownAPI = &apiError{Message: "unexpected API action"}
