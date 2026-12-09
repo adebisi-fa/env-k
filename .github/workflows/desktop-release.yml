@@ -137,7 +137,11 @@ jobs:
           cache: npm
 
       - name: Install Node dependencies
-        run: npm ci
+        run: |
+          npm ci
+          # The UI bundle resolves typestyle/zxcvbn/babel-loader from the
+          # public/app workspace (same install as web-ui-release and Docker).
+          (cd public/app && npm ci --legacy-peer-deps)
 
       # tauri.conf.json has no beforeBuildCommand; frontendDist is assembled
       # here instead (webpack 4 needs the legacy OpenSSL provider on Node 17+).
