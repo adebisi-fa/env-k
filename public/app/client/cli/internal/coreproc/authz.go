@@ -239,8 +239,88 @@ var envMetaOnlyPermissions = map[string]bool{
 	"read_branches_meta": true,
 }
 
+// appRoleResolver resolves an app role for an actor (user or accessParams).
+type appRoleResolver func(appID string) *Obj
+
+// AccessParams is Model.AccessParams: the invite/device-grant access a new
+// keyable will have before it exists as a graph user.
+type AccessParams struct {
+	OrgRoleID        string
+	AppUserGrants    []AccessGrant
+	HasAppUserGrants bool
+	UserGroupIDs     []string
+}
+
+// AccessGrant is one invite app grant.
+type AccessGrant struct {
+	AppID     string
+	AppRoleID string
+}
+
 // EnvPermissions mirrors graph.getEnvironmentPermissions for user accounts.
 func (g Graph) EnvPermissions(userID, environmentID string) map[string]bool {
+	return g.envPermissionsWith(g.userOrgRoleID(userID), func(appID string) *Obj {
+		return g.AppRoleForUser(appID, userID)
+	}, environmentID)
+}
+
+// EnvPermissionsForAccess mirrors getEnvironmentPermissions with accessParams.
+func (g Graph) EnvPermissionsForAccess(access AccessParams, environmentID string) map[string]bool {
+	return g.envPermissionsWith(access.OrgRoleID, func(appID string) *Obj {
+		return g.AppRoleForAccess(access, appID)
+	}, environmentID)
+}
+
+// AppRoleForAccess mirrors getAppRoleForUserOrInvitee(accessParams): the
+// org role's auto app role, then explicit app grants, then user-group grants.
+// Like TS, an accessParams object that carries appUserGrants (even empty)
+// does not fall through to the userGroupIds branch.
+func (g Graph) AppRoleForAccess(access AccessParams, appID string) *Obj {
+	if role, ok := g[access.OrgRoleID]; ok && role.Type == TypeOrgRole && role.AutoAppRoleID != "" {
+		if appRole, ok := g[role.AutoAppRoleID]; ok && appRole.Type == TypeAppRole {
+			copy := appRole
+			return &copy
+		}
+	}
+	if access.HasAppUserGrants {
+		for _, grant := range access.AppUserGrants {
+			if grant.AppID != appID || grant.AppRoleID == "" {
+				continue
+			}
+			if appRole, ok := g[grant.AppRoleID]; ok && appRole.Type == TypeAppRole {
+				copy := appRole
+				return &copy
+			}
+		}
+		return nil
+	}
+	var best *Obj
+	bestOrder := int64(0)
+	for _, aug := range g.ordered(TypeAppUserGroup) {
+		if aug.AppID != appID || aug.DeletedAt != 0 || aug.AppRoleID == "" {
+			continue
+		}
+		if !containsID(access.UserGroupIDs, aug.UserGroupID) {
+			continue
+		}
+		appRole, ok := g[aug.AppRoleID]
+		if !ok || appRole.Type != TypeAppRole {
+			continue
+		}
+		order := appRole.CreatedAt
+		if appRole.OrderIndex != nil {
+			order = *appRole.OrderIndex
+		}
+		if best == nil || order < bestOrder {
+			copy := appRole
+			best = &copy
+			bestOrder = order
+		}
+	}
+	return best
+}
+
+func (g Graph) envPermissionsWith(orgRoleID string, appRoleFor appRoleResolver, environmentID string) map[string]bool {
 	env, ok := g[environmentID]
 	if !ok || env.Type != TypeEnvironment {
 		return map[string]bool{}
@@ -253,13 +333,13 @@ func (g Graph) EnvPermissions(userID, environmentID string) map[string]bool {
 	var perms map[string]bool
 	switch parent.Type {
 	case TypeApp:
-		appRole := g.AppRoleForUser(parent.ID, userID)
+		appRole := appRoleFor(parent.ID)
 		if appRole == nil {
 			return map[string]bool{}
 		}
 		perms = g.appRoleEnvPermissions(*appRole, env.EnvironmentRoleID)
 	case TypeBlock:
-		orgPerms := g.OrgPermissions(g.userOrgRoleID(userID))
+		orgPerms := g.OrgPermissions(orgRoleID)
 		switch {
 		case orgPerms["blocks_write_envs_all"]:
 			perms = envFullPermissions
@@ -271,7 +351,7 @@ func (g Graph) EnvPermissions(userID, environmentID string) map[string]bool {
 				}
 			}
 		case orgPerms["blocks_write_envs_permitted"]:
-			perms = g.connectedBlockPermissions(parent.ID, userID, env.EnvironmentRoleID)
+			perms = g.connectedBlockPermissionsWith(parent.ID, env.EnvironmentRoleID, appRoleFor)
 		default:
 			perms = map[string]bool{}
 		}
@@ -326,6 +406,9 @@ func (g Graph) EnvPermissions(userID, environmentID string) map[string]bool {
 	return perms
 }
 
+// UserOrgRoleID exports userOrgRoleID for the invite/grant wrapping paths.
+func (g Graph) UserOrgRoleID(userID string) string { return g.userOrgRoleID(userID) }
+
 func (g Graph) userOrgRoleID(userID string) string {
 	if user := g.OrgUser(userID); user != nil {
 		return user.OrgRoleID
@@ -373,6 +456,12 @@ func (g Graph) appRoleEnvPermissions(appRole Obj, environmentRoleID string) map[
 // connectedBlockPermissions mirrors the intersection logic for org roles that
 // can only write permitted block environments.
 func (g Graph) connectedBlockPermissions(blockID, userID, environmentRoleID string) map[string]bool {
+	return g.connectedBlockPermissionsWith(blockID, environmentRoleID, func(appID string) *Obj {
+		return g.AppRoleForUser(appID, userID)
+	})
+}
+
+func (g Graph) connectedBlockPermissionsWith(blockID, environmentRoleID string, appRoleFor appRoleResolver) map[string]bool {
 	connected := map[string]bool{}
 	for _, app := range g.ConnectedAppsForBlock(blockID) {
 		connected[app.ID] = true
@@ -385,7 +474,11 @@ func (g Graph) connectedBlockPermissions(blockID, userID, environmentRoleID stri
 			if env.IsSub || env.EnvironmentRoleID != environmentRoleID {
 				continue
 			}
-			appPerms := g.EnvPermissions(userID, env.ID)
+			appRole := appRoleFor(appID)
+			appPerms := map[string]bool{}
+			if appRole != nil {
+				appPerms = g.appRoleEnvPermissions(*appRole, env.EnvironmentRoleID)
+			}
 			envWrite := map[string]bool{}
 			envRead := map[string]bool{}
 			for p := range appPerms {
@@ -891,4 +984,44 @@ func (g Graph) CliUsersSortedByName() []Obj {
 		return out[i].ID < out[j].ID
 	})
 	return out
+}
+
+// EnvParentPermissionsForAccess mirrors getEnvParentPermissions with
+// accessParams (invite/device-grant key wrapping).
+func (g Graph) EnvParentPermissionsForAccess(access AccessParams, envParentID string) map[string]bool {
+	parent, ok := g[envParentID]
+	if !ok {
+		return map[string]bool{}
+	}
+	if parent.Type == TypeApp {
+		if appRole := g.AppRoleForAccess(access, parent.ID); appRole != nil {
+			return g.AppPermissions(appRole.ID)
+		}
+		return map[string]bool{}
+	}
+	if parent.Type == TypeBlock {
+		var perms map[string]bool
+		first := true
+		for _, app := range g.ConnectedAppsForBlock(parent.ID) {
+			appPerms := map[string]bool{}
+			if appRole := g.AppRoleForAccess(access, app.ID); appRole != nil {
+				appPerms = g.AppPermissions(appRole.ID)
+			}
+			if first {
+				perms = appPerms
+				first = false
+				continue
+			}
+			for p := range perms {
+				if !appPerms[p] {
+					delete(perms, p)
+				}
+			}
+		}
+		if perms == nil {
+			return map[string]bool{}
+		}
+		return perms
+	}
+	return map[string]bool{}
 }

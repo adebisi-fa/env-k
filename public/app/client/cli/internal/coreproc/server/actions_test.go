@@ -62,7 +62,8 @@ func (f *fakeAPI) postAPIAction(store *stateStore, accountID, actionType string,
 		"envkey/api/DELETE_APP", "envkey/api/DELETE_APP_USER_GROUP", "envkey/api/DELETE_ENVIRONMENT",
 		"envkey/api/DELETE_GROUP", "envkey/api/DELETE_GROUP_MEMBERSHIP", "envkey/api/DISCONNECT_BLOCK",
 		"envkey/api/REMOVE_APP_ACCESS", "envkey/api/BULK_GRAPH_ACTION", "envkey/api/RBAC_UPDATE_ENVIRONMENT_ROLE",
-		"envkey/api/GENERATE_KEY", "envkey/api/CREATE_SERVER", "envkey/api/CREATE_LOCAL_KEY":
+		"envkey/api/GENERATE_KEY", "envkey/api/CREATE_SERVER", "envkey/api/CREATE_LOCAL_KEY",
+		"envkey/api/CREATE_RECOVERY_KEY":
 		if f.proxyErr != nil {
 			return nil, f.proxyErr
 		}

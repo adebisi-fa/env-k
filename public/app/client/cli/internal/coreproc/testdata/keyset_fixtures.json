@@ -1,5 +1,220 @@
 {
   "now": 1000,
+  "accessPermissions": {
+    "grantDev": {
+      "env-dev": [
+        "read",
+        "read_branches",
+        "read_branches_history",
+        "read_branches_inherits",
+        "read_branches_meta",
+        "read_history",
+        "read_inherits",
+        "read_meta",
+        "write"
+      ],
+      "env-prod": [
+        "read_branches_inherits",
+        "read_branches_meta",
+        "read_inherits",
+        "read_meta"
+      ],
+      "env-custom": [
+        "read",
+        "read_branches",
+        "read_branches_history",
+        "read_branches_inherits",
+        "read_branches_meta",
+        "read_history",
+        "read_inherits",
+        "read_meta"
+      ],
+      "env-dev-sub": [
+        "read",
+        "read_history",
+        "read_inherits",
+        "read_meta"
+      ],
+      "benv-dev": [
+        "read",
+        "read_branches",
+        "read_branches_history",
+        "read_branches_inherits",
+        "read_branches_meta",
+        "read_history",
+        "read_inherits",
+        "read_meta",
+        "write"
+      ],
+      "b2env-dev": [
+        "read",
+        "read_branches",
+        "read_branches_history",
+        "read_branches_inherits",
+        "read_branches_meta",
+        "read_history",
+        "read_inherits",
+        "read_meta",
+        "write"
+      ]
+    },
+    "viaUserGroup": {
+      "env-dev": [
+        "read",
+        "read_branches",
+        "read_branches_history",
+        "read_branches_inherits",
+        "read_branches_meta",
+        "read_history",
+        "read_inherits",
+        "read_meta",
+        "write"
+      ],
+      "env-prod": [
+        "read_branches_inherits",
+        "read_branches_meta",
+        "read_inherits",
+        "read_meta"
+      ],
+      "env-custom": [
+        "read",
+        "read_branches",
+        "read_branches_history",
+        "read_branches_inherits",
+        "read_branches_meta",
+        "read_history",
+        "read_inherits",
+        "read_meta"
+      ],
+      "env-dev-sub": [
+        "read",
+        "read_history",
+        "read_inherits",
+        "read_meta"
+      ],
+      "benv-dev": [
+        "read",
+        "read_branches",
+        "read_branches_history",
+        "read_branches_inherits",
+        "read_branches_meta",
+        "read_history",
+        "read_inherits",
+        "read_meta",
+        "write"
+      ],
+      "b2env-dev": [
+        "read",
+        "read_branches",
+        "read_branches_history",
+        "read_branches_inherits",
+        "read_branches_meta",
+        "read_history",
+        "read_inherits",
+        "read_meta",
+        "write"
+      ]
+    },
+    "ownerOnly": {
+      "env-dev": [],
+      "env-prod": [],
+      "env-custom": [],
+      "env-dev-sub": [],
+      "benv-dev": [
+        "read",
+        "read_branches",
+        "read_branches_history",
+        "read_branches_inherits",
+        "read_branches_meta",
+        "read_history",
+        "read_inherits",
+        "read_meta",
+        "write",
+        "write_branches"
+      ],
+      "b2env-dev": [
+        "read",
+        "read_branches",
+        "read_branches_history",
+        "read_branches_inherits",
+        "read_branches_meta",
+        "read_history",
+        "read_inherits",
+        "read_meta",
+        "write",
+        "write_branches"
+      ]
+    },
+    "grantAdmin": {
+      "env-dev": [
+        "read",
+        "read_branches",
+        "read_branches_history",
+        "read_branches_inherits",
+        "read_branches_meta",
+        "read_history",
+        "read_inherits",
+        "read_meta",
+        "write",
+        "write_branches"
+      ],
+      "env-prod": [
+        "read",
+        "read_branches",
+        "read_branches_history",
+        "read_branches_inherits",
+        "read_branches_meta",
+        "read_history",
+        "read_inherits",
+        "read_meta",
+        "write",
+        "write_branches"
+      ],
+      "env-custom": [
+        "read",
+        "read_branches",
+        "read_branches_history",
+        "read_branches_inherits",
+        "read_branches_meta",
+        "read_history",
+        "read_inherits",
+        "read_meta",
+        "write",
+        "write_branches"
+      ],
+      "env-dev-sub": [
+        "read",
+        "read_history",
+        "read_inherits",
+        "read_meta",
+        "write"
+      ],
+      "benv-dev": [
+        "read",
+        "read_branches",
+        "read_branches_history",
+        "read_branches_inherits",
+        "read_branches_meta",
+        "read_history",
+        "read_inherits",
+        "read_meta",
+        "write",
+        "write_branches"
+      ],
+      "b2env-dev": [
+        "read",
+        "read_branches",
+        "read_branches_history",
+        "read_branches_inherits",
+        "read_branches_meta",
+        "read_history",
+        "read_inherits",
+        "read_meta",
+        "write",
+        "write_branches"
+      ]
+    }
+  },
   "groupScopes": {
     "membershipOrgUser": {
       "envParentIds": [

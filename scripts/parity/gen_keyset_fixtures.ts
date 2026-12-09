@@ -27,6 +27,7 @@ import {
   getOrgAccessScopeForGroupMembers,
   getOrgAccessScopeForGroupMembership,
 } from "../../public/app/core/src/lib/graph/groups";
+import { getEnvironmentPermissions } from "../../public/app/core/src/lib/graph/permissions";
 
 const NOW = 1000;
 
@@ -362,8 +363,31 @@ const groupScopes = {
   membersBlock: getOrgAccessScopeForGroupMembers(graph, "block-group-1"),
 };
 
+const accessCases: Record<string, any> = {
+  grantDev: {
+    orgRoleId: "role-basic",
+    appUserGrants: [{ appId: "app-1", appRoleId: "approle-dev" }],
+  },
+  viaUserGroup: { orgRoleId: "role-basic", userGroupIds: ["group-1"] },
+  ownerOnly: { orgRoleId: "role-owner" },
+  grantAdmin: {
+    orgRoleId: "role-basic",
+    appUserGrants: [{ appId: "app-1", appRoleId: "approle-admin" }],
+  },
+};
+const accessPermissionEnvs = ["env-dev", "env-prod", "env-custom", "env-dev-sub", "benv-dev", "b2env-dev"];
+const accessPermissions: Record<string, any> = {};
+for (const [caseName, accessParams] of Object.entries(accessCases)) {
+  accessPermissions[caseName] = {};
+  for (const envId of accessPermissionEnvs) {
+    const perms = getEnvironmentPermissions(graph, envId, undefined, accessParams as any);
+    accessPermissions[caseName][envId] = Array.from(perms).sort();
+  }
+}
+
 const fixture = {
   now: NOW,
+  accessPermissions,
   groupScopes: Object.fromEntries(
     Object.entries(groupScopes).map(([name, scope]) => [name, serializeScope(scope)])
   ),

@@ -10,17 +10,19 @@ import (
 	"encoding/json"
 	"os"
 	"sort"
+	"strings"
 	"testing"
 )
 
 type keySetFixture struct {
-	Now            int64                      `json:"now"`
-	Graph          json.RawMessage            `json:"graph"`
-	Scopes         map[string]json.RawMessage `json:"scopes"`
-	GroupScopes    map[string]any             `json:"groupScopes"`
-	Current        map[string]any             `json:"current"`
-	GrantDiff      map[string]any             `json:"grantDiff"`
-	RevocationDiff map[string]any             `json:"revocationDiff"`
+	Now               int64                          `json:"now"`
+	Graph             json.RawMessage                `json:"graph"`
+	Scopes            map[string]json.RawMessage     `json:"scopes"`
+	GroupScopes       map[string]any                 `json:"groupScopes"`
+	AccessPermissions map[string]map[string][]string `json:"accessPermissions"`
+	Current           map[string]any                 `json:"current"`
+	GrantDiff         map[string]any                 `json:"grantDiff"`
+	RevocationDiff    map[string]any                 `json:"revocationDiff"`
 }
 
 func loadKeySetFixture(t *testing.T) keySetFixture {
@@ -242,6 +244,48 @@ func TestGroupAccessScopesMatchTS(t *testing.T) {
 		}
 		if gotJSON, wantJSON := normalizeScopeJSON(t, scopeToFixtureJSON(c.got)), normalizeScopeJSON(t, want); gotJSON != wantJSON {
 			t.Fatalf("scope %s mismatch\n got: %s\nwant: %s", c.name, gotJSON, wantJSON)
+		}
+	}
+}
+
+// TestAccessParamsPermissionsMatchesTS: getEnvironmentPermissions with
+// invite accessParams (explicit app grants, user-group grants, org-role only)
+// must match the TS oracle — this drives the invite/device-grant key wrapping.
+func TestAccessParamsPermissionsMatchesTS(t *testing.T) {
+	fixture := loadKeySetFixture(t)
+	var graph Graph
+	if err := json.Unmarshal(fixture.Graph, &graph); err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]AccessParams{
+		"grantDev": {
+			OrgRoleID: "role-basic", HasAppUserGrants: true,
+			AppUserGrants: []AccessGrant{{AppID: "app-1", AppRoleID: "approle-dev"}},
+		},
+		"viaUserGroup": {OrgRoleID: "role-basic", UserGroupIDs: []string{"group-1"}},
+		"ownerOnly":    {OrgRoleID: "role-owner"},
+		"grantAdmin": {
+			OrgRoleID: "role-basic", HasAppUserGrants: true,
+			AppUserGrants: []AccessGrant{{AppID: "app-1", AppRoleID: "approle-admin"}},
+		},
+	}
+	for caseName, access := range cases {
+		expected, ok := fixture.AccessPermissions[caseName]
+		if !ok {
+			t.Fatalf("fixture has no access case %q", caseName)
+		}
+		for envID, wantPerms := range expected {
+			got := graph.EnvPermissionsForAccess(access, envID)
+			gotList := make([]string, 0, len(got))
+			for perm := range got {
+				gotList = append(gotList, perm)
+			}
+			sort.Strings(gotList)
+			want := append([]string{}, wantPerms...)
+			sort.Strings(want)
+			if strings.Join(gotList, ",") != strings.Join(want, ",") {
+				t.Fatalf("%s/%s: got %v, want %v", caseName, envID, gotList, want)
+			}
 		}
 	}
 }
