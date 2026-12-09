@@ -57,6 +57,16 @@ fi
 echo "building the Go binary"
 (cd "$CLI_DIR" && CGO_ENABLED=0 "$GO_BIN" build -o "$CLI_DIR/envk" .)
 
+# The docs site serves the docker bundle as committed bytes; regenerate and
+# compare so a deploy/ change without a sync fails here, not on the live site.
+echo "checking the served docker bundle is in sync with deploy/docker"
+_b=$(mktemp -d); trap 'rm -rf "$_b"' EXIT
+"$HERE/sync_docker_bundle.sh" "$_b" >/dev/null
+cmp -s "$_b/envk-docker_latest.tar.gz" "$ROOT/docs-site/public/docker/envk-docker_latest.tar.gz" \
+  || die "docs-site/public/docker/envk-docker_latest.tar.gz is stale; run scripts/sync_docker_bundle.sh"
+cmp -s "$_b/build.sh" "$ROOT/docs-site/public/docker/build.sh" \
+  || die "docs-site/public/docker/build.sh is stale; run scripts/sync_docker_bundle.sh"
+
 echo "bringing up the parity stack"
 "$HERE/parity/up.sh" >/dev/null
 docker exec -i envkey_community_mysql8 mysql envkey_development_community \

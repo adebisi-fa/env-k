@@ -18,6 +18,18 @@ host.
 Everything lives in [`deploy/docker/`](https://github.com/adebisi-fa/env-k/tree/main/deploy/docker):
 `compose.yaml`, `Dockerfile.server`, `Dockerfile.web`, and `.env.example`.
 
+No repo checkout needed: the same files ship as a bundle, and
+[`build.sh`](https://env-k.dev/docker/build.sh) fetches + extracts + builds
+around it:
+
+```bash
+curl -fsSL https://env-k.dev/docker/build.sh | bash -s -- <server|web-ui|compose>
+```
+
+The bundle carries exactly what the builds need — the Dockerfiles,
+`compose.yaml`, `.env.example`, and the two minisign public keys they verify
+release artifacts against.
+
 <Aside type="note" title="Images pull signed releases">
 
 The build fetches the newest `server-v*` / `web-ui-v*` release artifacts and
@@ -36,13 +48,17 @@ environment.
 ## 1. Compose quickstart (bundled MySQL)
 
 The simplest full stack: MySQL 8.4, one-shot migrations, and the API server
-(which also serves the UI at `/ui/`).
+(which also serves the UI at `/ui/`). No clone, no repo:
 
 ```bash
-git clone https://github.com/adebisi-fa/env-k && cd env-k/deploy/docker
-cp .env.example .env
-$EDITOR .env   # MYSQL_ROOT_PASSWORD, DATABASE_PASSWORD, COMMUNITY_AUTH_HASH
-docker compose up -d --build
+curl -fsSL https://env-k.dev/docker/build.sh | bash -s -- compose
+```
+
+That fetches the bundle into `./docker`, seeds `.env` from `.env.example`, and
+tells you what to edit. Fill in the passwords and `COMMUNITY_AUTH_HASH`, then:
+
+```bash
+cd docker && docker compose up -d --build
 ```
 
 Verify:
@@ -66,8 +82,7 @@ entirely. The image is the release binary plus the UI bundle; the database is
 just a DSN.
 
 ```bash
-cd env-k   # repo checkout, for the Dockerfiles + public keys
-docker build -f deploy/docker/Dockerfile.server -t envk-server .
+curl -fsSL https://env-k.dev/docker/build.sh | bash -s -- server
 
 # one-shot migrations (safe to retry; same image, different entrypoint)
 docker run --rm --entrypoint "" \
@@ -104,6 +119,8 @@ UI at `/ui/`.
 ```bash
 docker compose --profile web up -d --build
 # serves the packaged UI on http://127.0.0.1:8080
+# (no compose dir? curl -fsSL https://env-k.dev/docker/build.sh | bash -s -- web-ui,
+#  then docker run -p 127.0.0.1:8080:8080 envk-web)
 ```
 
 <Aside type="note" title="Pairing">
@@ -146,12 +163,13 @@ recovery tokens. Without them the server boots with email disabled — see
 
 ## Upgrade
 
-Compose path — the migrate service re-runs first; the server waits for it:
+Compose path — from the directory containing `docker/` (the quickstart's
+extraction point). The re-fetch overwrites the build files, keeps your `.env`,
+and — since it is configured — rebuilds and restarts; the migrate service
+re-runs first and the server waits for it:
 
 ```bash
-git pull
-docker compose build
-docker compose up -d
+curl -fsSL https://env-k.dev/docker/build.sh | bash -s -- compose
 ```
 
 Server-only path: rebuild the image, run the `migrate` one-shot, then
