@@ -83,8 +83,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Same apt set as the local dev host (task 2.x reports), plus minisign
-      # (fetch_sidecars.sh verifies signatures) and patchelf (AppImage bundling).
+      # Same apt set as the local dev host (task 2.x reports), plus patchelf
+      # (AppImage bundling). minisign is not needed here: both sidecars are
+      # built from this checkout, and updater signing uses `tauri signer`.
       - name: Install Linux system dependencies
         if: runner.os == 'Linux'
         run: |
@@ -92,15 +93,7 @@ jobs:
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev \
             libssl-dev libayatana-appindicator3-dev librsvg2-dev \
-            patchelf minisign
-
-      - name: Install minisign (macOS)
-        if: runner.os == 'macOS'
-        run: brew install minisign
-
-      - name: Install minisign (Windows)
-        if: runner.os == 'Windows'
-        run: choco install minisign --no-progress -y
+            patchelf
 
       - uses: dtolnay/rust-toolchain@stable
         with:
