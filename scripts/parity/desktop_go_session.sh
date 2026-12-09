@@ -41,6 +41,7 @@ CORE_PID=""
 APP_PID=""
 PROBE_PID=""
 XVFB_PID=""
+FRONTEND_PID=""
 STARTED_XVFB=0
 MOVED_TS=()
 CLEANED=0
@@ -68,6 +69,26 @@ esac
 mkdir -p "$OUT" "$OUT/bin" "$HOME_DIR"
 OUT=$(cd "$OUT" && pwd)
 SIDECAR_BAK="$OUT/envk-cli.ts.bak"
+
+# The debug app's devUrl is 127.0.0.1:1430 (src-tauri/frontend-dist). Serve it
+# here if nothing already is, so the session is self-contained; cleanup stops
+# only a server this script started.
+if curl -fsS --max-time 1 http://127.0.0.1:1430/ >/dev/null 2>&1; then
+  echo "using the UI server already on 127.0.0.1:1430"
+else
+  python3 -m http.server 1430 --bind 127.0.0.1 \
+    --directory "$REPO/src-tauri/frontend-dist" > "$OUT/frontend.log" 2>&1 &
+  FRONTEND_PID=$!
+  for _ in $(seq 1 30); do
+    curl -fsS --max-time 1 http://127.0.0.1:1430/ >/dev/null 2>&1 && break
+    sleep 0.1
+  done
+  curl -fsS --max-time 1 http://127.0.0.1:1430/ >/dev/null 2>&1 || {
+    echo "could not start the UI server on 127.0.0.1:1430" >&2
+    exit 1
+  }
+  echo "started UI server on 127.0.0.1:1430 (pid $FRONTEND_PID)"
+fi
 
 assert_ports_free() {
   if ss -ltn 2>/dev/null | awk 'NR > 1 {print $4}' \
@@ -113,8 +134,13 @@ cleanup() {
     done
   fi
   pkill -f "$SIDECAR core serve" 2>/dev/null
-  # 3. Session helpers.
+  # 3. Session helpers and the UI server this script started.
   [ -n "$PROBE_PID" ] && kill "$PROBE_PID" 2>/dev/null
+  if [ -n "$FRONTEND_PID" ]; then
+    kill "$FRONTEND_PID" 2>/dev/null
+    wait "$FRONTEND_PID" 2>/dev/null
+    FRONTEND_PID=""
+  fi
   # 4. Xvfb only if this script started it.
   if [ "$STARTED_XVFB" = 1 ] && [ -n "$XVFB_PID" ]; then
     kill "$XVFB_PID" 2>/dev/null
