@@ -335,6 +335,10 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	var resultAction map[string]any
 	var successPayload any
 	var actionErr error
+	// resultAccountID is the account the success-state snapshot is computed
+	// for: TS successAccountIdFn (REGISTER) rebinds the dispatch context to
+	// the new account, so its graph/trustedRoot land in the response diffs.
+	resultAccountID := accountID
 	// failureDiffs marks actions whose producers mutated state on the failure
 	// path; their error maps/spinner clears ship as response diffs (TS pushes
 	// them over the WS; the Go UI only sees state through the response).
@@ -422,6 +426,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		resultAction = successAction(actionType, action, successPayload)
 	case actionRegister:
 		successPayload, actionErr = store.register(clientID, payload, client, s.api)
+		if actionErr == nil {
+			resultAccountID = asString(asMap(successPayload)["userId"])
+		}
 		resultAction = successAction(actionType, action, successPayload)
 	case actionCreateSession:
 		successPayload, actionErr = store.createSession(accountID, clientID, payload, client, s.api)
@@ -467,8 +474,8 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Success actions also move lastActiveAt/accountLastActiveAt.
-	store.touch(accountID, clientID, nowMillis())
-	after := store.snapshot(clientID, accountID)
+	store.touch(resultAccountID, clientID, nowMillis())
+	after := store.snapshot(clientID, resultAccountID)
 	diffs := createPatch(before, after)
 
 	response := map[string]any{"success": true, "resultAction": resultAction}

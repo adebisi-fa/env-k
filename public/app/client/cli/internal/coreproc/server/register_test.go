@@ -163,3 +163,34 @@ func numberIntOrZero(v any) int64 {
 	n, _ := numberInt(v)
 	return n
 }
+
+// TestRegisterHTTPResponseCarriesNewAccount: successAccountIdFn semantics —
+// the response diffs must include the new account's graph/trustedRoot.
+func TestRegisterHTTPResponseCarriesNewAccount(t *testing.T) {
+	f := newTestFixture(t)
+	f.store.proc["orgUserAccounts"] = map[string]any{}
+	delete(f.store.proc, "defaultAccountId")
+	f.api.proxy = registerResponse()
+	body := `{"action":{"type":"envkey/client/REGISTER","payload":{"hostType":"cloud","org":{"name":"New Org"},"user":{"email":"new@test"},"device":{"name":"d"},"provider":"email","emailVerificationToken":"evt"}},"context":{"clientId":"c1"}}`
+	rec := runAction(t, f, body)
+	if rec.Code != 200 {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var res map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := res["success"].(bool); !ok {
+		t.Fatalf("response = %v", res)
+	}
+	sawGraph := false
+	for _, raw := range asSlice(res["diffs"]) {
+		path := asString(asMap(raw)["path"])
+		if path == "/graph" || strings.HasPrefix(path, "/graph/") {
+			sawGraph = true
+		}
+	}
+	if !sawGraph {
+		t.Fatalf("register diffs must create the new account graph: %v", res["diffs"])
+	}
+}
