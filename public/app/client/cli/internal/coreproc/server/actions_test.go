@@ -30,10 +30,13 @@ type fakeAPI struct {
 	unauthErr     error
 
 	updatePayload map[string]any
+	lastPayload   map[string]any
+	proxyErr      error
 }
 
 func (f *fakeAPI) postAPIAction(store *stateStore, accountID, actionType string, payload any, client any, loggableTypes []string, graphUpdatedAt any, extraMeta map[string]any) (map[string]any, error) {
 	f.calls = append(f.calls, actionType)
+	f.lastPayload = asMap(payload)
 	switch actionType {
 	case "envkey/api/GET_SESSION":
 		return f.session, nil
@@ -49,7 +52,13 @@ func (f *fakeAPI) postAPIAction(store *stateStore, accountID, actionType string,
 		"envkey/api/RENAME_ORG", "envkey/api/UPDATE_ORG_SETTINGS", "envkey/api/DELETE_ORG",
 		"envkey/api/REMOVE_FROM_ORG", "envkey/api/FETCH_ORG_STATS", "envkey/api/CREATE_GROUP",
 		"envkey/api/GET_EXTERNAL_AUTH_PROVIDERS", "envkey/api/CLEAR_TOKEN", "envkey/api/RENAME_GROUP",
-		"envkey/api/CLOUD_BILLING_CHECK_V1_PENDING_UPGRADE":
+		"envkey/api/CLOUD_BILLING_CHECK_V1_PENDING_UPGRADE",
+		"envkey/api/DELETE_APP", "envkey/api/DELETE_APP_USER_GROUP", "envkey/api/DELETE_ENVIRONMENT",
+		"envkey/api/DELETE_GROUP", "envkey/api/DELETE_GROUP_MEMBERSHIP", "envkey/api/DISCONNECT_BLOCK",
+		"envkey/api/REMOVE_APP_ACCESS":
+		if f.proxyErr != nil {
+			return nil, f.proxyErr
+		}
 		return f.proxy, nil
 	}
 	return nil, errUnknownAPI

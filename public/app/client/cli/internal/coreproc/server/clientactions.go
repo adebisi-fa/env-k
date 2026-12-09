@@ -358,6 +358,15 @@ var proxiedActions = map[string]actionProducers{
 			s.proc["selfHostedUpgradesAvailable"] = map[string]any{}
 		},
 	},
+	// removeObjectProducers = objectStatusProducers("isRemoving","removeErrors")
+	// keyed by payload.id (lib/status.ts:25-60,138).
+	"envkey/api/DELETE_APP":              {status: &statusSpec{statusKey: "isRemoving", errorKey: "removeErrors", keyedBy: "id"}},
+	"envkey/api/DELETE_APP_USER_GROUP":   {status: &statusSpec{statusKey: "isRemoving", errorKey: "removeErrors", keyedBy: "id"}},
+	"envkey/api/DELETE_ENVIRONMENT":      {status: &statusSpec{statusKey: "isRemoving", errorKey: "removeErrors", keyedBy: "id"}},
+	"envkey/api/DELETE_GROUP":            {status: &statusSpec{statusKey: "isRemoving", errorKey: "removeErrors", keyedBy: "id"}},
+	"envkey/api/DELETE_GROUP_MEMBERSHIP": {status: &statusSpec{statusKey: "isRemoving", errorKey: "removeErrors", keyedBy: "id"}},
+	"envkey/api/DISCONNECT_BLOCK":        {status: &statusSpec{statusKey: "isRemoving", errorKey: "removeErrors", keyedBy: "id"}},
+	"envkey/api/REMOVE_APP_ACCESS":       {status: &statusSpec{statusKey: "isRemoving", errorKey: "removeErrors", keyedBy: "id"}},
 	"envkey/api/CLOUD_BILLING_CHECK_V1_PENDING_UPGRADE": {
 		status: &statusSpec{statusKey: "isCheckingV1PendingUpgrade", errorKey: "checkV1PendingUpgradeError"},
 		success: func(s *stateStore, _, _ string, _, res map[string]any) {

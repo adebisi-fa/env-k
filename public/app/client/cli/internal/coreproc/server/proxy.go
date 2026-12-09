@@ -38,6 +38,15 @@ func (s *stateStore) proxyGraphAction(accountID, actionType string, payload map[
 	}
 	var res map[string]any
 	var err error
+	if spec.envParams {
+		// handler.ts:534 payload = {...payload, ...envParams}; proposer actions
+		// always carry the config envelope, empty for revocations.
+		withEnvelope := map[string]any{"keys": map[string]any{}, "blobs": map[string]any{}}
+		for k, v := range payload {
+			withEnvelope[k] = v
+		}
+		payload = withEnvelope
+	}
 	if spec.unauthenticated {
 		res, err = api.postUnauthAction(s, actionType, payload, client, loggable)
 	} else {

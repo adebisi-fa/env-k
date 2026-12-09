@@ -30,6 +30,9 @@ type actionSpec struct {
 	loggableType2   string
 	graphAction     bool
 	unauthenticated bool
+	// envParams merges the proposer actions' (empty) config-envelope fields
+	// into the POST body: payload = {...payload, keys: {}, blobs: {}}.
+	envParams bool
 }
 
 // recordedActionSubset is the dispatch table for task 4.2. Anything else gets
@@ -160,6 +163,18 @@ var recordedActionSubset = map[string]actionSpec{
 	// CLOUD_BILLING_CHECK_V1_PENDING_UPGRADE: hostAction, unauthenticated
 	// (billing.ts:159-171) with status producers.
 	"envkey/api/CLOUD_BILLING_CHECK_V1_PENDING_UPGRADE": {kind: actionAsync, loggableType: "hostAction", unauthenticated: true},
+	// Revocation proposers (port-cli-to-go §7.3a): the graphProposer is
+	// local-only; revocations make the key-set diff empty, so the wire body is
+	// the payload plus an empty config envelope. Client-side rotation is not
+	// part of these actions (the server flags reencryptionRequiredAt and
+	// REENCRYPT_ENVS handles it).
+	"envkey/api/DELETE_APP":              {kind: actionAsync, loggableType: "orgAction", graphAction: true, envParams: true},
+	"envkey/api/DELETE_APP_USER_GROUP":   {kind: actionAsync, loggableType: "orgAction", graphAction: true, envParams: true},
+	"envkey/api/DELETE_ENVIRONMENT":      {kind: actionAsync, loggableType: "orgAction", graphAction: true, envParams: true},
+	"envkey/api/DELETE_GROUP":            {kind: actionAsync, loggableType: "orgAction", graphAction: true, envParams: true},
+	"envkey/api/DELETE_GROUP_MEMBERSHIP": {kind: actionAsync, loggableType: "orgAction", graphAction: true, envParams: true},
+	"envkey/api/DISCONNECT_BLOCK":        {kind: actionAsync, loggableType: "orgAction", graphAction: true, envParams: true},
+	"envkey/api/REMOVE_APP_ACCESS":       {kind: actionAsync, loggableType: "orgAction", graphAction: true, envParams: true},
 }
 
 func decodeRequestBody(raw []byte) (map[string]any, error) {
