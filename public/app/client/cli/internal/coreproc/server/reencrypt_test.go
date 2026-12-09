@@ -1,0 +1,83 @@
+package server
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/envkey/envkey/public/sdks/envkey-source/crypto"
+)
+
+func TestReencryptEnvsRotatesKeys(t *testing.T) {
+	f := ownerFixture(t)
+	// Give the account a changeset to re-encrypt.
+	oldEnvKey := asString(f.store.envEntry(testUserID, envComposite(testEnvID, "env"))["key"])
+	oldChangesetKey := asString(asMap(asMap(f.store.accountState(testUserID)["changesets"])[testEnvID])["key"])
+	if oldChangesetKey == "" {
+		t.Fatal("fixture must carry a changeset key")
+	}
+	asMap(asMap(f.store.accountState(testUserID)["changesets"])[testEnvID])["changesets"] = []any{
+		map[string]any{
+			"id": "cs-1", "createdAt": 5, "createdById": testUserID,
+			"actions": []any{map[string]any{"type": "envkey/client/UPDATE_ENTRY_VAL"}},
+			"message": "first",
+		},
+	}
+	f.api.perAction = map[string]map[string]any{
+		"envkey/api/REENCRYPT_ENVS": {"graphUpdatedAt": json.Number("190"), "diffs": []any{}},
+	}
+
+	if _, err := f.store.reencryptEnvs(testUserID, "c1", map[string]any{
+		"environmentIds": []any{testEnvID},
+	}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.api.calls[len(f.api.calls)-1]; got != "envkey/api/REENCRYPT_ENVS" {
+		t.Fatalf("posted %q", got)
+	}
+	payload := f.api.lastPayload
+	newEnvKey := asString(f.store.envEntry(testUserID, envComposite(testEnvID, "env"))["key"])
+	if newEnvKey == "" || newEnvKey == oldEnvKey {
+		t.Fatalf("env key was not rotated: %q -> %q", oldEnvKey, newEnvKey)
+	}
+
+	// The wrapped env key decrypts to the new key.
+	parts := asMap(asMap(asMap(asMap(asMap(asMap(payload["keys"])["users"])[testUserID])["device-1"])[testAppID])["environments"])
+	wrapped := asMap(asMap(parts[testEnvID])["env"])
+	plainKey := decryptWith(t, wrapped, f.privkey, f.pubkey)
+	if plainKey != newEnvKey {
+		t.Fatalf("wrapped key = %q, want %q", plainKey, newEnvKey)
+	}
+
+	// The changeset blob is re-sealed under the new changeset key with the TS
+	// payload shape.
+	newChangesetKey := asString(asMap(asMap(f.store.accountState(testUserID)["changesets"])[testEnvID])["key"])
+	if newChangesetKey == "" || newChangesetKey == oldChangesetKey {
+		t.Fatalf("changeset key was not rotated")
+	}
+	blobs := asMap(asMap(asMap(payload["blobs"])[testAppID])["environments"])
+	csBlob := asMap(asMap(asMap(blobs[testEnvID])["changesetsById"])["cs-1"])
+	var sealed crypto.EncryptedData
+	sealed.Data = asString(asMap(csBlob["data"])["data"])
+	sealed.Nonce = asString(asMap(csBlob["data"])["nonce"])
+	plain, err := crypto.DecryptSymmetric(&sealed, []byte(newChangesetKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payloads []map[string]any
+	if err := json.Unmarshal(plain, &payloads); err != nil {
+		t.Fatal(err)
+	}
+	if len(payloads) != 1 || asString(payloads[0]["message"]) != "first" {
+		t.Fatalf("changeset payloads = %s", plain)
+	}
+	if asString(f.store.clientSlice("c1")["isReencryptingEnvs"]) != "" {
+		t.Fatal("isReencryptingEnvs must clear")
+	}
+}
+
+func TestReencryptEnvsRejectsBadPayload(t *testing.T) {
+	f := ownerFixture(t)
+	if _, err := f.store.reencryptEnvs(testUserID, "c1", map[string]any{}, nil, f.api); err == nil {
+		t.Fatal("empty environmentIds must fail")
+	}
+}
