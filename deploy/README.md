@@ -12,4 +12,4 @@ this tree holds the files they reference.
 | `web/` | Static-hosting pack for the UI bundle: `nginx.conf` (Docker) plus `vercel.json`, `netlify.toml`, `_redirects`, `_headers` for Vercel / Netlify / Cloudflare Pages / Surge. `scripts/build_web_dist.sh` produces the publishable `web-dist/`. |
 
 Signed binary releases (no containers) stay documented in
-[`docs/server-go-deploy.md`](../docs/server-go-deploy.md).
+[`docs/server-deploy.md`](../docs/server-deploy.md).

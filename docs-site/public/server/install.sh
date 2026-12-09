@@ -54,7 +54,7 @@ case "$(uname -m)" in
    ;;
 esac
 
-# The release matrix (scripts/release/build_server_go.sh TARGETS).
+# The release matrix (scripts/release/build_server.sh TARGETS).
 case "${PLATFORM}/${ARCH}" in
  linux/amd64|linux/arm64|darwin/amd64|darwin/arm64|windows/amd64)
    ;;

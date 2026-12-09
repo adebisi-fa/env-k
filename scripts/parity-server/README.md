@@ -51,7 +51,7 @@ live captures must also compare clean (determinism).
 For each cluster in `tasks.md`:
 1. Extend `capture.ts` with that cluster's request set (actions, REST routes, WS).
 2. Capture the TS baseline for it.
-3. Implement the cluster in `public/app/server-go`.
+3. Implement the cluster in `public/app/server`.
 4. Capture the same set from the Go server and run `compare.ts` → must be `PARITY OK`.
 5. Run the cluster's slice of the jest e2e suite (`public/app/tests`) against the Go server.
 
@@ -60,11 +60,11 @@ names with `--only a,b,c` so not-yet-ported routes don't fail the diff.
 
 ## Go server
 
-`public/app/server-go` (module `github.com/envkey/envkey/public/app/server-go`).
+`public/app/server` (module `github.com/envkey/envkey/public/app/server`).
 Run it and capture:
 
 ```bash
-(cd public/app/server-go && go build -o /tmp/envk-server .)
+(cd public/app/server && go build -o /tmp/envk-server .)
 /tmp/envk-server --port 3002
 npx ts-node scripts/parity-server/capture.ts --port 3002 --out scripts/parity-server/fixtures-go/
 ```
@@ -77,7 +77,7 @@ npx ts-node scripts/parity-server/compare.ts \
   --only health,db-health,root,action-invalid,action-missing-type,fetch-get,fetch-head,route-404
 ```
 
-`public/app/server-go/internal/server/server_test.go` mirrors these fixtures as
+`public/app/server/internal/server/server_test.go` mirrors these fixtures as
 fast `httptest` unit checks (no live server needed).
 
 ## e2e behavioral gate

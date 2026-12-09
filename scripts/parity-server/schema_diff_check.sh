@@ -14,7 +14,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CONTAINER="${CONTAINER:-envkey_schema_diff_mysql}"
 PORT="${PORT:-3315}"
 KEEP="${KEEP:-}"
-GO_BIN="${GO_BIN:-$ROOT/public/app/server-go}"
+GO_BIN="${GO_BIN:-$ROOT/public/app/server}"
 MIGRATIONS_DIR="$ROOT/public/app/api/runtimes/express/migrations"
 NODE_MODULES="$ROOT/node_modules"
 
