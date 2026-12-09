@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+
+# Installs the envk API server from the fork's signed release artifacts
+# (envk-server_<version>_<os>_<arch>.tar.gz, tag server-v<version>).
+# Canonical copy: served at https://env-k.dev/server/install.sh
+#
+# Overrides:
+#   ENVK_SERVER_BASE_URL  release download root, containing server-v<version>/
+#                         (default: the fork's GitHub Releases)
+#   ENVK_SERVER_VERSION   release version (default: 2.5.0, the current fork line)
+#   INSTALL_DIR           install target directory (default: /opt/envk-server)
+#
+# Verification is mandatory: the tarball signature is checked with the server
+# minisign key BEFORE anything is extracted. A missing minisign, a missing
+# signature or a bad signature aborts the install.
+#
+# The server does not run migrations at startup; the installer prints the
+# migrate + start steps at the end.
+
+set -e
+
+# Server key: signs every envk-server release artifact. Keep in sync with
+# minisign-server.pub at the repository root.
+SERVER_MINISIGN_PUBKEY=RWTf9lsdjEYnFf405Af4EEVw7Y1gvbNcyUiM/F3wkWuNwI+VO3IpZ/TU
+# Keep in sync with the server-v* release line.
+DEFAULT_VERSION=2.5.0
+DEFAULT_BASE_URL=https://github.com/adebisi-fa/env-k/releases/download
+
+PLATFORM=
+ARCH=
+
+TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/envk-server-install.XXXXXX")
+cleanup () {
+  rm -rf "$TMP_DIR"
+}
+trap cleanup EXIT
+
+case "$(uname -s)" in
+ Darwin)  PLATFORM='darwin' ;;
+ Linux)   PLATFORM='linux' ;;
+ CYGWIN*|MINGW*|MSYS*) PLATFORM='windows' ;;
+ *)
+   echo "Error: unsupported platform $(uname -s). Supported: Linux, macOS, Windows (git-bash)." >&2
+   exit 1
+   ;;
+esac
+
+case "$(uname -m)" in
+ x86_64|amd64) ARCH='amd64' ;;
+ arm64|aarch64) ARCH='arm64' ;;
+ *)
+   echo "Error: unsupported architecture $(uname -m). Supported: x86_64/amd64, arm64/aarch64." >&2
+   exit 1
+   ;;
+esac
+
+# The release matrix (scripts/release/build_server_go.sh TARGETS).
+case "${PLATFORM}/${ARCH}" in
+ linux/amd64|linux/arm64|darwin/amd64|darwin/arm64|windows/amd64)
+   ;;
+ *)
+   echo "Error: unsupported target ${PLATFORM}/${ARCH} in this release. Supported targets: linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64." >&2
+   exit 1
+   ;;
+esac
+
+BASE_URL=${ENVK_SERVER_BASE_URL:-$DEFAULT_BASE_URL}
+BASE_URL=${BASE_URL%/}
+VERSION=${ENVK_SERVER_VERSION:-$DEFAULT_VERSION}
+case "$VERSION" in
+  ''|*[!0-9A-Za-z.+-]*)
+    echo "Error: invalid version '$VERSION'." >&2
+    exit 1
+    ;;
+esac
+
+BINARY=envk-server
+[ "$PLATFORM" = 'windows' ] && BINARY=envk-server.exe
+ARTIFACT="envk-server_${VERSION}_${PLATFORM}_${ARCH}.tar.gz"
+URL="$BASE_URL/server-v$VERSION/$ARTIFACT"
+
+if ! command -v minisign > /dev/null 2>&1; then
+  echo "Error: minisign is not installed. Refusing to install an unverified artifact -- install minisign and re-run." >&2
+  exit 1
+fi
+
+echo "envk server $VERSION Quick Install"
+echo "Downloading $URL"
+if ! curl -fsSL -o "$TMP_DIR/$ARTIFACT" "$URL"; then
+  echo "Error: failed to download $URL -- has the server-v$VERSION release been published yet?" >&2
+  exit 1
+fi
+if ! curl -fsSL -o "$TMP_DIR/$ARTIFACT.minisig" "$URL.minisig"; then
+  echo "Error: failed to download $URL.minisig -- unsigned artifacts are refused." >&2
+  exit 1
+fi
+if ! minisign -Vm "$TMP_DIR/$ARTIFACT" -P "$SERVER_MINISIGN_PUBKEY"; then
+  echo "Error: $ARTIFACT signature invalid. Refusing to install." >&2
+  exit 1
+fi
+echo "$ARTIFACT verified"
+
+mkdir "$TMP_DIR/extract"
+tar -xzf "$TMP_DIR/$ARTIFACT" -C "$TMP_DIR/extract"
+if [ ! -f "$TMP_DIR/extract/$BINARY" ]; then
+  echo "Error: $ARTIFACT does not contain $BINARY." >&2
+  exit 1
+fi
+chmod 0755 "$TMP_DIR/extract/$BINARY"
+
+INSTALL_DIR=${INSTALL_DIR:-/opt/envk-server}
+mkdir -p "$INSTALL_DIR" 2> /dev/null || sudo -n mkdir -p "$INSTALL_DIR"
+if [ -w "$INSTALL_DIR" ]; then
+  mv -f "$TMP_DIR/extract/$BINARY" "$INSTALL_DIR/$BINARY"
+else
+  sudo -n mv -f "$TMP_DIR/extract/$BINARY" "$INSTALL_DIR/$BINARY"
+fi
+echo "installed $INSTALL_DIR/$BINARY"
+
+echo ""
+echo "Next steps (configure DATABASE_* / COMMUNITY_AUTH_HASH first, see docs):"
+echo "  $INSTALL_DIR/$BINARY migrate"
+echo "  $INSTALL_DIR/$BINARY -port 3000 -socket-port 3002"
+echo "  curl -fsS http://127.0.0.1:3000/health"

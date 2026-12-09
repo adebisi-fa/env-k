@@ -56,6 +56,14 @@ Pages:
 - `compatibility.mdx` — machine identifiers that stay stable
 - `upstream.mdx` — credit, license, and links
 
+## Installer scripts
+
+`public/{cli,server,source,web-ui}/install.sh` are the canonical installers,
+served at `https://env-k.dev/<artifact>/install.sh` (the domain is the docs
+root). They are plain static files — edit here, the docs deploy publishes
+them. Keep the minisign keys in sync with `minisign*.pub` at the repository
+root.
+
 ## Editorial rule
 
 The product brand is **envk**. “EnvKey-compatible” describes the protocol and

@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+
+# Installs envk-source (the runtime secret fetcher) and creates the
+# `envkey-source` compatibility alias next to it. The upstream name keeps
+# existing launch lines (`envkey-source -- your-app`) working.
+# Canonical copy: served at https://env-k.dev/source/install.sh
+#
+# Overrides:
+#   ENVK_SOURCE_BASE_URL  release download root, containing source-v<version>/
+#                         (default: the fork's GitHub Releases)
+#   ENVK_SOURCE_VERSION   release version (default: 2.4.3, the pinned line)
+#
+# Verification is mandatory (minisign required, fail closed). Trust policy
+# matches the desktop's download path: the pinned version may be signed by the
+# fork key or the upstream key (re-hosted upstream bytes); any other version
+# must carry the fork key.
+
+set -e
+
+FORK_MINISIGN_PUBKEY=RWQRY45/0xIMW3fXl1/FMObUEpz52SoCyJp2+bwGEBcsddlnPu12gnpk
+UPSTREAM_MINISIGN_PUBKEY=RWQ5lgVbbidOxaoIEsqZjbI6hHdS5Ri/SrDk9rNFFgiQZ4COuk6Li2HK
+# Keep in sync with releases/envkeysource/envkeysource-version.txt.
+PINNED_VERSION=2.4.3
+DEFAULT_BASE_URL=https://github.com/adebisi-fa/env-k/releases/download
+
+PLATFORM=
+ARCH=
+
+TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/envk-source-install.XXXXXX")
+cleanup () {
+  rm -rf "$TMP_DIR"
+}
+trap cleanup EXIT
+
+case "$(uname -s)" in
+ Darwin)  PLATFORM='darwin' ;;
+ Linux)   PLATFORM='linux' ;;
+ CYGWIN*|MINGW*|MSYS*) PLATFORM='windows' ;;
+ *)
+   echo "Error: unsupported platform $(uname -s). Supported: Linux, macOS, Windows (git-bash)." >&2
+   exit 1
+   ;;
+esac
+
+case "$(uname -m)" in
+ x86_64|amd64) ARCH='amd64' ;;
+ arm64|aarch64) ARCH='arm64' ;;
+ *)
+   echo "Error: unsupported architecture $(uname -m). Supported: x86_64/amd64, arm64/aarch64." >&2
+   exit 1
+   ;;
+esac
+
+case "${PLATFORM}/${ARCH}" in
+ linux/amd64|darwin/amd64|darwin/arm64|windows/amd64)
+   ;;
+ *)
+   echo "Error: unsupported target ${PLATFORM}/${ARCH} in this release. Supported targets: linux/amd64, darwin/amd64, darwin/arm64, windows/amd64." >&2
+   exit 1
+   ;;
+esac
+
+BASE_URL=${ENVK_SOURCE_BASE_URL:-$DEFAULT_BASE_URL}
+BASE_URL=${BASE_URL%/}
+VERSION=${ENVK_SOURCE_VERSION:-$PINNED_VERSION}
+case "$VERSION" in
+  ''|*[!0-9A-Za-z.+-]*)
+    echo "Error: invalid version '$VERSION'." >&2
+    exit 1
+    ;;
+esac
+
+BINARY=envk-source
+ALIAS=envkey-source
+[ "$PLATFORM" = 'windows' ] && { BINARY=envk-source.exe; ALIAS=envkey-source.exe; }
+ARTIFACT="envk-source_${VERSION}_${PLATFORM}_${ARCH}.tar.gz"
+URL="$BASE_URL/source-v$VERSION/$ARTIFACT"
+
+if ! command -v minisign > /dev/null 2>&1; then
+  echo "Error: minisign is not installed. Refusing to install an unverified artifact -- install minisign and re-run." >&2
+  exit 1
+fi
+
+echo "envk-source $VERSION Quick Install"
+echo "Downloading $URL"
+if ! curl -fsSL -o "$TMP_DIR/$ARTIFACT" "$URL"; then
+  echo "Error: failed to download $URL -- has the source-v$VERSION release been published yet?" >&2
+  exit 1
+fi
+if ! curl -fsSL -o "$TMP_DIR/$ARTIFACT.minisig" "$URL.minisig"; then
+  echo "Error: failed to download $URL.minisig -- unsigned artifacts are refused." >&2
+  exit 1
+fi
+
+verify () { minisign -Vm "$TMP_DIR/$ARTIFACT" -P "$1" > /dev/null 2>&1; }
+if verify "$FORK_MINISIGN_PUBKEY"; then
+  echo "$ARTIFACT verified (fork key)"
+elif [ "$VERSION" = "$PINNED_VERSION" ] && verify "$UPSTREAM_MINISIGN_PUBKEY"; then
+  echo "$ARTIFACT verified (upstream key, pinned version)"
+else
+  echo "Error: $ARTIFACT signature invalid against the trusted keys. Refusing to install." >&2
+  exit 1
+fi
+
+mkdir "$TMP_DIR/extract"
+tar -xzf "$TMP_DIR/$ARTIFACT" -C "$TMP_DIR/extract"
+if [ ! -f "$TMP_DIR/extract/$BINARY" ]; then
+  echo "Error: $ARTIFACT does not contain $BINARY." >&2
+  exit 1
+fi
+chmod 0755 "$TMP_DIR/extract/$BINARY"
+
+if [ "$PLATFORM" = 'windows' ]; then
+  mkdir -p "$HOME/bin"
+  mv -f "$TMP_DIR/extract/$BINARY" "$HOME/bin/"
+  cp -f "$HOME/bin/$BINARY" "$HOME/bin/$ALIAS"
+  INSTALL_DIR=$HOME/bin
+  echo "envk-source is installed in $HOME/bin (envkey-source.exe is a copy, not a symlink)"
+else
+  if sudo -n true 2> /dev/null; then
+    sudo mv -f "$TMP_DIR/extract/$BINARY" /usr/local/bin/
+    sudo ln -sfn "$BINARY" "/usr/local/bin/$ALIAS"
+  else
+    mv -f "$TMP_DIR/extract/$BINARY" /usr/local/bin/
+    ln -sfn "$BINARY" "/usr/local/bin/$ALIAS"
+  fi
+  INSTALL_DIR=/usr/local/bin
+  echo "envk-source is installed in /usr/local/bin (envkey-source is a compat symlink)"
+fi
+
+echo "Run '$BINARY -- your-app-command' (or '$ALIAS -- ...' for existing scripts) to get started."

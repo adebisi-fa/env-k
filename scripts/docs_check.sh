@@ -145,9 +145,9 @@ echo "sandbox setup: device registered, my-app created"
 # Skips: documented commands that cannot run here, with reasons.
 echo
 echo "Skipped documented commands:"
-echo "  - curl -fsSL https://raw.githubusercontent.com/adebisi-fa/env-k/main/public/app/client/cli/install.sh | bash"
+echo "  - curl -fsSL https://env-k.dev/cli/install.sh | bash"
 echo "    reason: requires a published cli-v* GitHub release; none is published yet"
-grep -Fq 'curl -fsSL https://raw.githubusercontent.com/adebisi-fa/env-k/main/public/app/client/cli/install.sh | bash' "$ROOT/README.md" \
+grep -Fq 'curl -fsSL https://env-k.dev/cli/install.sh | bash' "$ROOT/README.md" \
   || die "the README install command changed; update docs_check.sh"
 echo "  - \$ envkey-source -- any-shell-command"
 echo "    reason: envkey-source is a separate tool (unchanged) and not part of this CLI"

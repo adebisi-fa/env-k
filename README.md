@@ -73,7 +73,7 @@ Fork installers (the envk desktop app, CLI, and `envk-source`) will be published
 Once the first `cli-v*` release is published, install with:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/adebisi-fa/env-k/main/public/app/client/cli/install.sh | bash
+curl -fsSL https://env-k.dev/cli/install.sh | bash
 ```
 
 The installer requires [minisign](https://jedisct1.github.io/minisign/) and verifies the tarball against the fork key (`minisign-fork.pub`, key id `5B0C12D37F8E6311`) before extracting anything. It installs `envk` and creates the `envkey` alias next to it (a symlink, or a copy on git-bash). `ENVKEY_CLI_VERSION` and `ENVKEY_CLI_BASE_URL` override the version and the release download root.

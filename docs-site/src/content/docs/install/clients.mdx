@@ -15,7 +15,7 @@ so install first, then register on your <Wordmark /> deployment.
 The `envk` CLI is a Go binary. Once the first `cli-v*` release is published:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/adebisi-fa/env-k/main/public/app/client/cli/install.sh | bash
+curl -fsSL https://env-k.dev/cli/install.sh | bash
 ```
 
 The installer verifies the tarball against the fork minisign key before
@@ -41,6 +41,7 @@ process, no daemon. The TS-era name `envkey-source` is kept as an alias, so
 existing launch lines keep working:
 
 ```bash
+curl -fsSL https://env-k.dev/source/install.sh | bash   # once the first source-v* release is published
 envk-source -- your-app-command
 ```
 

@@ -102,7 +102,7 @@ envk_<ver>_<os>_<arch>.tar.gz.minisig
 404 today. Once the first release is published:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/adebisi-fa/env-k/main/public/app/client/cli/install.sh | bash
+curl -fsSL https://env-k.dev/cli/install.sh | bash
 ```
 
 Until then, build the CLI from source; see

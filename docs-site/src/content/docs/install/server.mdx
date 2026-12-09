@@ -10,8 +10,15 @@ The production path: a signed Go binary, your MySQL, your reverse proxy.
 
 ## 1. Get the binary
 
-Releases publish `envk-server_<version>_<os>_<arch>.tar.gz` (binary
-`envk-server` at the archive root) with a detached `.minisig` and
+One command, once the first `server-v*` release is published (verifies the
+signature, installs `envk-server` into `/opt/envk-server`):
+
+```bash
+curl -fsSL https://env-k.dev/server/install.sh | bash
+```
+
+Or do it by hand. Releases publish `envk-server_<version>_<os>_<arch>.tar.gz`
+(binary `envk-server` at the archive root) with a detached `.minisig` and
 `SHA256SUMS` on the
 [fork's releases](https://github.com/adebisi-fa/env-k/releases) (`server-v*`
 tags). Verify before running — fail closed:

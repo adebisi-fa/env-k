@@ -2,6 +2,7 @@
 
 # Installs the envk CLI from the fork's signed Go release artifacts and creates
 # the `envkey` compatibility alias next to it (a symlink where symlinks work).
+# Canonical copy: served at https://env-k.dev/cli/install.sh
 #
 # Overrides:
 #   ENVKEY_CLI_BASE_URL  release download root, containing cli-v<version>/

@@ -13,6 +13,14 @@ the UI never calls the API directly. Device-bound work goes through the
 
 ## Build the bundle
 
+One command, from any machine with git + node:
+
+```bash
+curl -fsSL https://env-k.dev/web-ui/install.sh | bash   # leaves a deployable ./web-dist
+```
+
+Or build it by hand:
+
 ```bash
 git clone https://github.com/adebisi-fa/env-k && cd env-k
 npm ci

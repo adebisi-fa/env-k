@@ -10,7 +10,7 @@
 #
 # Tag pushes must be `cli-v<ver>` with <ver> equal to that source literal, so a
 # tag can never announce a version the binary does not report. The same step
-# also fails if `public/app/client/cli/install.sh`'s DEFAULT_VERSION or
+# also fails if `docs-site/public/cli/install.sh`'s DEFAULT_VERSION or
 # `releases/cli/cli-version.txt` differs from the built version, so the
 # installer and the version pin can never point at a stale asset.
 # The reusable cli-parity workflow then replays the full golden corpus against
@@ -106,9 +106,9 @@ jobs:
           set -euo pipefail
           version="$(scripts/release/build_cli_artifacts.sh --print-version)"
           [ -n "$version" ] || { echo "::error::cannot determine coreproc.CLIVersion"; exit 1; }
-          installer_version="$(sed -n 's/^DEFAULT_VERSION=//p' public/app/client/cli/install.sh)"
+          installer_version="$(sed -n "s/^DEFAULT_VERSION=//p" docs-site/public/cli/install.sh)"
           [ "$installer_version" = "$version" ] \
-            || { echo "::error::install.sh DEFAULT_VERSION '${installer_version:-<missing>}' does not match coreproc.CLIVersion '${version}' — update public/app/client/cli/install.sh"; exit 1; }
+            || { echo "::error::install.sh DEFAULT_VERSION '${installer_version:-<missing>}' does not match coreproc.CLIVersion '${version}' — update docs-site/public/cli/install.sh"; exit 1; }
           # Third source (final review, Important 10): the desktop/CLI version
           # pin the TS tooling reads. A mismatch means a tag could publish a
           # version the release notes/desktop pin do not agree with.
