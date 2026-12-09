@@ -94,6 +94,60 @@ func rawToPrivkey(raw any) (*crypto.Privkey, error) {
 	return &privkey, nil
 }
 
+// accountSnapshot captures the account/auth slices so a failed accept or
+// redeem can roll back the half-applied new-account state (TS failure
+// producers clear it; the Go core applies only after verification where
+// possible, and restores this snapshot for the verify-after-apply steps).
+type accountSnapshot struct {
+	stateExists bool
+	state       map[string]any
+	authExists  bool
+	auth        map[string]any
+	defaultID   any
+}
+
+func (s *stateStore) snapshotAccount(accountID string) accountSnapshot {
+	snap := accountSnapshot{defaultID: s.proc["defaultAccountId"]}
+	if acct, ok := s.accountStates[accountID]; ok {
+		snap.stateExists = true
+		if copy, err := deepCopyJSON(acct); err == nil {
+			snap.state, _ = copy.(map[string]any)
+		}
+	}
+	if accounts, _ := s.proc["orgUserAccounts"].(map[string]any); accounts != nil {
+		if auth, ok := accounts[accountID]; ok {
+			snap.authExists = true
+			if copy, err := deepCopyJSON(auth); err == nil {
+				snap.auth, _ = copy.(map[string]any)
+			}
+		}
+	}
+	return snap
+}
+
+func (s *stateStore) restoreAccount(accountID string, snap accountSnapshot) {
+	if snap.stateExists {
+		s.accountStates[accountID] = snap.state
+	} else {
+		delete(s.accountStates, accountID)
+	}
+	accounts, _ := s.proc["orgUserAccounts"].(map[string]any)
+	if snap.authExists {
+		if accounts == nil {
+			accounts = map[string]any{}
+			s.proc["orgUserAccounts"] = accounts
+		}
+		accounts[accountID] = snap.auth
+	} else if accounts != nil {
+		delete(accounts, accountID)
+	}
+	if snap.defaultID == nil {
+		delete(s.proc, "defaultAccountId")
+	} else {
+		s.proc["defaultAccountId"] = snap.defaultID
+	}
+}
+
 // decodeEmailTokenHost mirrors base58-decode(emailToken.split("_")[2]).
 func decodeEmailTokenHost(emailToken string) (string, error) {
 	parts := strings.Split(emailToken, "_")
@@ -181,10 +235,6 @@ func (s *stateStore) loadKeyable(flow keyableFlow, clientID string, payload map[
 	if accountID == "" {
 		return fail(errors.New("invalid load response: missing target user"))
 	}
-	acct := s.ensureAccount(accountID)
-	acct["graph"] = res["graph"]
-	acct["graphUpdatedAt"] = res["graphUpdatedAt"]
-	acct["signedTrustedRoot"] = res["signedTrustedRoot"]
 	c[flow.prefix] = keyable
 	if orgID := asString(res["orgId"]); orgID != "" {
 		c[flow.prefix+"OrgId"] = orgID
@@ -241,13 +291,20 @@ func (s *stateStore) loadKeyable(flow keyableFlow, clientID string, payload map[
 	if err := crypto.VerifyPubkeyWithPrivkey(pubkey, privkey); err != nil {
 		return fail(errors.New("invite verification failed"))
 	}
-	if err := s.verifySignedTrustedRootWithPubkey(accountID, res["signedTrustedRoot"], keyable["pubkey"]); err != nil {
+	trustedRoot, err := decodeSignedTrustedRoot(res["signedTrustedRoot"], keyable["pubkey"])
+	if err != nil {
 		return fail(errors.New("invite verification failed"))
 	}
 	envs, changesets, err := decryptEnvsResponseWithGraph(s, graph, res, privkey)
 	if err != nil {
 		return fail(err)
 	}
+	// Commit account state only after every integrity/decryption check passed.
+	acct := s.ensureAccount(accountID)
+	acct["graph"] = res["graph"]
+	acct["graphUpdatedAt"] = res["graphUpdatedAt"]
+	acct["signedTrustedRoot"] = res["signedTrustedRoot"]
+	acct["trustedRoot"] = trustedRoot
 	acct["envs"] = envs
 	acct["changesets"] = changesets
 
@@ -348,22 +405,37 @@ func (s *stateStore) acceptKeyable(flow keyableFlow, clientID string, payload ma
 	if err != nil {
 		return fail(err)
 	}
+	snap := s.snapshotAccount(accountID)
 	if err := s.applyNewAccount(accountID, res, devicePrivkey, hostURL, deviceName, nil); err != nil {
-		return fail(err)
-	}
-	if err := s.verifySignedTrustedRoot(accountID); err != nil {
+		s.restoreAccount(accountID, snap)
 		return fail(err)
 	}
 	_, _, _, deviceID, _ := s.authIDs(accountID)
 	if deviceID != "" {
+		// Verify the response root against the new device's key, then store
+		// it (the load-time root is only a hint; this is the accepted chain).
+		deviceRaw := asMap(s.graph(accountID)[deviceID])
+		if deviceRaw == nil {
+			s.restoreAccount(accountID, snap)
+			return fail(errors.New("invite verification failed"))
+		}
+		trustedRoot, err := decodeSignedTrustedRoot(res["signedTrustedRoot"], deviceRaw["pubkey"])
+		if err != nil {
+			s.restoreAccount(accountID, snap)
+			return fail(errors.New("invite verification failed"))
+		}
+		s.accountStates[accountID]["trustedRoot"] = trustedRoot
 		if err := s.verifyOrgKeyable(accountID, deviceID); err != nil {
+			s.restoreAccount(accountID, snap)
 			return fail(err)
 		}
 		devicePubkey, err := s.devicePubkey(accountID, deviceID)
 		if err != nil {
+			s.restoreAccount(accountID, snap)
 			return fail(err)
 		}
 		if err := crypto.VerifyPubkeyWithPrivkey(devicePubkey, devicePrivkey); err != nil {
+			s.restoreAccount(accountID, snap)
 			return fail(err)
 		}
 	}

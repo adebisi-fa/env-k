@@ -172,6 +172,9 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 	var initIDs []string
 	for _, envID := range envIDs {
 		env := asMap(graph[envID])
+		if env != nil && asString(env["type"]) != "environment" {
+			env = nil // locals ids can collide with appUserGrant ids
+		}
 		if env == nil {
 			// Locals ids ("parentId|userId") have no graph object; initEnvs
 			// initializes them like new environments.
@@ -373,6 +376,9 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 	}
 	for _, envID := range envIDs {
 		env := asMap(graph[envID])
+		if env != nil && asString(env["type"]) != "environment" {
+			env = nil // locals ids can collide with appUserGrant ids
+		}
 		if env == nil {
 			continue
 		}

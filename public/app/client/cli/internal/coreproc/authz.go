@@ -294,27 +294,40 @@ func (g Graph) AppRoleForAccess(access AccessParams, appID string) *Obj {
 		}
 		return nil
 	}
-	var best *Obj
-	bestOrder := int64(0)
+	// TS iterates accessParams.userGroupIds in order and keeps the first, then
+	// only replaces it when both roles carry orderIndex and the new one is
+	// lower (undefined orderIndex never compares true).
+	assocs := map[string]Obj{}
 	for _, aug := range g.ordered(TypeAppUserGroup) {
-		if aug.AppID != appID || aug.DeletedAt != 0 || aug.AppRoleID == "" {
-			continue
+		if aug.DeletedAt == 0 && aug.AppRoleID != "" {
+			assocs[aug.AppID+"|"+aug.UserGroupID] = aug
 		}
-		if !containsID(access.UserGroupIDs, aug.UserGroupID) {
+	}
+	var best *Obj
+	var bestOrder int64
+	hasOrder := false
+	for _, groupID := range access.UserGroupIDs {
+		aug, ok := assocs[appID+"|"+groupID]
+		if !ok {
 			continue
 		}
 		appRole, ok := g[aug.AppRoleID]
 		if !ok || appRole.Type != TypeAppRole {
 			continue
 		}
-		order := appRole.CreatedAt
-		if appRole.OrderIndex != nil {
-			order = *appRole.OrderIndex
-		}
-		if best == nil || order < bestOrder {
+		if best == nil {
 			copy := appRole
 			best = &copy
-			bestOrder = order
+			if appRole.OrderIndex != nil {
+				bestOrder = *appRole.OrderIndex
+				hasOrder = true
+			}
+			continue
+		}
+		if appRole.OrderIndex != nil && hasOrder && *appRole.OrderIndex < bestOrder {
+			copy := appRole
+			best = &copy
+			bestOrder = *appRole.OrderIndex
 		}
 	}
 	return best

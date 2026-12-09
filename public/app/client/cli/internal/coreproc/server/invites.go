@@ -208,7 +208,7 @@ func (s *stateStore) encryptedKeyParamsForDeviceOrInviteeWith(accountID string, 
 		if err != nil {
 			return err
 		}
-		setPathAny(keys, path, map[string]any{"data": encrypted.Data, "nonce": encrypted.Nonce})
+		coreproc.SetPath(keys, path, map[string]any{"data": encrypted.Data, "nonce": encrypted.Nonce})
 		return nil
 	}
 

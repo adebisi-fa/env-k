@@ -33,6 +33,7 @@ type fakeAPI struct {
 	perAction     map[string]map[string]any
 
 	updatePayload  map[string]any
+	payloads       []map[string]any
 	lastPayload    map[string]any
 	lastRawPayload any
 	lastAuth       map[string]any
@@ -44,6 +45,7 @@ type fakeAPI struct {
 func (f *fakeAPI) postAPIAction(store *stateStore, accountID, actionType string, payload any, client any, loggableTypes []string, graphUpdatedAt any, extraMeta map[string]any) (map[string]any, error) {
 	f.calls = append(f.calls, actionType)
 	f.lastPayload = asMap(payload)
+	f.payloads = append(f.payloads, f.lastPayload)
 	f.lastRawPayload = payload
 	if canned, ok := f.perAction[actionType]; ok {
 		return canned, nil
@@ -514,7 +516,9 @@ func TestUpdateEntryValAndCommitSubset(t *testing.T) {
 
 func TestUnsupportedActionIsStructured501(t *testing.T) {
 	f := newTestFixture(t)
-	body := `{"action":{"type":"envkey/client/CREATE_APP","payload":{}},"context":{"client":{"clientName":"app","clientVersion":"3.0.0"},"clientId":"c1"}}`
+	// The one intentional 501: self-hosted pending sign-in needs the unported
+	// DEPLOY_SELF_HOSTED flow.
+	body := `{"action":{"type":"envkey/client/SIGN_IN_PENDING_SELF_HOSTED","payload":{}},"context":{"client":{"clientName":"app","clientVersion":"3.0.0"},"clientId":"c1"}}`
 	res := runAction(t, f, body)
 	if res.Code != 501 {
 		t.Fatalf("status = %d, want 501", res.Code)

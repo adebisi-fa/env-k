@@ -249,7 +249,42 @@ func TestLockDeviceHTTP(t *testing.T) {
 	}
 }
 
-// TestLockedActionGate: while locked, only UNLOCK_DEVICE/INIT_DEVICE pass.
+// TestUnlockWhileUnlocked: server.ts:502-506 returns 422, not a no-op success.
+func TestUnlockWhileUnlocked(t *testing.T) {
+	f, _ := newDeviceFixture(t)
+	body := `{"action":{"type":"envkey/client/UNLOCK_DEVICE","payload":{"passphrase":"x"}},"context":{"clientId":"c1","accountIdOrCliKey":"` + testUserID + `"}}`
+	rec := runAction(t, f, body)
+	if rec.Code != 422 || !strings.Contains(rec.Body.String(), "Device isn't locked") {
+		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestLockDeviceExactError: the documented/TS passphrase error string.
+func TestLockDeviceExactError(t *testing.T) {
+	f, _ := newDeviceFixture(t)
+	body := `{"action":{"type":"envkey/client/LOCK_DEVICE","payload":{}},"context":{"clientId":"c1","accountIdOrCliKey":"` + testUserID + `"}}`
+	rec := runAction(t, f, body)
+	if rec.Code != 422 || !strings.Contains(rec.Body.String(), "Cannot lock device if no passphrase is set.") {
+		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestLockedRecoveryKeyAccepted: LOAD_RECOVERY_KEY re-initializes the locked
+// device (server.ts:469-490) instead of taking the 403 gate.
+func TestLockedRecoveryKeyAccepted(t *testing.T) {
+	f, _ := newDeviceFixture(t)
+	f.store.proc["locked"] = true
+	body := `{"action":{"type":"envkey/client/LOAD_RECOVERY_KEY","payload":{}},"context":{"clientId":"c1"}}`
+	rec := runAction(t, f, body)
+	if rec.Code == 403 {
+		t.Fatalf("LOAD_RECOVERY_KEY was blocked by the locked gate: %s", rec.Body.String())
+	}
+	if locked, _ := f.store.proc["locked"].(bool); locked {
+		t.Fatal("LOAD_RECOVERY_KEY on a locked device must re-initialize/unlock")
+	}
+}
+
+// TestLockedActionGate: while locked, only UNLOCK_DEVICE/INIT_DEVICE/LOAD_RECOVERY_KEY pass.
 func TestLockedActionGate(t *testing.T) {
 	f, _ := newDeviceFixture(t)
 	f.store.proc["locked"] = true

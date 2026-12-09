@@ -114,12 +114,15 @@ func (s *stateStore) initEnvParams(accountID string, envIDs []string) (*initEnvR
 		if err != nil {
 			return err
 		}
-		setPathAny(result.keys, path, map[string]any{"data": encrypted.Data, "nonce": encrypted.Nonce})
+		coreproc.SetPath(result.keys, path, map[string]any{"data": encrypted.Data, "nonce": encrypted.Nonce})
 		return nil
 	}
 
 	for _, envID := range envIDs {
 		env := asMap(s.graph(accountID)[envID])
+		if env != nil && asString(env["type"]) != "environment" {
+			env = nil // locals ids can collide with appUserGrant ids
+		}
 		localsUserID := ""
 		envParentID := ""
 		if env != nil {

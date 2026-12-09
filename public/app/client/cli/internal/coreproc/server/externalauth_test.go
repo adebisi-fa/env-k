@@ -13,14 +13,14 @@ import (
 func withFastExternalAuth(t *testing.T) {
 	t.Helper()
 	oldInterval, oldMax := externalAuthPollInterval, externalAuthMaxPolls
-	oldOpen, oldBackground := externalAuthOpenURL, externalAuthBackground
+	oldOpen, oldBackground := externalAuthOpenURL, backgroundTask
 	externalAuthPollInterval = time.Millisecond
 	externalAuthMaxPolls = 5
 	externalAuthOpenURL = func(string) {}
-	externalAuthBackground = func(fn func()) { fn() }
+	backgroundTask = func(fn func()) { fn() }
 	t.Cleanup(func() {
 		externalAuthPollInterval, externalAuthMaxPolls = oldInterval, oldMax
-		externalAuthOpenURL, externalAuthBackground = oldOpen, oldBackground
+		externalAuthOpenURL, backgroundTask = oldOpen, oldBackground
 	})
 }
 
@@ -61,7 +61,7 @@ func TestCreateExternalAuthSessionForLogin(t *testing.T) {
 	err := f.store.createExternalAuthSessionForLogin(testUserID, "c1", map[string]any{
 		"waitOpenMs": 0, "authMethod": "saml", "provider": "saml",
 		"externalAuthProviderId": "prov-1", "orgId": testOrgID, "userId": testUserID,
-	}, nil, f.api, nil)
+	}, nil, f.api, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestCreateExternalAuthSessionForLoginWrongProvider(t *testing.T) {
 	err := f.store.createExternalAuthSessionForLogin(testUserID, "c1", map[string]any{
 		"authMethod": "saml", "provider": "saml", "externalAuthProviderId": "prov-1",
 		"orgId": testOrgID, "userId": testUserID,
-	}, nil, f.api, nil)
+	}, nil, f.api, nil, nil)
 	if err == nil {
 		t.Fatal("expected failure")
 	}
@@ -148,6 +148,36 @@ func TestCreateExternalAuthSessionForLoginWrongProvider(t *testing.T) {
 	}
 }
 
+func TestExternalAuthPollStopsOnShutdown(t *testing.T) {
+	withFastExternalAuth(t)
+	f := newTestFixture(t)
+	polls := 0
+	f.api.unauthHook = func(actionType string, payload any) (map[string]any, error) {
+		switch actionType {
+		case actionCreateExternalAuthSession:
+			return map[string]any{
+				"type": "pendingExternalAuthSession", "id": "session-1",
+				"authUrl": "https://idp.test/auth",
+			}, nil
+		case actionGetExternalAuthSession:
+			polls++
+			return map[string]any{"type": "requiresExternalAuthError"}, nil
+		}
+		return nil, nil
+	}
+	done := make(chan struct{})
+	close(done)
+	if err := f.store.createExternalAuthSessionForLogin(testUserID, "c1", map[string]any{
+		"authMethod": "saml", "provider": "saml", "externalAuthProviderId": "prov-1",
+		"orgId": testOrgID, "userId": testUserID,
+	}, nil, f.api, done, nil); err != nil {
+		t.Fatal(err)
+	}
+	if polls != 0 {
+		t.Fatalf("polls after shutdown = %d, want 0", polls)
+	}
+}
+
 func TestCreateExternalAuthSessionForLoginTimeout(t *testing.T) {
 	withFastExternalAuth(t)
 	externalAuthMaxPolls = 2
@@ -165,7 +195,7 @@ func TestCreateExternalAuthSessionForLoginTimeout(t *testing.T) {
 	if err := f.store.createExternalAuthSessionForLogin(testUserID, "c1", map[string]any{
 		"authMethod": "saml", "provider": "saml", "externalAuthProviderId": "prov-1",
 		"orgId": testOrgID, "userId": testUserID,
-	}, nil, f.api, nil); err != nil {
+	}, nil, f.api, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -221,7 +251,7 @@ func TestCreateExternalAuthSessionForInvite(t *testing.T) {
 		"emailToken":      emailToken,
 		"encryptionToken": identityHash + "_" + testEncryptionKey,
 		"loadActionType":  actionLoadInvite,
-	}, nil, f.api, nil)
+	}, nil, f.api, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +300,7 @@ func TestCreateExternalAuthSessionForInviteInvalidToken(t *testing.T) {
 	err := f.store.createExternalAuthSessionForInvite("c1", map[string]any{
 		"authType": "accept_invite", "authMethod": "saml", "provider": "saml",
 		"emailToken": "i_onlytwo", "encryptionToken": "hash_key", "loadActionType": actionLoadInvite,
-	}, nil, f.api, nil)
+	}, nil, f.api, nil, nil)
 	if err == nil {
 		t.Fatal("expected failure")
 	}

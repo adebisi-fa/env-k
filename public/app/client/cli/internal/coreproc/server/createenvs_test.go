@@ -152,32 +152,6 @@ func TestCreateBlockInitializesEnvs(t *testing.T) {
 	}
 }
 
-// TestCreateEnvironmentInitializesEnvs: CREATE_ENVIRONMENT (empty envelope)
-// then COMMIT_ENVS initEnvs for the new environment.
-func TestCreateEnvironmentInitializesEnvs(t *testing.T) {
-	f := ownerFixture(t)
-	f.api.perAction = map[string]map[string]any{
-		"envkey/api/CREATE_ENVIRONMENT": {
-			"graphUpdatedAt": json.Number("210"),
-			"diffs": []any{map[string]any{"op": "add", "path": "/env-2", "value": map[string]any{
-				"type": "environment", "id": "env-2", "envParentId": testAppID,
-				"environmentRoleId": "env-role-1", "createdAt": json.Number("210"),
-			}}},
-		},
-		"envkey/api/UPDATE_ENVS": {"graphUpdatedAt": json.Number("211"), "diffs": []any{}},
-	}
-	if _, err := f.store.createEnvironmentInitialized(testUserID, "c1", map[string]any{
-		"envParentId": testAppID, "environmentRoleId": "env-role-1", "name": "Dev2",
-	}, nil, f.api); err != nil {
-		t.Fatal(err)
-	}
-	keys := asMap(f.api.lastPayload["keys"])
-	parts := asMap(asMap(asMap(asMap(asMap(keys["users"])[testUserID])["device-1"])[testAppID])["environments"])
-	if asMap(parts["env-2"])["env"] == nil {
-		t.Fatalf("env-2 not initialized: %v", parts)
-	}
-}
-
 // TestCreateEnvironmentRoleInitializesEnvs: the role sweep commits envs that
 // lack envUpdatedAt.
 func TestCreateEnvironmentRoleInitializesEnvs(t *testing.T) {

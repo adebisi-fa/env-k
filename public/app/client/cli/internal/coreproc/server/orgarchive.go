@@ -2,8 +2,8 @@ package server
 
 // DECRYPT_ORG_ARCHIVE (port-cli-to-go §7.4): read a V1 org archive file,
 // decrypt it with the export key (secretbox under sha256(encryptionKey)), and
-// filter out objects already imported into the account. EXPORT_ORG/IMPORT_ORG
-// stay 501 (they need the server-side orchestration).
+// filter out objects already imported into the account. The companion
+// EXPORT_ORG/IMPORT_ORG phase machine lives in orgexport.go/importorg.go.
 
 import (
 	"encoding/json"

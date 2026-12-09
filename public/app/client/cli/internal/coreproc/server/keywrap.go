@@ -40,22 +40,6 @@ func (s *stateStore) changesetKey(accountID, environmentID string) string {
 	return asString(asMap(asMap(s.accountState(accountID)["changesets"])[environmentID])["key"])
 }
 
-func setPathAny(root map[string]any, path []string, value any) {
-	current := root
-	for i, key := range path {
-		if i == len(path)-1 {
-			current[key] = value
-			return
-		}
-		next, ok := current[key].(map[string]any)
-		if !ok {
-			next = map[string]any{}
-			current[key] = next
-		}
-		current = next
-	}
-}
-
 // userTrustChain mirrors getTrustChain: walk from a device/cli user to the
 // trusted root, assembling the UserTrustChain the server verifies when keys
 // are wrapped for keyable parents.
@@ -191,7 +175,7 @@ func (s *stateStore) encryptedKeyParamsForKeySet(accountID string, rawGraph map[
 		if err != nil {
 			return err
 		}
-		setPathAny(keys, path, map[string]any{
+		coreproc.SetPath(keys, path, map[string]any{
 			"data": encrypted.Data, "nonce": encrypted.Nonce,
 		})
 		return nil

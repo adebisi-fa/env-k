@@ -9,6 +9,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"github.com/envkey/envkey/public/app/client/cli/internal/coreproc"
 
 	"github.com/envkey/envkey/public/sdks/envkey-source/crypto"
 )
@@ -67,7 +68,7 @@ func (s *stateStore) envParamsForRotation(accountID string, envIDs []string) (ma
 		if err != nil {
 			return err
 		}
-		setPathAny(keys, path, map[string]any{"data": encrypted.Data, "nonce": encrypted.Nonce})
+		coreproc.SetPath(keys, path, map[string]any{"data": encrypted.Data, "nonce": encrypted.Nonce})
 		return nil
 	}
 	newKey := func() (string, error) { return crypto.GenerateSymmetricKey() }
@@ -103,6 +104,9 @@ func (s *stateStore) envParamsForRotation(accountID string, envIDs []string) (ma
 
 	for _, envID := range envIDs {
 		env := asMap(s.graph(accountID)[envID])
+		if env != nil && asString(env["type"]) != "environment" {
+			env = nil // locals ids can collide with appUserGrant ids
+		}
 		localsUserID := ""
 		envParentID := ""
 		if env != nil {

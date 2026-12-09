@@ -12,22 +12,27 @@ import (
 
 const (
 	actionCreateBlock           = "envkey/client/CREATE_BLOCK"
-	actionCreateEnvironment     = "envkey/client/CREATE_ENVIRONMENT"
 	actionCreateEnvironmentRole = "envkey/client/RBAC_CREATE_ENVIRONMENT_ROLE"
 )
 
+// latestByCreatedAt is R.last(R.sortBy(createdAt, objects)) for one type.
+// Deleted objects are absent from the TS graph; the id tie-break keeps equal
+// millisecond timestamps deterministic (map iteration order is not).
 func (s *stateStore) latestByCreatedAt(accountID, objectType string) map[string]any {
 	var latest map[string]any
 	latestAt := int64(-1)
+	latestID := ""
 	for _, raw := range s.graph(accountID) {
 		obj := asMap(raw)
-		if obj == nil || asString(obj["type"]) != objectType {
+		if obj == nil || asString(obj["type"]) != objectType || truthy(obj["deletedAt"]) {
 			continue
 		}
 		createdAt, _ := numberInt(obj["createdAt"])
-		if createdAt >= latestAt {
+		id := asString(obj["id"])
+		if createdAt > latestAt || (createdAt == latestAt && id > latestID) || latest == nil {
 			latest = obj
 			latestAt = createdAt
+			latestID = id
 		}
 	}
 	return latest
@@ -134,61 +139,6 @@ func (s *stateStore) createBlockInitialized(accountID, clientID string, payload 
 		}, client, api); err != nil {
 			return fail(err)
 		}
-	}
-	end()
-	return nil, nil
-}
-
-// createEnvironmentInitialized mirrors handlers/envs.ts CREATE_ENVIRONMENT.
-func (s *stateStore) createEnvironmentInitialized(accountID, clientID string, payload map[string]any, client any, api apiPoster) (any, error) {
-	c := s.clientSlice(clientID)
-	envParentID := asString(payload["envParentId"])
-	envRoleID := asString(payload["environmentRoleId"])
-	creating := asMap(c["isCreatingEnvironment"])
-	if creating == nil {
-		creating = map[string]any{}
-		c["isCreatingEnvironment"] = creating
-	}
-	byRole := asMap(creating[envParentID])
-	if byRole == nil {
-		byRole = map[string]any{}
-		creating[envParentID] = byRole
-	}
-	byRole[envRoleID] = true
-	delete(asMap(c["createEnvironmentErrors"]), envParentID) // best effort
-	end := func() {
-		delete(asMap(asMap(c["isCreatingEnvironment"])[envParentID]), envRoleID)
-	}
-
-	// The new environment has no users' keys yet, so the key-set diff is
-	// empty; the wire body carries an empty config envelope.
-	if _, err := s.proxyGraphAction(accountID, "envkey/api/CREATE_ENVIRONMENT", payload, client, api,
-		recordedActionSubset["envkey/api/CREATE_ENVIRONMENT"]); err != nil {
-		errs := asMap(c["createEnvironmentErrors"])
-		if errs == nil {
-			errs = map[string]any{}
-			c["createEnvironmentErrors"] = errs
-		}
-		roleErrs := asMap(errs[envParentID])
-		if roleErrs == nil {
-			roleErrs = map[string]any{}
-			errs[envParentID] = roleErrs
-		}
-		roleErrs[envRoleID] = clientError(err)
-		end()
-		return nil, err
-	}
-	environment := s.latestByCreatedAt(accountID, "environment")
-	if environment == nil {
-		end()
-		return nil, errors.New("created environment not found")
-	}
-	if err := s.commitEnvs(accountID, map[string]any{
-		"pendingEnvironmentIds": []any{asString(environment["id"])},
-		"initEnvs":              true,
-	}, client, api); err != nil {
-		end()
-		return nil, err
 	}
 	end()
 	return nil, nil

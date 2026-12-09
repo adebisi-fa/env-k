@@ -66,35 +66,43 @@ func jsonEqual(a, b any) bool {
 // verifySignedTrustedRoot mirrors verifySignedTrustedRootPubkey: the current
 // device's pubkey verifies the sealed trust chain returned by GET_SESSION, and
 // the verified chain becomes state.trustedRoot.
+// decodeSignedTrustedRoot verifies a signed trusted root against the given
+// pubkey and returns the chain without mutating account state.
+func decodeSignedTrustedRoot(signedRoot any, pubkeyRaw any) (map[string]any, error) {
+	signed := asMap(signedRoot)
+	data := asString(signed["data"])
+	if data == "" {
+		return nil, errors.New("signedTrustedRoot undefined")
+	}
+	pubkey, err := decodePubkey(pubkeyRaw)
+	if err != nil {
+		return nil, err
+	}
+	sealed, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return nil, err
+	}
+	clear, err := crypto.VerifySignedCleartext(sealed, pubkey)
+	if err != nil {
+		return nil, fmt.Errorf("signedTrustedRoot: %w", err)
+	}
+	chain, err := decodeJSONMap(clear)
+	if err != nil {
+		return nil, fmt.Errorf("signedTrustedRoot content: %w", err)
+	}
+	return chain, nil
+}
+
 // verifySignedTrustedRootWithPubkey verifies a signed trusted root against an
-// explicit pubkey and stores it as the account's trustedRoot (load flows
-// verify with the invite/device-grant/recovery pubkey before any device
-// exists).
+// explicit pubkey and stores it on the account.
 func (s *stateStore) verifySignedTrustedRootWithPubkey(accountID string, signedRoot any, pubkeyRaw any) error {
 	acct := s.accountStates[accountID]
 	if acct == nil {
 		return errors.New("account state missing")
 	}
-	signed := asMap(signedRoot)
-	data := asString(signed["data"])
-	if data == "" {
-		return errors.New("signedTrustedRoot undefined")
-	}
-	pubkey, err := decodePubkey(pubkeyRaw)
+	chain, err := decodeSignedTrustedRoot(signedRoot, pubkeyRaw)
 	if err != nil {
 		return err
-	}
-	sealed, err := base64.StdEncoding.DecodeString(data)
-	if err != nil {
-		return err
-	}
-	clear, err := crypto.VerifySignedCleartext(sealed, pubkey)
-	if err != nil {
-		return fmt.Errorf("signedTrustedRoot: %w", err)
-	}
-	chain, err := decodeJSONMap(clear)
-	if err != nil {
-		return fmt.Errorf("signedTrustedRoot content: %w", err)
 	}
 	acct["trustedRoot"] = chain
 	return nil

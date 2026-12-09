@@ -146,8 +146,8 @@ func (g Graph) DeviceIDsForUser(userID string, now int64) []string {
 	return ids
 }
 
-// setPath writes value at path, creating intermediate maps (lodash.set).
-func setPath(root map[string]any, path []string, value any) {
+// SetPath writes value at path, creating intermediate maps (lodash.set).
+func SetPath(root map[string]any, path []string, value any) {
 	current := root
 	for i, key := range path {
 		if i == len(path)-1 {
@@ -201,7 +201,7 @@ func (g Graph) CurrentEncryptedKeys(scope OrgAccessScope, now int64, skipFilterA
 		}
 		for _, deviceID := range deviceIDs {
 			full := append([]string{"users", userID, deviceID}, path...)
-			setPath(keys, full, value)
+			SetPath(keys, full, value)
 		}
 	}
 
@@ -275,7 +275,7 @@ func (g Graph) CurrentEncryptedKeys(scope OrgAccessScope, now int64, skipFilterA
 		}
 
 		for _, prop := range props {
-			setPath(keys, []string{"keyableParents", keyableParent.ID, ge.ID, prop}, true)
+			SetPath(keys, []string{"keyableParents", keyableParent.ID, ge.ID, prop}, true)
 		}
 
 		if siblings := siblingsFor(environment); len(siblings) > 0 {
@@ -286,7 +286,7 @@ func (g Graph) CurrentEncryptedKeys(scope OrgAccessScope, now int64, skipFilterA
 				}
 			}
 			if include {
-				setPath(keys, []string{"keyableParents", keyableParent.ID, ge.ID, "inheritanceOverrides"}, stringSliceAny(siblings))
+				SetPath(keys, []string{"keyableParents", keyableParent.ID, ge.ID, "inheritanceOverrides"}, stringSliceAny(siblings))
 			}
 		}
 
@@ -315,7 +315,7 @@ func (g Graph) CurrentEncryptedKeys(scope OrgAccessScope, now int64, skipFilterA
 				blockProps = append(blockProps, "localOverrides")
 			}
 			for _, prop := range blockProps {
-				setPath(keys, []string{"blockKeyableParents", block.ID, keyableParent.ID, ge.ID, prop}, true)
+				SetPath(keys, []string{"blockKeyableParents", block.ID, keyableParent.ID, ge.ID, prop}, true)
 			}
 
 			if siblings := siblingsFor(blockEnv); len(siblings) > 0 {
@@ -326,7 +326,7 @@ func (g Graph) CurrentEncryptedKeys(scope OrgAccessScope, now int64, skipFilterA
 					}
 				}
 				if include {
-					setPath(keys, []string{"blockKeyableParents", block.ID, keyableParent.ID, ge.ID, "inheritanceOverrides"}, stringSliceAny(siblings))
+					SetPath(keys, []string{"blockKeyableParents", block.ID, keyableParent.ID, ge.ID, "inheritanceOverrides"}, stringSliceAny(siblings))
 				}
 			}
 		}
@@ -402,7 +402,7 @@ func KeySetDifference(a, b map[string]any) map[string]any {
 		if pathsB[pathKey(path)] {
 			continue
 		}
-		setPath(out, path, pathValue(a, path))
+		SetPath(out, path, pathValue(a, path))
 	}
 	out["type"] = "keySet"
 	return out

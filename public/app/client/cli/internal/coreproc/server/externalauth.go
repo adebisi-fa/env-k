@@ -29,7 +29,7 @@ var (
 	externalAuthPollInterval = time.Second
 	externalAuthMaxPolls     = 1200
 	externalAuthOpenURL      = openExternalURL
-	externalAuthBackground   = func(fn func()) { go fn() }
+	backgroundTask           = func(fn func()) { go fn() }
 )
 
 // payloadError carries a structured result payload as an action failure
@@ -74,6 +74,19 @@ func failurePayload(err error) map[string]any {
 	return clientError(err)
 }
 
+// stopped reports whether the core is shutting down (nil done in tests).
+func stopped(done <-chan struct{}) bool {
+	if done == nil {
+		return false
+	}
+	select {
+	case <-done:
+		return true
+	default:
+		return false
+	}
+}
+
 // resultMessage mirrors TS errorStatus?.toString() ?? failure.type.
 func resultMessage(result map[string]any) string {
 	if raw := asString(result["errorStatus"]); raw != "" {
@@ -89,7 +102,7 @@ func resultMessage(result map[string]any) string {
 }
 
 // createExternalAuthSessionForLogin mirrors the FOR_LOGIN asyncClientAction.
-func (s *stateStore) createExternalAuthSessionForLogin(accountID, clientID string, payload map[string]any, client any, api apiPoster, onUpdate func()) error {
+func (s *stateStore) createExternalAuthSessionForLogin(accountID, clientID string, payload map[string]any, client any, api apiPoster, done <-chan struct{}, onUpdate func()) error {
 	c := s.clientSlice(clientID)
 	c["startingExternalAuthSession"] = true
 	delete(c, "pendingExternalAuthSession")
@@ -143,20 +156,20 @@ func (s *stateStore) createExternalAuthSessionForLogin(accountID, clientID strin
 	authURL := asString(res["authUrl"])
 	c["pendingExternalAuthSession"] = map[string]any{"id": sessionID, "authUrl": authURL}
 	waitOpenMs, _ := numberInt(payload["waitOpenMs"])
-	externalAuthBackground(func() {
+	backgroundTask(func() {
 		// setTimeout(backgroundWork, waitOpenMs) before opening the URL.
 		if waitOpenMs > 0 {
 			time.Sleep(time.Duration(waitOpenMs) * time.Millisecond)
 		}
 		externalAuthOpenURL(authURL)
-		s.waitForExternalAuth(accountID, clientID, sessionID, payload, client, api, onUpdate)
+		s.waitForExternalAuth(accountID, clientID, sessionID, payload, client, api, done, onUpdate)
 	})
 	return nil
 }
 
 // waitForExternalAuth mirrors WAIT_FOR_EXTERNAL_AUTH: poll
 // GET_EXTERNAL_AUTH_SESSION until verified, cancelled, or timed out.
-func (s *stateStore) waitForExternalAuth(accountID, clientID, sessionID string, payload map[string]any, client any, api apiPoster, onUpdate func()) {
+func (s *stateStore) waitForExternalAuth(accountID, clientID, sessionID string, payload map[string]any, client any, api apiPoster, done <-chan struct{}, onUpdate func()) {
 	var hostURL string
 	func() {
 		s.mu.Lock()
@@ -186,6 +199,9 @@ func (s *stateStore) waitForExternalAuth(accountID, clientID, sessionID string, 
 	}
 
 	for i := 0; i < externalAuthMaxPolls; i++ {
+		if stopped(done) {
+			return
+		}
 		var result map[string]any
 		var apiErr error
 		func() {
@@ -260,7 +276,7 @@ func (s *stateStore) waitForExternalAuth(accountID, clientID, sessionID string, 
 // createExternalAuthSessionForInvite mirrors FOR_INVITE: resolve the invite's
 // own host from the email token, create the session there, open the URL, and
 // poll LOAD_INVITE / LOAD_DEVICE_GRANT until the provider verifies the user.
-func (s *stateStore) createExternalAuthSessionForInvite(clientID string, payload map[string]any, client any, api apiPoster, onUpdate func()) error {
+func (s *stateStore) createExternalAuthSessionForInvite(clientID string, payload map[string]any, client any, api apiPoster, done <-chan struct{}, onUpdate func()) error {
 	c := s.clientSlice(clientID)
 	c["startingExternalAuthSessionInvite"] = true
 	delete(c, "pendingExternalAuthSession")
@@ -307,16 +323,16 @@ func (s *stateStore) createExternalAuthSessionForInvite(clientID string, payload
 	sessionID := asString(res["id"])
 	authURL := asString(res["authUrl"])
 	c["pendingExternalAuthSession"] = map[string]any{"id": sessionID, "authUrl": authURL}
-	externalAuthBackground(func() {
+	backgroundTask(func() {
 		externalAuthOpenURL(authURL)
-		s.waitForInviteExternalAuth(clientID, sessionID, payload, client, api, onUpdate)
+		s.waitForInviteExternalAuth(clientID, sessionID, payload, client, api, done, onUpdate)
 	})
 	return nil
 }
 
 // waitForInviteExternalAuth mirrors WAIT_FOR_INVITE_EXTERNAL_AUTH: poll the
 // load action until the invite/device grant becomes readable.
-func (s *stateStore) waitForInviteExternalAuth(clientID, sessionID string, payload map[string]any, client any, api apiPoster, onUpdate func()) {
+func (s *stateStore) waitForInviteExternalAuth(clientID, sessionID string, payload map[string]any, client any, api apiPoster, done <-chan struct{}, onUpdate func()) {
 	loadActionType := asString(payload["loadActionType"])
 	flow := inviteFlow
 	if loadActionType == actionLoadDeviceGrant {
@@ -348,6 +364,9 @@ func (s *stateStore) waitForInviteExternalAuth(clientID, sessionID string, paylo
 	}
 
 	for i := 0; i < externalAuthMaxPolls; i++ {
+		if stopped(done) {
+			return
+		}
 		var loadErr error
 		func() {
 			s.mu.Lock()

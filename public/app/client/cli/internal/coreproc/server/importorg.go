@@ -46,23 +46,6 @@ func stringSet(raw any) map[string]bool {
 	return set
 }
 
-func (s *stateStore) newestObject(accountID, objectType string) map[string]any {
-	var newest map[string]any
-	var newestAt int64 = -1
-	for _, raw := range s.graph(accountID) {
-		obj := asMap(raw)
-		if obj == nil || asString(obj["type"]) != objectType || truthy(obj["deletedAt"]) {
-			continue
-		}
-		createdAt, _ := numberInt(obj["createdAt"])
-		if createdAt >= newestAt {
-			newest = obj
-			newestAt = createdAt
-		}
-	}
-	return newest
-}
-
 func (s *stateStore) objectsByType(accountID, objectType string) []map[string]any {
 	var out []map[string]any
 	for _, raw := range s.graph(accountID) {
@@ -88,6 +71,12 @@ func (s *stateStore) importProxy(accountID string, actionType string, payload ma
 
 // importOrg runs the phase machine. Hard failures abort and set importOrgError;
 // per-server/local-key failures are collected and returned.
+//
+// ponytail: the dispatch lock is held across the whole import (all API calls),
+// matching how every proxy action runs under store.mu. The TS core interleaves
+// waits; here a long import blocks /state until it finishes. Upgrade path:
+// run phases outside the lock with a dedicated import mutex and atomic state
+// snapshots if import latency becomes a UI problem.
 func (s *stateStore) importOrg(accountID, clientID string, payload map[string]any, client any, api apiPoster) (map[string]any, error) {
 	acct := s.ensureAccount(accountID)
 	if acct == nil {
@@ -126,6 +115,10 @@ func (s *stateStore) importOrg(accountID, clientID string, payload map[string]an
 		}
 	}
 
+	isV1Upgrade := truthy(payload["isV1Upgrade"])
+	isV1UpgradeIntoExistingOrg := truthy(payload["isV1UpgradeIntoExistingOrg"])
+	v1Upgrade := asMap(payload["v1Upgrade"])
+
 	acct["isImportingOrg"] = true
 	delete(acct, "importOrgError")
 	delete(acct, "importOrgServerErrors")
@@ -133,7 +126,13 @@ func (s *stateStore) importOrg(accountID, clientID string, payload map[string]an
 	delete(acct, "importOrgStatus")
 	finish := func() { delete(acct, "isImportingOrg") }
 	fail := func(err error) (map[string]any, error) {
-		acct["importOrgError"] = clientError(err)
+		acct["importOrgError"] = failurePayload(err)
+		if isV1Upgrade {
+			s.proc["v1UpgradeStatus"] = "error"
+			s.proc["v1UpgradeError"] = failurePayload(err)
+			delete(s.proc, "v1IsUpgrading")
+			delete(s.proc, "v1UpgradeAccountId")
+		}
 		finish()
 		return nil, err
 	}
@@ -191,7 +190,11 @@ func (s *stateStore) importOrg(accountID, clientID string, payload map[string]an
 	}
 
 	status("Starting import")
-	if err := s.importProxy(accountID, actionStartedOrgImport, map[string]any{"isV1UpgradeIntoExistingOrg": false}, client, api); err != nil {
+	startedPayload := map[string]any{"isV1UpgradeIntoExistingOrg": false}
+	if isV1UpgradeIntoExistingOrg && v1Upgrade != nil {
+		startedPayload = map[string]any{"isV1UpgradeIntoExistingOrg": true, "v1Upgrade": v1Upgrade}
+	}
+	if err := s.importProxy(accountID, actionStartedOrgImport, startedPayload, client, api); err != nil {
 		return fail(err)
 	}
 
@@ -241,7 +244,7 @@ func (s *stateStore) importOrg(accountID, clientID string, payload map[string]an
 			if err := s.importProxy(accountID, "envkey/api/CREATE_APP", req, client, api); err != nil {
 				return fail(err)
 			}
-			created := s.newestObject(accountID, "app")
+			created := s.latestByCreatedAt(accountID, "app")
 			if created == nil {
 				return fail(errors.New("created app not found"))
 			}
@@ -265,7 +268,7 @@ func (s *stateStore) importOrg(accountID, clientID string, payload map[string]an
 		if _, err := s.createBlockInitialized(accountID, clientID, req, client, api); err != nil {
 			return fail(err)
 		}
-		created := s.newestObject(accountID, "block")
+		created := s.latestByCreatedAt(accountID, "block")
 		if created == nil {
 			return fail(errors.New("created block not found"))
 		}
@@ -326,7 +329,7 @@ func (s *stateStore) importOrg(accountID, clientID string, payload map[string]an
 			if err := s.importProxy(accountID, "envkey/api/RBAC_CREATE_ENVIRONMENT_ROLE", req, client, api); err != nil {
 				return fail(err)
 			}
-			created := s.newestObject(accountID, "environmentRole")
+			created := s.latestByCreatedAt(accountID, "environmentRole")
 			if created == nil {
 				return fail(errors.New("created environment role not found"))
 			}
@@ -361,7 +364,7 @@ func (s *stateStore) importOrg(accountID, clientID string, payload map[string]an
 		if err := s.importProxy(accountID, "envkey/api/CREATE_ENVIRONMENT", req, client, api); err != nil {
 			return fail(err)
 		}
-		created := s.newestObject(accountID, "environment")
+		created := s.latestByCreatedAt(accountID, "environment")
 		if created == nil {
 			return fail(errors.New("created environment not found"))
 		}
@@ -383,7 +386,7 @@ func (s *stateStore) importOrg(accountID, clientID string, payload map[string]an
 		if err := s.importProxy(accountID, "envkey/api/CREATE_ENVIRONMENT", req, client, api); err != nil {
 			return fail(err)
 		}
-		created := s.newestObject(accountID, "environment")
+		created := s.latestByCreatedAt(accountID, "environment")
 		if created == nil {
 			return fail(errors.New("created branch environment not found"))
 		}
@@ -448,7 +451,7 @@ func (s *stateStore) importOrg(accountID, clientID string, payload map[string]an
 			}(); err != nil {
 				return fail(err)
 			}
-			created := s.newestObject(accountID, "cliUser")
+			created := s.latestByCreatedAt(accountID, "cliUser")
 			if created != nil {
 				idMap[asString(cliUser["id"])] = asString(created["id"])
 			}
@@ -589,10 +592,22 @@ func (s *stateStore) importOrg(accountID, clientID string, payload map[string]an
 		}
 	}
 
-	// Finish.
+	// Finish. A v1 upgrade aborts if the v1 client stopped heartbeating.
+	if v1Upgrade != nil {
+		if aliveAt, ok := numberInt(s.proc["v1ClientAliveAt"]); !ok || nowMillis()-aliveAt > 40000 {
+			return fail(&payloadError{payload: map[string]any{
+				"type": "error", "error": true,
+				"errorReason": "EnvKey v1 is not running", "errorStatus": float64(404),
+			}})
+		}
+	}
 	status("Finishing import")
 	if err := s.importProxy(accountID, actionFinishedOrgImport, map[string]any{}, client, api); err != nil {
 		return fail(err)
+	}
+	if isV1Upgrade {
+		s.proc["v1UpgradeStatus"] = "finished"
+		s.clientSlice(clientID)["generatedEnvkeys"] = map[string]any{}
 	}
 	acct["importOrgServerErrors"] = serverErrors
 	acct["importOrgLocalKeyErrors"] = localKeyErrors

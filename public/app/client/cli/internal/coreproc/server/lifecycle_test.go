@@ -278,6 +278,50 @@ func TestLoadAndAcceptInvite(t *testing.T) {
 	}
 }
 
+// TestAcceptInviteVerificationFailureRollsBack: a failed signed-root verify
+// must not leave the half-registered account/auth in state.
+func TestAcceptInviteVerificationFailureRollsBack(t *testing.T) {
+	f, identityHash, emailToken, _, _ := inviteLifecycleFixture(t)
+	if _, err := f.store.loadKeyable(inviteFlow, "c1", map[string]any{
+		"encryptionToken": identityHash + "_" + testEncryptionKey,
+		"emailToken":      emailToken,
+	}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	orig := f.api.actionHook
+	f.api.actionHook = func(actionType string, payload any) map[string]any {
+		res := orig(actionType, payload)
+		if actionType == inviteFlow.apiAccept && res != nil {
+			wrongPubkey, wrongPrivkey, err := crypto.GenerateKeypair()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = wrongPubkey
+			signed, err := crypto.SignJsonTS(f.trusted, wrongPrivkey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res["signedTrustedRoot"] = map[string]any{"data": signed.Data}
+		}
+		return res
+	}
+	beforeDefault := f.store.proc["defaultAccountId"]
+	if _, err := f.store.acceptKeyable(inviteFlow, "c1", map[string]any{"deviceName": "d2"}, nil, f.api); err == nil {
+		t.Fatal("expected verification failure")
+	}
+	if f.store.auth("user-2") != nil {
+		t.Fatal("failed accept must not leave the auth record")
+	}
+	// The load-time graph stays (that is expected UI state); the accept's new
+	// device/auth must not survive.
+	if graph := f.store.graph("user-2"); asMap(graph["device-2"]) != nil {
+		t.Fatalf("failed accept must not leave the accepted device: %v", graph)
+	}
+	if f.store.proc["defaultAccountId"] != beforeDefault {
+		t.Fatal("failed accept must not change defaultAccountId")
+	}
+}
+
 func TestLoadInviteRejectsTamperedHash(t *testing.T) {
 	f, identityHash, emailToken, _, loadResponse := inviteLifecycleFixture(t)
 	// Flip the invitee email in the response graph: the recomputed hash no

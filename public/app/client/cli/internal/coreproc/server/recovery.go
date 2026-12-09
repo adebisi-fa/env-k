@@ -185,10 +185,6 @@ func (s *stateStore) loadRecoveryKey(clientID string, payload map[string]any, cl
 		return fail(errors.New("invalid load response"))
 	}
 	accountID := asString(recoveryKey["userId"])
-	acct := s.ensureAccount(accountID)
-	acct["graph"] = res["graph"]
-	acct["graphUpdatedAt"] = res["graphUpdatedAt"]
-	acct["signedTrustedRoot"] = res["signedTrustedRoot"]
 	c["loadedRecoveryKey"] = recoveryKey
 	if orgID := asString(res["orgId"]); orgID != "" {
 		c["loadedRecoveryKeyOrgId"] = orgID
@@ -209,13 +205,20 @@ func (s *stateStore) loadRecoveryKey(clientID string, payload map[string]any, cl
 	if err := crypto.VerifyPubkeyWithPrivkey(pubkey, privkey); err != nil {
 		return fail(errors.New("recovery key verification failed"))
 	}
-	if err := s.verifySignedTrustedRootWithPubkey(accountID, res["signedTrustedRoot"], recoveryKey["pubkey"]); err != nil {
+	trustedRoot, err := decodeSignedTrustedRoot(res["signedTrustedRoot"], recoveryKey["pubkey"])
+	if err != nil {
 		return fail(errors.New("recovery key verification failed"))
 	}
 	envs, changesets, err := decryptEnvsResponseWithGraph(s, graph, res, privkey)
 	if err != nil {
 		return fail(err)
 	}
+	// Commit account state only after every integrity/decryption check passed.
+	acct := s.ensureAccount(accountID)
+	acct["graph"] = res["graph"]
+	acct["graphUpdatedAt"] = res["graphUpdatedAt"]
+	acct["signedTrustedRoot"] = res["signedTrustedRoot"]
+	acct["trustedRoot"] = trustedRoot
 	acct["envs"] = envs
 	acct["changesets"] = changesets
 
@@ -331,22 +334,37 @@ func (s *stateStore) redeemRecoveryKey(clientID string, payload map[string]any, 
 	if err != nil {
 		return fail(err)
 	}
+	snap := s.snapshotAccount(accountID)
 	if err := s.applyNewAccount(accountID, res, privkey, hostURL, deviceName, nil); err != nil {
-		return fail(err)
-	}
-	if err := s.verifySignedTrustedRoot(accountID); err != nil {
+		s.restoreAccount(accountID, snap)
 		return fail(err)
 	}
 	_, _, _, deviceID, _ := s.authIDs(accountID)
 	if deviceID != "" {
+		// Verify the response root against the new device's key, then store
+		// it (the load-time root is only a hint; this is the redeemed chain).
+		deviceRaw := asMap(s.graph(accountID)[deviceID])
+		if deviceRaw == nil {
+			s.restoreAccount(accountID, snap)
+			return fail(errors.New("recovery key verification failed"))
+		}
+		trustedRoot, err := decodeSignedTrustedRoot(res["signedTrustedRoot"], deviceRaw["pubkey"])
+		if err != nil {
+			s.restoreAccount(accountID, snap)
+			return fail(errors.New("recovery key verification failed"))
+		}
+		s.accountStates[accountID]["trustedRoot"] = trustedRoot
 		if err := s.verifyOrgKeyable(accountID, deviceID); err != nil {
+			s.restoreAccount(accountID, snap)
 			return fail(err)
 		}
 		devicePubkey, err := s.devicePubkey(accountID, deviceID)
 		if err != nil {
+			s.restoreAccount(accountID, snap)
 			return fail(err)
 		}
 		if err := crypto.VerifyPubkeyWithPrivkey(devicePubkey, privkey); err != nil {
+			s.restoreAccount(accountID, snap)
 			return fail(err)
 		}
 	}

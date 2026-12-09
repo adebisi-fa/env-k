@@ -12,7 +12,6 @@ import (
 	"os"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 )
 
@@ -179,13 +178,11 @@ func (s *stateStore) rawEnvWithAncestors(accountID, envParentID, envID string, p
 			}
 		}
 		for _, id := range connectedEnvironments {
-			env := asMap(graph[id])
 			raw, err := s.rawEnv(accountID, id, pending)
 			if err != nil {
 				return nil, err
 			}
 			baseEnv = mergeRaw(baseEnv, raw)
-			_ = env
 		}
 		raw, err := s.rawEnv(accountID, asString(baseEnvironment["id"]), pending)
 		if err != nil {
@@ -473,4 +470,3 @@ func rawEnvToYAML(raw map[string]any) string {
 
 // quoteYAMLForTest exposes the scalar emitter to tests.
 var quoteYAMLForTest = yamlScalar
-var _ = strconv.Itoa

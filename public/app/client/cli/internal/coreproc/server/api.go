@@ -90,15 +90,10 @@ func (a *apiClient) postAPIAction(
 	if err != nil {
 		return nil, err
 	}
-	meta := map[string]any{
+	meta := applyLoggableTypes(map[string]any{
 		"auth":   auth,
 		"client": client,
-	}
-	for i, key := range []string{"loggableType", "loggableType2", "loggableType3", "loggableType4"} {
-		if i < len(loggableTypes) && loggableTypes[i] != "" {
-			meta[key] = loggableTypes[i]
-		}
-	}
+	}, loggableTypes)
 	if graphUpdatedAt != nil {
 		meta["graphUpdatedAt"] = graphUpdatedAt
 	}
@@ -111,12 +106,7 @@ func (a *apiClient) postAPIAction(
 // postUnauthAction sends an unauthenticated API action (TS authenticated:
 // undefined, e.g. CLOUD_BILLING_LOAD_PRODUCTS): same envelope, no auth meta.
 func (a *apiClient) postUnauthAction(store *stateStore, actionType string, payload any, client any, loggableTypes []string) (map[string]any, error) {
-	meta := map[string]any{"client": client}
-	for i, key := range []string{"loggableType", "loggableType2", "loggableType3", "loggableType4"} {
-		if i < len(loggableTypes) && loggableTypes[i] != "" {
-			meta[key] = loggableTypes[i]
-		}
-	}
+	meta := applyLoggableTypes(map[string]any{"client": client}, loggableTypes)
 	return a.postActionRequest(store, "", actionType, payload, meta)
 }
 
@@ -167,6 +157,16 @@ func (a *apiClient) postActionRequestAt(hostURL, actionType string, payload any,
 	return parsed, nil
 }
 
+// applyLoggableTypes copies the first four loggable types into the API meta.
+func applyLoggableTypes(meta map[string]any, loggableTypes []string) map[string]any {
+	for i, key := range []string{"loggableType", "loggableType2", "loggableType3", "loggableType4"} {
+		if i < len(loggableTypes) && loggableTypes[i] != "" {
+			meta[key] = loggableTypes[i]
+		}
+	}
+	return meta
+}
+
 // hostActionPoster posts unauthenticated actions to an explicit host (the
 // account's own server), used by CREATE_SESSION.
 type hostActionPoster interface {
@@ -185,23 +185,13 @@ func postUnauthAt(api apiPoster, store *stateStore, hostURL, actionType string, 
 
 // postUnauthActionAtHost is postUnauthAction pinned to an explicit host URL.
 func (a *apiClient) postUnauthActionAtHost(store *stateStore, hostURL, actionType string, payload any, client any, loggableTypes []string) (map[string]any, error) {
-	meta := map[string]any{"client": client}
-	for i, key := range []string{"loggableType", "loggableType2", "loggableType3", "loggableType4"} {
-		if i < len(loggableTypes) && loggableTypes[i] != "" {
-			meta[key] = loggableTypes[i]
-		}
-	}
+	meta := applyLoggableTypes(map[string]any{"client": client}, loggableTypes)
 	return a.postActionRequestAt(hostURL, actionType, payload, meta)
 }
 
 // postActionWithAuthAtHost posts an action to an explicit host with a custom
 // auth object in meta (invite/device-grant/recovery load & accept).
 func (a *apiClient) postActionWithAuthAtHost(store *stateStore, hostURL, actionType string, payload any, client any, auth map[string]any, loggableTypes []string) (map[string]any, error) {
-	meta := map[string]any{"client": client, "auth": auth}
-	for i, key := range []string{"loggableType", "loggableType2", "loggableType3", "loggableType4"} {
-		if i < len(loggableTypes) && loggableTypes[i] != "" {
-			meta[key] = loggableTypes[i]
-		}
-	}
+	meta := applyLoggableTypes(map[string]any{"client": client, "auth": auth}, loggableTypes)
 	return a.postActionRequestAt(hostURL, actionType, payload, meta)
 }

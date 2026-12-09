@@ -170,8 +170,9 @@ var recordedActionSubset = map[string]actionSpec{
 	"envkey/client/INVITE_USERS":                 {kind: actionAsync},
 	"envkey/client/APPROVE_DEVICES":              {kind: actionAsync},
 	"envkey/client/CREATE_RECOVERY_KEY":          {kind: actionAsync},
+	"envkey/client/CREATE_APP":                   {kind: actionAsync},
 	"envkey/client/CREATE_BLOCK":                 {kind: actionAsync},
-	"envkey/client/CREATE_ENVIRONMENT":           {kind: actionAsync},
+	"envkey/client/START_V1_UPGRADE":             {kind: actionAsync},
 	"envkey/client/RBAC_CREATE_ENVIRONMENT_ROLE": {kind: actionAsync},
 	// Invite/device-grant lifecycle (lifecycle.go, task 7.3c).
 	"envkey/client/LOAD_INVITE":         {kind: actionAsync},
@@ -342,7 +343,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			unlockedNow = true
-		case actionInitDevice:
+		case actionLoadRecoveryKey, actionInitDevice:
+			// TS server.ts:469-490 re-initializes the locked device before
+			// handling LOAD_RECOVERY_KEY (and INIT_DEVICE).
 			if err := store.initDeviceKey(""); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 				return
@@ -354,6 +357,10 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
+	} else if actionType == actionUnlockDevice {
+		// server.ts:502-506
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "Error: Device isn't locked."})
+		return
 	}
 
 	if _, ok := recordedActionSubset[actionType]; !ok {
@@ -388,10 +395,6 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	// for: TS successAccountIdFn (REGISTER) rebinds the dispatch context to
 	// the new account, so its graph/trustedRoot land in the response diffs.
 	resultAccountID := accountID
-	// failureDiffs marks actions whose producers mutated state on the failure
-	// path; their error maps/spinner clears ship as response diffs (TS pushes
-	// them over the WS; the Go UI only sees state through the response).
-	failureDiffs := false
 
 	switch actionType {
 	case actionSetUIURL:
@@ -436,7 +439,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		store.initDeviceProducer(now)
 		resultAction = action
 	case actionUnlockDevice:
-		// Already unlocked (the locked path ran above): producer only.
+		// Reached only after the locked path unlocked the device above.
 		store.proc["unlockedAt"] = now
 		resultAction = action
 	case actionLockDevice:
@@ -444,7 +447,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		// then the response is Client.lockedState, not the diff envelope.
 		if requires, _ := store.proc["requiresPassphrase"].(bool); !requires {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
-				"error": "Error: Cannot lock device if no passphrase set.",
+				"error": "Error: Cannot lock device if no passphrase is set.",
 			})
 			return
 		}
@@ -497,9 +500,6 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	case actionCreateBlock:
 		successPayload, actionErr = store.createBlockInitialized(accountID, clientID, payload, client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
-	case actionCreateEnvironment:
-		successPayload, actionErr = store.createEnvironmentInitialized(accountID, clientID, payload, client, s.api)
-		resultAction = successAction(actionType, action, successPayload)
 	case actionCreateEnvironmentRole:
 		successPayload, actionErr = store.createEnvironmentRoleInitialized(accountID, clientID, payload, client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
@@ -534,16 +534,19 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		successPayload, actionErr = store.reencryptEnvs(accountID, clientID, payload, client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
 	case actionImportOrg:
-		failureDiffs = true // importOrgError/importOrgStatus are set on failure
 		successPayload, actionErr = store.importOrg(accountID, clientID, payload, client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
+	case actionCreateApp:
+		successPayload, actionErr = store.createAppInitialized(accountID, clientID, payload, client, s.api)
+		resultAction = successAction(actionType, action, successPayload)
+	case actionStartV1Upgrade:
+		successPayload, actionErr = store.startV1Upgrade(accountID, clientID, payload, client, s.api, s.backgroundStateUpdate)
+		resultAction = successAction(actionType, action, successPayload)
 	case actionCreateExternalAuthSessionForLogin:
-		failureDiffs = true // startingExternalAuthSessionError
-		actionErr = store.createExternalAuthSessionForLogin(accountID, clientID, payload, client, s.api, s.backgroundStateUpdate)
+		actionErr = store.createExternalAuthSessionForLogin(accountID, clientID, payload, client, s.api, s.done, s.backgroundStateUpdate)
 		resultAction = successAction(actionType, action, nil)
 	case actionCreateExternalAuthSessionForInvite:
-		failureDiffs = true // startingExternalAuthSessionInviteError
-		actionErr = store.createExternalAuthSessionForInvite(clientID, payload, client, s.api, s.backgroundStateUpdate)
+		actionErr = store.createExternalAuthSessionForInvite(clientID, payload, client, s.api, s.done, s.backgroundStateUpdate)
 		resultAction = successAction(actionType, action, nil)
 	case actionRegister:
 		successPayload, actionErr = store.register(clientID, payload, client, s.api)
@@ -566,7 +569,6 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		if _, ok := proxiedActions[actionType]; ok {
-			failureDiffs = true
 			successPayload, actionErr = store.proxiedAction(accountID, clientID, actionType, payload, client, s.api, spec)
 		} else {
 			successPayload, actionErr = store.proxyGraphAction(accountID, actionType, payload, client, s.api, spec)
@@ -587,9 +589,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 			},
 			"diffs": []any{},
 		}
-		if failureDiffs {
-			response["diffs"] = createPatch(before, store.snapshot(clientID, accountID))
-		}
+		// TS server.ts:625-635 always returns finalDiffs, including failures:
+		// failure producers (spinners, error maps) mutate state the UI needs.
+		response["diffs"] = createPatch(before, store.snapshot(clientID, accountID))
 		writeJSON(w, http.StatusOK, response)
 		return
 	}
