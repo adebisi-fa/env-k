@@ -77,7 +77,7 @@ where the CLI's install directory (for example `~/bin`) precedes the app on
 ## What is not in this release
 
 The unported subcommands are listed in the
-[cli-go README](../public/app/client/cli-go/README.md#unported-in-this-release):
+[cli-go README](../public/app/client/cli/README.md#unported-in-this-release):
 `completion install`/`uninstall`, `core report-error`, `hosts destroy`, the
 interactive `init` create-app flow, most `versions` subcommands, and the
 top-level aliases for unported commands (`sign-in`, `sign-out`,
@@ -106,7 +106,7 @@ curl -fsSL https://env-k.dev/cli/install.sh | bash
 ```
 
 Until then, build the CLI from source; see
-[Build / run / test](../public/app/client/cli-go/README.md#build--run--test).
+[Build / run / test](../public/app/client/cli/README.md#build--run--test).
 
 The installer requires [minisign](https://jedisct1.github.io/minisign/) and
 verifies the tarball before extracting anything. The fork public key is

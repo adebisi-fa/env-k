@@ -273,7 +273,7 @@ Every enumerated call site maps to a documented route (or is explicitly non-HTTP
 | `fetchState(accountIdOrCliKey?, token?, keys?)` | `GET /state` |
 | `dispatchCore(action, clientParams, accountIdOrCliKey, hostUrlOverride?, token?, returnFullState?)` | `POST /action` |
 
-### CLI — `public/app/client/cli/src/`
+### CLI — `public/app/client/cli-ts/src/`
 
 | Call site | Route |
 | --- | --- |
@@ -463,7 +463,7 @@ and `types/api/action_type.ts` (API-backed actions, dispatched through the same 
 
 ## Go implementation status (tasks 4.1 – 4.5)
 
-`public/app/client/cli-go/internal/coreproc/server` implements this surface in three
+`public/app/client/cli/internal/coreproc/server` implements this surface in three
 tasks. Task 4.1 covers the process/lifecycle layer; task 4.2 adds the recorded
 UI-session subset of `/state` + `/action`; task 4.3 adds the local-socket push
 subset and proves a full desktop session with the Go binary as the sidecar. Task

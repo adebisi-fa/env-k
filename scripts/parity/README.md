@@ -41,7 +41,7 @@ scripts/parity/
 ## Command groups (derived from source, not force-fit to 39)
 
 Authoritative list = top-level command registrations in
-`public/app/client/cli/src/commands/index.ts` (21 imports). The plan text said
+`public/app/client/cli-ts/src/commands/index.ts` (21 imports). The plan text said
 "39 command groups"; per controller ruling the real count is documented
 instead: **21 groups** (20 command groups + the `aliases` group of top-level
 alias commands). Leaf subcommands: 88 under `*_cmd/` dirs plus standalone
@@ -407,13 +407,13 @@ script:
   FULL-corpus Go gate (task 3.4, no filter = 58 cases / 235 files):
 
   ```
-  scripts/parity/replay.sh --cli-exec public/app/client/cli-go/envk
+  scripts/parity/replay.sh --cli-exec public/app/client/cli/envk
   ```
 
   Example (Go read clusters, task 3.2):
 
   ```
-  scripts/parity/replay.sh --cli-exec public/app/client/cli-go/envk \
+  scripts/parity/replay.sh --cli-exec public/app/client/cli/envk \
     --cases accounts/list,accounts/list-json,accounts/device-settings,\
   org/settings,apps/list,apps/list-json,apps/collaborators,apps/collaborators-json,\
   envs/ls,envs/ls-json,envs/show,envs/show-json,logs/auth-json,logs/host-logs,\
@@ -435,7 +435,7 @@ foreign-owned tree cannot break a retry.
 ## CI parity job (`.github/workflows/cli-parity.yml`)
 
 Triggers: `pull_request` and `push` scoped to `scripts/parity/**`,
-`public/app/client/cli-go/**` and the workflow file; `workflow_dispatch` with
+`public/app/client/cli/**` and the workflow file; `workflow_dispatch` with
 inputs `candidate` (`ts` default | path to a prebuilt executable | https URL),
 `candidate_args` (space-separated leading args), `groups`, `cases` and
 `setup_cases`; `workflow_call` with the same inputs plus `candidate_artifact`
@@ -459,7 +459,7 @@ Candidate sources:
   jobs:
     build:
       steps:
-        - run: CGO_ENABLED=0 go build -o envk ./public/app/client/cli-go
+        - run: CGO_ENABLED=0 go build -o envk ./public/app/client/cli
         - uses: actions/upload-artifact@v4
           with: { name: envk-linux-amd64, path: envk }
     parity:
@@ -490,7 +490,7 @@ simulated locally.
 workflow run, runner docker / `--add-host host-gateway` behavior, npm
 install duration/cache, the action steps themselves, and the candidate
 artifact download. Cold builds were proven locally (both `public/app/core/build`
-and `public/app/client/cli/build` removed, then rebuilt by `setup.sh` /
+and `public/app/client/cli-ts/build` removed, then rebuilt by `setup.sh` /
 `replay.sh`) but not on a runner; their duration is part of the timeout risk.
 The host-ownership fix (`HOST_UID`/`HOST_GID`, not a hardcoded 1000) is
 code-verified and passes the normal local run (UID 1000), but **no non-1000
@@ -632,7 +632,7 @@ replays it against both cores:
 
 ```
 node scripts/parity/ui_session/replay.js --core ts
-node scripts/parity/ui_session/replay.js --core go --go-bin public/app/client/cli-go/envk
+node scripts/parity/ui_session/replay.js --core go --go-bin public/app/client/cli/envk
 NODE_EXTRA_CA_CERTS=~/.local/share/mkcert/rootCA.pem \
   node scripts/parity/ui_session/verify_write.js --home /tmp/opencode/envk-ui-session-go-home
 ```

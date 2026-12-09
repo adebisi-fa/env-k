@@ -79,7 +79,7 @@ curl -fsSL https://env-k.dev/cli/install.sh | bash
 The installer requires [minisign](https://jedisct1.github.io/minisign/) and verifies the tarball against the fork key (`minisign-fork.pub`, key id `5B0C12D37F8E6311`) before extracting anything. It installs `envk` and creates the `envkey` alias next to it (a symlink, or a copy on git-bash). `ENVKEY_CLI_VERSION` and `ENVKEY_CLI_BASE_URL` override the version and the release download root.
 
 > [!WARNING]
-> **TBD fork releases:** no `cli-v*` release has been published yet (no tag has been pushed), so the default URLs 404 today. Until the first release is published, either [build the Go CLI from source](public/app/client/cli-go/README.md#build--run--test) or use the final upstream release of `envkey-desktop` from [envkey/envkey releases](https://github.com/envkey/envkey/releases) (frozen — upstream is no longer releasing).
+> **TBD fork releases:** no `cli-v*` release has been published yet (no tag has been pushed), so the default URLs 404 today. Until the first release is published, either [build the Go CLI from source](public/app/client/cli/README.md#build--run--test) or use the final upstream release of `envkey-desktop` from [envkey/envkey releases](https://github.com/envkey/envkey/releases) (frozen — upstream is no longer releasing).
 
 The first time you open the app, the [CLI](https://docs-v2.envkey.com/docs/cli-overview) and the [envk-source](https://docs-v2.envkey.com/docs/envkey-source) integration tool are installed for you: `envk` and `envk-source` land in `~/bin`, each with its `envkey` / `envkey-source` compat alias beside it. The installer does not edit `PATH`, so add `~/bin` if the app prompts that it is missing. The curl installer above installs `envk` and adds the `envkey` alias. Both tools can also be installed individually on a server.
 
@@ -87,7 +87,7 @@ Here's a [quick overview on verifying releases with minisign](https://docs-v2.en
 
 ## CLI
 
-The CLI this repo releases is the Go build in [`public/app/client/cli-go`](public/app/client/cli-go/README.md). `envk --version` prints `2.5.0`, the version the desktop's bundled CLI sidecar reports (the desktop app itself is 3.0.0). The CLI binary is named `envk`; the curl installer also puts an `envkey` alias beside it (a symlink, or a copy on git-bash). Desktop installs expose only `envkey`.
+The CLI this repo releases is the Go build in [`public/app/client/cli`](public/app/client/cli/README.md). `envk --version` prints `2.5.0`, the version the desktop's bundled CLI sidecar reports (the desktop app itself is 3.0.0). The CLI binary is named `envk`; the curl installer also puts an `envkey` alias beside it (a symlink, or a copy on git-bash). Desktop installs expose only `envkey`.
 
 > [!NOTE]
 > **`envk` name collision.** The desktop GUI application's own binary is also named `envk`. Launch the app from the app menu; on a machine where the CLI's install directory precedes the app on `PATH`, the CLI can shadow the GUI binary name. The CLI is always reachable as `envkey`, and every command below works with either CLI name.
@@ -144,7 +144,7 @@ envk core restart
 envk core stop
 ```
 
-Not every subcommand is ported yet — see the [unported list](public/app/client/cli-go/README.md#unported-in-this-release). The TypeScript CLI is no longer shipped; its source stays as the parity oracle.
+Not every subcommand is ported yet — see the [unported list](public/app/client/cli/README.md#unported-in-this-release). The TypeScript CLI is no longer shipped; its source stays as the parity oracle.
 
 ## Docs
 

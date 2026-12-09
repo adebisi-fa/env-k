@@ -167,7 +167,7 @@ const { restoreDbSnapshot, prepareHome } = require(process.argv[1]);
 
 # --- build + swap the sidecar ---------------------------------------------
 say "building Go CLI (CGO-free)"
-(cd "$REPO/public/app/client/cli-go" && CGO_ENABLED=0 "$GO" build -trimpath -o "$OUT/envk" .)
+(cd "$REPO/public/app/client/cli" && CGO_ENABLED=0 "$GO" build -trimpath -o "$OUT/envk" .)
 sha256sum "$OUT/envk" "$SIDECAR" | tee "$OUT/binaries-before.sha256"
 file "$OUT/envk" > "$OUT/go-binary.txt"
 cp "$SIDECAR" "$SIDECAR_BAK"
@@ -186,8 +186,8 @@ say "sidecar swapped to the Go build"
 # Move the TS CLI/core bundles out of the picture for the session (restored in
 # cleanup). Nothing in the desktop path loads them; this makes the "Go is the
 # only CLI" claim checkable on disk instead of assumed.
-for f in "$REPO/public/app/client/cli/build/envkey-cli.js" \
-         "$REPO/public/app/client/cli/build/envkey-core.js"; do
+for f in "$REPO/public/app/client/cli-ts/build/envkey-cli.js" \
+         "$REPO/public/app/client/cli-ts/build/envkey-core.js"; do
   if [ -f "$f" ]; then
     mv "$f" "$f.task43-disabled"
     MOVED_TS+=("$f")
@@ -332,8 +332,8 @@ if pgrep -af "envkey-cli\.js|envkey-core\.js" | grep -v pgrep >/dev/null; then
   pgrep -af "envkey-cli\.js|envkey-core\.js" >&2
   exit 1
 fi
-for f in "$REPO/public/app/client/cli/build/envkey-cli.js" \
-         "$REPO/public/app/client/cli/build/envkey-core.js"; do
+for f in "$REPO/public/app/client/cli-ts/build/envkey-cli.js" \
+         "$REPO/public/app/client/cli-ts/build/envkey-core.js"; do
   if [ -e "$f" ]; then
     echo "TS CLI/core bundle still on disk during the session: $f" >&2
     exit 1

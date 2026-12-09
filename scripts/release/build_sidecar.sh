@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the Go CLI (public/app/client/cli-go) as the Tauri `envk-cli`
+# Build the Go CLI (public/app/client/cli) as the Tauri `envk-cli`
 # externalBin for one target triple (change port-cli-to-go, task 5.2).
 #
 # Usage: scripts/release/build_sidecar.sh [target-triple]
@@ -22,7 +22,7 @@
 set -euo pipefail
 
 REPO_ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
-CLI_DIR="$REPO_ROOT/public/app/client/cli-go"
+CLI_DIR="$REPO_ROOT/public/app/client/cli"
 CLIENT_GO="$CLI_DIR/internal/coreproc/client.go"
 BIN_DIR="$REPO_ROOT/src-tauri/binaries"
 
@@ -54,7 +54,7 @@ echo "building Go CLI for $TARGET (GOOS=$GOOS GOARCH=$GOARCH, CGO_ENABLED=0)" >&
   cd "$CLI_DIR"
   CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build \
     -trimpath \
-    -ldflags "-s -w -X github.com/envkey/envkey/public/app/client/cli-go/internal/coreproc.CLIVersion=$VERSION" \
+    -ldflags "-s -w -X github.com/envkey/envkey/public/app/client/cli/internal/coreproc.CLIVersion=$VERSION" \
     -o "$TMP" .
 )
 

@@ -5,7 +5,7 @@
 #   envk_<ver>_<os>_<arch>.tar.gz        (static `envk` / `envk.exe` at root)
 #   envk_<ver>_<os>_<arch>.tar.gz.minisig
 # where <ver> is coreproc.CLIVersion from
-# public/app/client/cli-go/internal/coreproc/client.go (2.5.0 today; the
+# public/app/client/cli/internal/coreproc/client.go (2.5.0 today; the
 # fork-line bump is deliberately deferred) and every build is CGO_ENABLED=0.
 #
 # Tag pushes must be `cli-v<ver>` with <ver> equal to that source literal, so a
@@ -90,7 +90,7 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: '1.27.x'
-          cache-dependency-path: public/app/client/cli-go/go.sum
+          cache-dependency-path: public/app/client/cli/go.sum
 
       - name: Install minisign
         run: |

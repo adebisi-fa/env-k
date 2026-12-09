@@ -125,13 +125,13 @@ fi
 [ -f "$ARTIFACT_DIR/$ARTIFACT" ] || die "missing $ARTIFACT_DIR/$ARTIFACT"
 [ -f "$ARTIFACT_DIR/$ARTIFACT.minisig" ] || die "missing $ARTIFACT_DIR/$ARTIFACT.minisig (unsigned artifacts are refused by the installer)"
 cp "$ARTIFACT_DIR/$ARTIFACT" "$ARTIFACT_DIR/$ARTIFACT.minisig" "$MIRROR/cli-v$VERSION/"
-cp "$PUBLIC/app/client/cli/install.sh" "$MIRROR/install.sh"
+cp "$REPO/docs-site/public/cli/install.sh" "$MIRROR/install.sh"
 sha256sum "$MIRROR/cli-v$VERSION/$ARTIFACT" "$MIRROR/cli-v$VERSION/$ARTIFACT.minisig" >"$OUT/artifact.sha256"
 
 # The oracle CLI bundle (same build the parity harness uses).
-CLI_BUILD="$PUBLIC/app/client/cli/build"
+CLI_BUILD="$PUBLIC/app/client/cli-ts/build"
 if [ ! -f "$CLI_BUILD/envkey-cli.js" ]; then
-  (cd "$PUBLIC/app/client/cli" &&
+  (cd "$PUBLIC/app/client/cli-ts" &&
     NODE_OPTIONS=--openssl-legacy-provider \
     ../../../../node_modules/.bin/webpack --config webpack.cli.ts >/dev/null)
 fi

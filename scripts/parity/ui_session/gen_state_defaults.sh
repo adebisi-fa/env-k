@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Regenerate the Go core's default state key set from the frozen TS types.
-# Writes public/app/client/cli-go/internal/coreproc/server/state_defaults.json
+# Writes public/app/client/cli/internal/coreproc/server/state_defaults.json
 # and a provenance copy in scripts/parity/ui_session/state/default-state.json.
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(cd "$HERE/../../.." && pwd)
 TESTS="$REPO/public/app/tests"
-OUT="$REPO/public/app/client/cli-go/internal/coreproc/server/state_defaults.json"
+OUT="$REPO/public/app/client/cli/internal/coreproc/server/state_defaults.json"
 
 TMP=$(mktemp "${TMPDIR:-/tmp}/envk-defaults.XXXXXX.ts")
 trap 'rm -f "$TMP"' EXIT

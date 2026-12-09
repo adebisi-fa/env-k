@@ -35,7 +35,7 @@
 set -euo pipefail
 
 REPO_ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
-CLI_DIR="$REPO_ROOT/public/app/client/cli-go"
+CLI_DIR="$REPO_ROOT/public/app/client/cli"
 CLIENT_GO="$CLI_DIR/internal/coreproc/client.go"
 PUBKEY="$REPO_ROOT/minisign-fork.pub"
 
@@ -121,7 +121,7 @@ for target in "${TARGETS[@]}"; do
     cd "$CLI_DIR"
     CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build \
       -trimpath \
-      -ldflags "-s -w -X github.com/envkey/envkey/public/app/client/cli-go/internal/coreproc.CLIVersion=$VERSION" \
+      -ldflags "-s -w -X github.com/envkey/envkey/public/app/client/cli/internal/coreproc.CLIVersion=$VERSION" \
       -o "$build_dir/$bin" .
   )
 

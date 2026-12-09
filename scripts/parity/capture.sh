@@ -23,9 +23,9 @@ CA_ROOT=${CAROOT:-$HOME/.local/share/mkcert}
 docker exec -i envkey_community_mysql8 mysql envkey_development_community \
   < "$HERE/.state/seed.sql"
 
-CLI_BUILD="$PUBLIC/app/client/cli/build"
+CLI_BUILD="$PUBLIC/app/client/cli-ts/build"
 if [ ! -f "$CLI_BUILD/envkey-cli.js" ]; then
-  (cd "$PUBLIC/app/client/cli" &&
+  (cd "$PUBLIC/app/client/cli-ts" &&
     NODE_OPTIONS=--openssl-legacy-provider \
     ../../../../node_modules/.bin/webpack --config webpack.cli.ts >/dev/null)
 fi

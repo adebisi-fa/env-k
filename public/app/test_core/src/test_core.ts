@@ -7,7 +7,7 @@ import {
 } from "@core_proc/lib/state";
 import { v4 as uuid } from "uuid";
 import { log } from "@core/lib/utils/logger";
-import { version } from "../../client/cli/package.json";
+import { version } from "../../client/cli-ts/package.json";
 
 let testId: string = uuid().toLowerCase();
 let deviceContexts: { [id: string]: Client.ReduxStore } = {};

@@ -16,7 +16,7 @@
 #   --cli-exec HOST_PATH        candidate executable, mounted read-only at
 #                               /candidate/<basename> inside the sandbox
 #                               (static/self-contained binary; e.g. an envk
-#                               build from public/app/client/cli-go)
+#                               build from public/app/client/cli)
 #   --cli-arg ARG               leading arg appended before every case argv;
 #                               repeatable (e.g. a wrapper that needs its target)
 #   --groups LIST               comma-separated groups to run+compare, e.g.
@@ -150,9 +150,9 @@ CA_ROOT=${CAROOT:-$HOME/.local/share/mkcert}
 docker exec -i envkey_community_mysql8 mysql envkey_development_community \
   < "$HERE/.state/seed.sql"
 
-CLI_BUILD="$PUBLIC/app/client/cli/build"
+CLI_BUILD="$PUBLIC/app/client/cli-ts/build"
 if [ ! -f "$CLI_BUILD/envkey-cli.js" ]; then
-  (cd "$PUBLIC/app/client/cli" &&
+  (cd "$PUBLIC/app/client/cli-ts" &&
     NODE_OPTIONS=--openssl-legacy-provider \
     ../../../../node_modules/.bin/webpack --config webpack.cli.ts >/dev/null)
 fi

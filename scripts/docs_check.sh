@@ -4,7 +4,7 @@
 # Scope: every `envk ...` / `envkey ...` line in fenced ```bash blocks of
 # README.md and docs/cli-migration.md, plus the documented text-mode
 # `envs commit` behavior. Inline examples (the README notable-commands table)
-# and the cli-go engineering README are not executed; the skips below say so.
+# and the CLI engineering README are not executed; the skips below say so.
 #
 # Each extracted line runs with a throwaway sandbox HOME against the parity
 # sandbox API (scripts/parity). The DB starts from the committed seed snapshot
@@ -20,9 +20,9 @@ set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
-CLI_DIR="$ROOT/public/app/client/cli-go"
-TS_CLI="$ROOT/public/app/client/cli/build/envkey-cli.js"
-TS_CORE="$ROOT/public/app/client/cli/build/envkey-core.js"
+CLI_DIR="$ROOT/public/app/client/cli"
+TS_CLI="$ROOT/public/app/client/cli-ts/build/envkey-cli.js"
+TS_CORE="$ROOT/public/app/client/cli-ts/build/envkey-core.js"
 WORKER="$ROOT/public/app/core/build/worker.js"
 SEED="$ROOT/scripts/parity/.state/seed.json"
 SNAPSHOT="$ROOT/scripts/parity/.state/seed.sql"
@@ -64,7 +64,7 @@ docker exec -i envkey_community_mysql8 mysql envkey_development_community \
 
 if [ ! -f "$TS_CLI" ] || [ ! -f "$TS_CORE" ]; then
   echo "building the frozen TS oracle (parity setup only; it is not shipped)"
-  (cd "$ROOT/public/app/client/cli" &&
+  (cd "$ROOT/public/app/client/cli-ts" &&
     NODE_OPTIONS=--openssl-legacy-provider \
       "$ROOT/node_modules/.bin/webpack" --config webpack.cli.ts >/dev/null)
 fi
@@ -155,7 +155,7 @@ echo "  - minisign -V / tar -xzf / ./envk --version in docs/cli-migration.md"
 echo "    reason: needs a downloaded signed release artifact; none is published yet"
 echo "  - inline \`envk\` examples in README.md's notable-commands table"
 echo "    reason: docs_check executes fenced bash-block examples plus the dedicated text-mode commit check; this table is neither"
-echo "  - developer build/test/release commands in public/app/client/cli-go/README.md"
+echo "  - developer build/test/release commands in public/app/client/cli/README.md"
 echo "    reason: host tooling, not CLI examples; go build runs here and the parity/release gates cover the rest"
 
 # Extract documented examples in document order. Only lines that start with

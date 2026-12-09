@@ -9,7 +9,7 @@
 # HONESTY NOTES (see task-7.1-report.md for the full matrix, and the
 # task-5.2-report.md of port-cli-to-go for the sidecar sourcing switch):
 # 1. Task 5.2 of port-cli-to-go: `envk-cli` is BUILT from
-#    public/app/client/cli-go by scripts/release/build_sidecar.sh (CGO-free,
+#    public/app/client/cli by scripts/release/build_sidecar.sh (CGO-free,
 #    version-stamped, staged as src-tauri/binaries/envk-cli-<triple>). It has
 #    no sha256 pin to wait for; the old `sidecar_pinned` matrix flag is now
 #    `envkey_source_pinned`, because it only tracks the upstream `envkey-source`
@@ -121,7 +121,7 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: '1.27.x'
-          cache-dependency-path: public/app/client/cli-go/go.sum
+          cache-dependency-path: public/app/client/cli/go.sum
 
       - name: Unpinned envkey-source target notice
         if: '!matrix.envkey_source_pinned'

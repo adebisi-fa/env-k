@@ -120,14 +120,14 @@ assert_ports_free
 docker exec -i envkey_community_mysql8 mysql envkey_development_community \
   < "$SEED_SQL"
 
-core_env node "$PUBLIC/app/client/cli/build/envkey-core.js" \
+core_env node "$PUBLIC/app/client/cli-ts/build/envkey-core.js" \
   > "$OUT/core-signin.log" 2>&1 &
 CORE_PID=$!
 wait_alive
 
 INVITE=$(node -p "require('$SEED_JSON').inviteToken")
 ENCRYPTION=$(node -p "require('$SEED_JSON').encryptionToken")
-core_env node "$PUBLIC/app/client/cli/build/envkey-cli.js" accounts accept-invite \
+core_env node "$PUBLIC/app/client/cli-ts/build/envkey-cli.js" accounts accept-invite \
   --invite-token "$INVITE" --encryption-token "$ENCRYPTION" \
   --name parity-device < /dev/null > "$OUT/accept-invite.log" 2>&1
 stop_core
@@ -144,7 +144,7 @@ docker exec envkey_community_mysql8 mysqldump --single-transaction \
 assert_ports_free
 TRACE="$OUT/raw-trace.jsonl"
 core_env ENVK_UI_TRACE_FILE="$TRACE" \
-  node "$PUBLIC/app/client/cli/build/envkey-core.js" > "$OUT/core-record.log" 2>&1 &
+  node "$PUBLIC/app/client/cli-ts/build/envkey-core.js" > "$OUT/core-record.log" 2>&1 &
 CORE_PID=$!
 wait_alive
 : > "$TRACE" # drop startup socket chatter; seq is renumbered by finalize

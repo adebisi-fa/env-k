@@ -5,7 +5,7 @@
 #
 # The TS CLI source stays in the repo and stays the parity oracle: the local
 # harness (scripts/parity/replay.sh, capture.sh) may build
-# public/app/client/cli/build/envkey-cli.js. That is not a workflow and not a
+# public/app/client/cli-ts/build/envkey-cli.js. That is not a workflow and not a
 # release, so this guard never scans those scripts.
 #
 # Usage: scripts/release/check_cli_producers.sh
@@ -34,14 +34,14 @@ patterns=(
   'webpack\.cli'                                                     # TS CLI webpack config
   'envkey-cli\.js'                                                   # TS CLI bundle
   'build-check'                                                      # npm script: webpack + run bundle
-  'public/app/client/cli/build'                                      # TS CLI output dir
+  'public/app/client/cli-ts/build'                                      # TS CLI output dir
   'envkey-cli[-_][0-9]'                                              # upstream envkey-cli_2.5.0 tarball
   # The TS CLI package path in an invocation position. Covers the package's
   # own `npm run build` instruction, `./` and quoted forms, and --prefix/-C.
-  "(cd|pushd)[[:space:]]+[\"']?\\.?/?public/app/client/cli([/\"']|[[:space:]]|\$)"
-  "(--prefix[=[:space:]]+|-C[[:space:]]+)[\"']?\\.?/?public/app/client/cli([/\"']|[[:space:]]|\$)"
-  "working-directory:[[:space:]]*[\"']?\\.?/?public/app/client/cli/?[\"']?([[:space:]]*#.*)?\$"
-  "path:[[:space:]]*[\"']?\\.?/?public/app/client/cli/?[\"']?[[:space:]]*\$" # upload-artifact root
+  "(cd|pushd)[[:space:]]+[\"']?\\.?/?public/app/client/cli-ts([/\"']|[[:space:]]|\$)"
+  "(--prefix[=[:space:]]+|-C[[:space:]]+)[\"']?\\.?/?public/app/client/cli-ts([/\"']|[[:space:]]|\$)"
+  "working-directory:[[:space:]]*[\"']?\\.?/?public/app/client/cli-ts/?[\"']?([[:space:]]*#.*)?\$"
+  "path:[[:space:]]*[\"']?\\.?/?public/app/client/cli-ts/?[\"']?[[:space:]]*\$" # upload-artifact root
   # pkg packaging: npx, the npm script, and the bare CLI form.
   '(^|[^[:alnum:]_-])npx[[:space:]]+pkg([[:space:]]|$)'
   "npm[[:space:]]+(run|exec)[[:space:]]+pkg([[:space:]]|\$)"

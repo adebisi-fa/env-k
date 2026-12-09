@@ -92,7 +92,7 @@ NODE_EXTRA_CA_CERTS=~/.local/share/mkcert/rootCA.pem \
   node scripts/parity/ui_session/replay.js --core ts
 NODE_EXTRA_CA_CERTS=~/.local/share/mkcert/rootCA.pem \
   node scripts/parity/ui_session/replay.js --core go \
-    --go-bin public/app/client/cli-go/envk
+    --go-bin public/app/client/cli/envk
 NODE_EXTRA_CA_CERTS=~/.local/share/mkcert/rootCA.pem \
   node scripts/parity/ui_session/verify_write.js --home /tmp/opencode/envk-ui-session-go-home
 ```

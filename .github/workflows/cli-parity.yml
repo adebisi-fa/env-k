@@ -20,18 +20,18 @@
 # Empty inputs keep the FULL-corpus TS self-check unchanged.
 #
 # A reusable workflow runs in a fresh workspace, so a caller's build output is
-# NOT available as a plain path. Later cli-go tasks should upload their build
+# NOT available as a plain path. Later the Go CLI tasks should upload their build
 # (e.g. `actions/upload-artifact` with the binary named `envk` at the artifact
 # root) and call this workflow with `candidate_artifact: envk-linux-amd64`.
 # Alternatively, add a build step in this workflow and pass `candidate: <path>`.
 # Task 3.4 completed the command surface, so the FULL corpus now runs on the Go
-# candidate: build cli-go, then call this workflow/replay with empty
-# groups/cases/setup_cases (`candidate: public/app/client/cli-go/envk`).
+# candidate: build the Go CLI, then call this workflow/replay with empty
+# groups/cases/setup_cases (`candidate: public/app/client/cli/envk`).
 #
 # Go-change gate (final review, Important 8): on pull_request/push runs with no
-# explicit candidate input, the job diffs the base and builds cli-go CGO-free
-# when `public/app/client/cli-go/**` changed, then runs the FULL corpus against
-# that binary. Paths outside cli-go keep the TS oracle self-check. Dispatch and
+# explicit candidate input, the job diffs the base and builds the Go CLI CGO-free
+# when `public/app/client/cli/**` changed, then runs the FULL corpus against
+# that binary. Paths outside the Go CLI keep the TS oracle self-check. Dispatch and
 # workflow_call inputs still select the candidate explicitly.
 #
 # HONESTY: this workflow has never run on GitHub Actions. Tasks 1.3 and 3.2 are
@@ -43,12 +43,12 @@ on:
   pull_request:
     paths:
       - "scripts/parity/**"
-      - "public/app/client/cli-go/**"
+      - "public/app/client/cli/**"
       - ".github/workflows/cli-parity.yml"
   push:
     paths:
       - "scripts/parity/**"
-      - "public/app/client/cli-go/**"
+      - "public/app/client/cli/**"
       - ".github/workflows/cli-parity.yml"
   workflow_dispatch:
     inputs:
@@ -141,13 +141,13 @@ jobs:
 
       # Task 8 (final review): Go CLI changes are corpus-gated with the Go
       # binary, not only the TS oracle self-check. The detector decides whether
-      # this job builds cli-go and passes it as the candidate; explicit
+      # this job builds the Go CLI and passes it as the candidate; explicit
       # workflow inputs (dispatch/workflow_call) still win.
       - name: Detect Go CLI changes
         id: go-changes
         run: |
           set -euo pipefail
-          go_path="public/app/client/cli-go"
+          go_path="public/app/client/cli"
           base=""
           case "${GITHUB_EVENT_NAME}" in
             pull_request)
@@ -268,14 +268,14 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: '1.27.x'
-          cache-dependency-path: public/app/client/cli-go/go.sum
+          cache-dependency-path: public/app/client/cli/go.sum
 
       - name: Build Go CLI candidate (CGO-free)
         if: steps.go-changes.outputs.go == 'true' && env.CANDIDATE == '' && env.CANDIDATE_ARTIFACT == ''
         run: |
           set -euo pipefail
-          (cd public/app/client/cli-go && CGO_ENABLED=0 go build -trimpath -o "$PWD/envk" .)
-          candidate="$PWD/public/app/client/cli-go/envk"
+          (cd public/app/client/cli && CGO_ENABLED=0 go build -trimpath -o "$PWD/envk" .)
+          candidate="$PWD/public/app/client/cli/envk"
           [ -x "$candidate" ] || { echo "::error::Go CLI build produced no executable"; exit 1; }
           go version -m "$candidate" | tee "$RUNNER_TEMP/envk-buildinfo.txt"
           grep -q $'\tCGO_ENABLED=0$' "$RUNNER_TEMP/envk-buildinfo.txt" \

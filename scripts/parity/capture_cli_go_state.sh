@@ -16,11 +16,11 @@
 # The real user ~/.config/envkey and keyring are never mounted or read.
 #
 # usage: capture_cli_go_state.sh [OUT_DIR]
-#        default OUT_DIR = public/app/client/cli-go/testdata/state
+#        default OUT_DIR = public/app/client/cli/testdata/state
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PUBLIC=$(cd "$HERE/../../public" && pwd)
-OUT=${1:-$PUBLIC/app/client/cli-go/testdata/state}
+OUT=${1:-$PUBLIC/app/client/cli/testdata/state}
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 
@@ -35,7 +35,7 @@ CA_ROOT=${CAROOT:-$HOME/.local/share/mkcert}
 docker exec -i envkey_community_mysql8 mysql envkey_development_community \
   < "$HERE/.state/seed.sql"
 
-CLI_BUILD="$PUBLIC/app/client/cli/build"
+CLI_BUILD="$PUBLIC/app/client/cli-ts/build"
 [ -f "$CLI_BUILD/envkey-cli.js" ] || {
   echo "missing $CLI_BUILD/envkey-cli.js; run capture.sh once to build it" >&2
   exit 1
