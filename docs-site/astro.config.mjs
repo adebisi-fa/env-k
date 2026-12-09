@@ -35,6 +35,13 @@ export default defineConfig({
           ],
         },
         {
+          label: 'Guides',
+          items: [
+            { label: 'Protect your own app', link: '/guides/solo-developer/' },
+            { label: 'Team workflow', link: '/guides/team-workflow/' },
+          ],
+        },
+        {
           label: 'Architecture',
           items: [
             { label: 'How it works', link: '/architecture/' },

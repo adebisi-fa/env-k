@@ -1,0 +1,120 @@
+---
+title: Protect your own app
+description: A solo developer self-hosts envk and protects one application — local development, production deploys, and the habits that keep it safe alone.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import Wordmark from '../../../components/Wordmark.astro';
+
+You are one person with a laptop, a VPS, and an app that needs database
+passwords, API keys, and OAuth secrets. No teammates yet — but you want the
+setup to grow into a team later without a rebuild, and you want the right
+habits from day one: secrets never in git, never in shell history, never
+loose on the laptop.
+
+<Wordmark /> is end-to-end encrypted: your server stores ciphertext and only
+your devices hold the keys. Even the VPS you pay for never sees a plaintext
+secret.
+
+## Who is in this scenario
+
+| Actor | Role | Holds |
+| --- | --- | --- |
+| You, on the VPS | server operator | the <Wordmark /> server + MySQL, TLS certs |
+| You, on the laptop | org **Owner** (break-glass) + everything else | the CLI, your device passphrase, one local ENVKEY per app+environment |
+
+One person wearing three hats is fine; the *roles* still stay separate,
+because the day a teammate joins, you hand over a role, not your laptop.
+
+## 1. Stand up the server
+
+[Docker Compose](/install/docker/) is the fastest honest path; the
+[binary + MySQL](/install/server/) page covers the bare-metal route. The
+security-critical parts regardless of route:
+
+- TLS in front of the API (the install pages wire this) — envkeys and the
+  pairing token cross the network.
+- Back up MySQL. Ciphertext is worthless without the org keys; the
+  [archive export](/components/) is your restore path. Do it before you have
+  anything worth losing.
+
+## 2. Create the account, then harden it
+
+Register in the web UI your deployment serves. The first account becomes the
+org Owner.
+
+<Aside type="note" title="Owner is break-glass, not a daily driver">
+  Keep Owner for recovery and org-level settings. Day-to-day work runs as a
+  plain member with per-app access — less surface if the laptop is lost.
+</Aside>
+
+## 3. Install the CLI on the laptop
+
+See [Clients](/install/clients/). Then prove the loop works:
+
+```bash
+envk core start
+envk whoami
+```
+
+## 4. Create the app and add secrets
+
+```bash
+envk apps create my-app --dir ./my-app
+envk envs set my-app development DATABASE_URL=postgres://... 
+envk envs set my-app development STRIPE_SECRET=sk_test_...
+envk envs commit my-app development --message "initial secrets"
+```
+
+`set` stages changes; `commit` signs and pushes them. Every commit is
+versioned — `envk versions my-app development` shows history and can revert.
+
+## 5. Local development: one local ENVKEY, scoped
+
+```bash
+envk local-keys create my-app development laptop
+```
+
+Put the printed `ENVKEY=...` in your app's local `.env` (gitignored) or your
+shell profile, then launch through the runtime fetcher:
+
+```bash
+envk-source -- ./run-app
+```
+
+The local key decrypts **only** `my-app / development`. It cannot read
+production, other apps, or anything else — so a leaked laptop key is a
+scoped, revocable incident, not a total compromise.
+
+## 6. Production: a server ENVKEY, never on the laptop
+
+```bash
+envk servers create my-app production
+```
+
+Put that ENVKEY in the deploy target's environment (systemd
+`Environment=`, container env, PaaS secret field) — the place that is already
+a secret store. The app starts with `envk-source -- ./app` and fetches its
+secrets at boot. Your laptop never holds production plaintext, and revoking
+this one key locks production out cleanly.
+
+## 7. The habits that keep it solo-safe
+
+- **Rotate on suspicion, not on confirmation.** `envk envs set` a new value,
+  commit, restart the server. The old value is dead immediately; `versions`
+  proves what changed when.
+- **Audit is a command:** `envk logs` shows who (you) fetched what when. It
+  matters more when there is a "who" next to you.
+- **Re-encrypt after departures-of-one too:** if a laptop dies with an active
+  local key, revoke the key and the device (`envk devices list`, revoke in
+  the UI). Remaining secrets stay valid — that is the point of per-key scopes.
+
+## Anti-patterns
+
+| Don't | Instead |
+| --- | --- |
+| Commit a `.env` with real values, even private repos | local ENVKEY in a gitignored file; the value never touches disk |
+| `export DATABASE_URL=...` in your shell history | `envk-source --` wraps the process |
+| Use the production ENVKEY locally "just this once" | a development local key |
+| Run daily as org Owner | member + per-app access; Owner in reserve |
+| Skip the archive backup "it's just a side project" | the day you need it is the day it's not a side project |

@@ -1,0 +1,127 @@
+---
+title: Team workflow
+description: DevOps stands up the server, the team lead owns secrets and roles, developers consume them — three people, three machines, least privilege all the way down.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import Wordmark from '../../../components/Wordmark.astro';
+
+Three people ship one app. Each works from their own device, and each should
+see exactly what their job requires — nothing more. This page walks the
+setup once, then the workflows that repeat forever: adding a secret, changing
+one, and offboarding a person.
+
+## The cast
+
+| Actor | Machine | Role | Why not more |
+| --- | --- | --- | --- |
+| **Dana** — DevOps | the server + her laptop | sets up the deployment, then holds org **Admin** only as long as setup needs it | Owner is break-glass; it should sleep |
+| **Lena** — team lead | her laptop | org **Admin**; **Config Admin** on all environments of `my-app`; the only person with production write day-to-day | she manages secrets, not the infra |
+| **Sam** — developer | their laptop | org **Member**; **Config Writer** on `development`, **Config Reader** on `production` | Sam can do the job without ever reading a production secret |
+
+Run `envk rbac org-roles` and `envk rbac environment-roles` to see the exact
+role names in your org — they are data, not guesses.
+
+## Setup (once)
+
+### 1. Dana: stand up the deployment
+
+Dana follows [server install](/install/server/) or
+[Docker Compose](/install/docker/) on the VPS, publishes the
+[web UI](/install/web-hosting/), and verifies TLS. She registers the first
+account — that account becomes org **Owner**.
+
+<Aside type="caution" title="Dana's last act is to reduce her own access">
+  Dana invites Lena as **Admin**, confirms Lena can log in, then removes
+  herself from everything except what she genuinely operates. The Owner
+  account gets a strong passphrase and is not used for daily work — ideally
+  it is a dedicated recovery identity, not a personal one.
+</Aside>
+
+### 2. Lena: invite the team and assign roles
+
+Invites and role assignment happen in the web UI (the primary management
+surface; the CLI lists and verifies). Lena:
+
+1. **Invite** → Sam accepts by email and registers his device.
+2. Creates a **team** `my-app-devs` and adds Sam.
+3. Grants the team access to `my-app`: **Config Writer** on `development`,
+   **Config Reader** on `production`.
+
+Sam verifies what he can reach — access should look boring:
+
+```bash
+envk apps list
+envk envs list my-app
+envk apps collaborators my-app   # who else can see this app
+```
+
+### 3. Sam: install and work
+
+```bash
+envk core start && envk whoami          # see Clients for install
+envk local-keys create my-app development laptop
+envk-source -- ./run-app
+```
+
+Sam's local ENVKEY decrypts `my-app / development` and nothing else. He
+never sees a production value, which is exactly what makes him safe to give
+write access to development.
+
+## The workflows that repeat
+
+### Add a secret
+
+Sam stages and commits against development:
+
+```bash
+envk envs set my-app development FEATURE_FLAG_URL=https://flags.internal
+envk envs commit my-app development --message "add feature flag endpoint"
+```
+
+Lena promotes it to production (she holds the write role there):
+
+```bash
+envk envs set my-app production FEATURE_FLAG_URL=https://flags.internal
+envk envs commit my-app production --message "promote: feature flag endpoint"
+```
+
+Production servers pick it up on restart (or live, via `envk-source --watch`).
+Nobody pasted a value into a chat window — the value moved by role, not by
+copy-paste.
+
+### Change or rotate a secret
+
+Same two commands with the new value. `envk versions my-app production`
+shows who committed what and when, and can revert a bad change. If a value
+leaked, the rotation *is* the revocation: the old ciphertext is dead the
+moment the commit lands and the server restarts.
+
+### Offboard a person
+
+The scenario every secrets system is judged on. Lena, in the web UI:
+
+1. **Remove Sam from the org** (or from the team) — his roles die.
+2. **Revoke his devices** (`envk devices list` shows them; revoke in the UI).
+3. **Delete his local ENVKEYs** (`envk local-keys list my-app development`).
+
+Done. Every secret he could read stops decrypting for him — and nothing else
+rotates, because his keys were the only thing that could open his slice.
+Compare with the dotenv world, where offboarding means "rotate all the
+things, hope you found them all."
+
+<Aside type="tip" title="If he had production write access">
+  Roles are the fast path; they stop *future* reads. If you suspect someone
+  copied values on the way out, rotate the production values themselves —
+  `envs set` + commit is minutes, and `versions` documents the change.
+</Aside>
+
+## Anti-patterns
+
+| Don't | Instead |
+| --- | --- |
+| Share one ENVKEY or one login between people | one local key per person and environment — offboarding depends on it |
+| Give everyone Owner/Admin "so they can do their job" | per-environment roles; Admin is for Lena |
+| Paste secrets into Slack/PRs/issues "just for prod parity" | role-based promotion (`envs set` + commit) |
+| Keep the DevOps Owner account as a daily driver | break-glass Owner, Admin for operations |
+| Treat offboarding as "remove from the repo" | remove roles, revoke devices, delete keys — all three |
