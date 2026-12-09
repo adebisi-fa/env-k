@@ -44,7 +44,7 @@ import {
 import { getContext } from "./default_context";
 import * as R from "ramda";
 import { createPatch, Patch } from "rfc6902";
-import { version as cliVersion } from "../../cli/package.json";
+import { version as cliVersion } from "../../cli-ts/package.json";
 import { pick } from "@core/lib/utils/pick";
 import { openExternalUrl } from "./lib/open";
 import cluster from "cluster";

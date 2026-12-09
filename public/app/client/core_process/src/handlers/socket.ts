@@ -1,7 +1,7 @@
 import { clientAction } from "../handler";
 import { Client } from "@core/types";
 import { dispatch } from "../handler";
-import { version as cliVersion } from "../../../cli/package.json";
+import { version as cliVersion } from "../../../cli-ts/package.json";
 import { log } from "@core/lib/utils/logger";
 
 const FETCH_MIN_DELAY = 400, // gentle throttling of graph refresh requests
