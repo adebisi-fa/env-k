@@ -25,13 +25,19 @@ time with Pagefind; it is available in the built site and in `npm run preview`.
 
 ## Deploy
 
-The build is plain static output. No server, database, or environment variables
-are required.
+Production is the Cloudflare Pages project **`envk-docs`**, served at
+`https://env-k.dev` (the zone is on the same Cloudflare account, so the custom
+domain needs no manual DNS). The build is plain static output — no server,
+database, or environment variables:
 
-- **Cloudflare Pages**: root directory `docs-site`, build command
-  `npm run build`, output directory `dist`.
-- **GitHub Pages**: run `npm run build` and publish `docs-site/dist`.
-- **S3/R2**: upload `docs-site/dist`; set `index.html` as the index document.
+```bash
+cd docs-site && npm run build
+npx wrangler pages deploy dist --project-name envk-docs
+```
+
+`wrangler login` once beforehand (browser OAuth). Any static host would work
+(GitHub Pages, S3/R2 — publish `docs-site/dist`), but the installers' canonical
+URLs assume `env-k.dev` is this project.
 
 ## Structure
 
