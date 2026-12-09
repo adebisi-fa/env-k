@@ -59,6 +59,7 @@ var recordedActionSubset = map[string]actionSpec{
 	"envkey/api/CLOUD_BILLING_UPDATE_SUBSCRIPTION_QUANTITY": {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/CREATE_APP":                                 {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/CREATE_BLOCK":                               {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/CREATE_ENVIRONMENT":                         {kind: actionAsync, loggableType: "orgAction", graphAction: true, envParams: true},
 	"envkey/api/CREATE_CLI_USER":                            {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/CREATE_LOCAL_KEY":                           {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/CREATE_RECOVERY_KEY":                        {kind: actionAsync, loggableType: "orgAction", graphAction: true},
@@ -71,7 +72,6 @@ var recordedActionSubset = map[string]actionSpec{
 	"envkey/api/DELETE_SERVER":                              {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/FORGET_DEVICE":                              {kind: actionAsync, loggableType: "authAction", graphAction: false},
 	"envkey/api/LIST_INVITABLE_SCIM_USERS":                  {kind: actionAsync, loggableType: "authAction", graphAction: false},
-	"envkey/api/RBAC_CREATE_ENVIRONMENT_ROLE":               {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/RBAC_DELETE_ENVIRONMENT_ROLE":               {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/RBAC_REORDER_ENVIRONMENT_ROLES":             {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/RBAC_UPDATE_ENVIRONMENT_ROLE_SETTINGS":      {kind: actionAsync, loggableType: "orgAction", graphAction: true},
@@ -164,12 +164,15 @@ var recordedActionSubset = map[string]actionSpec{
 	"envkey/client/UPDATE_USER_ROLES":            {kind: actionAsync},
 	"envkey/client/RBAC_UPDATE_ENVIRONMENT_ROLE": {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	// Keyable keygen (keyables.go, task 7.3c).
-	"envkey/client/CREATE_SERVER":       {kind: actionAsync},
-	"envkey/client/CREATE_LOCAL_KEY":    {kind: actionAsync},
-	"envkey/client/GENERATE_KEY":        {kind: actionAsync},
-	"envkey/client/INVITE_USERS":        {kind: actionAsync},
-	"envkey/client/APPROVE_DEVICES":     {kind: actionAsync},
-	"envkey/client/CREATE_RECOVERY_KEY": {kind: actionAsync},
+	"envkey/client/CREATE_SERVER":                {kind: actionAsync},
+	"envkey/client/CREATE_LOCAL_KEY":             {kind: actionAsync},
+	"envkey/client/GENERATE_KEY":                 {kind: actionAsync},
+	"envkey/client/INVITE_USERS":                 {kind: actionAsync},
+	"envkey/client/APPROVE_DEVICES":              {kind: actionAsync},
+	"envkey/client/CREATE_RECOVERY_KEY":          {kind: actionAsync},
+	"envkey/client/CREATE_BLOCK":                 {kind: actionAsync},
+	"envkey/client/CREATE_ENVIRONMENT":           {kind: actionAsync},
+	"envkey/client/RBAC_CREATE_ENVIRONMENT_ROLE": {kind: actionAsync},
 	// RENAME_GROUP: unregistered in the TS core but a plain graph POST on the
 	// API (api/net.ts:1280); the UI dispatches it, so answer it honestly.
 	"envkey/api/RENAME_GROUP": {kind: actionAsync, loggableType: "orgAction", graphAction: true},
@@ -472,6 +475,15 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		resultAction = successAction(actionType, action, successPayload)
 	case actionCreateRecoveryKey:
 		successPayload, actionErr = store.createRecoveryKey(accountID, clientID, client, s.api)
+		resultAction = successAction(actionType, action, successPayload)
+	case actionCreateBlock:
+		successPayload, actionErr = store.createBlockInitialized(accountID, clientID, payload, client, s.api)
+		resultAction = successAction(actionType, action, successPayload)
+	case actionCreateEnvironment:
+		successPayload, actionErr = store.createEnvironmentInitialized(accountID, clientID, payload, client, s.api)
+		resultAction = successAction(actionType, action, successPayload)
+	case actionCreateEnvironmentRole:
+		successPayload, actionErr = store.createEnvironmentRoleInitialized(accountID, clientID, payload, client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
 	case actionRegister:
 		successPayload, actionErr = store.register(clientID, payload, client, s.api)

@@ -101,6 +101,28 @@ func (s *stateStore) baseSiblings(accountID, envID string) []string {
 // commitEnvs mirrors core_process handlers/envs.ts COMMIT_ENVS for the
 // recorded subset: pending updates -> encrypted UPDATE_ENVS, apply the API
 // graph diffs, verify keyables, then merge the post-commit state.
+// mergeInitBlobs deep-merges initEnvs blobs into the commit blobs.
+func mergeInitBlobs(dst, src map[string]any) {
+	for envParentID, rawParent := range src {
+		parent := asMap(dst[envParentID])
+		if parent == nil {
+			parent = map[string]any{}
+			dst[envParentID] = parent
+		}
+		srcParent := asMap(rawParent)
+		for section, rawSection := range srcParent {
+			container := asMap(parent[section])
+			if container == nil {
+				container = map[string]any{}
+				parent[section] = container
+			}
+			for key, value := range asMap(rawSection) {
+				container[key] = value
+			}
+		}
+	}
+}
+
 func (s *stateStore) commitEnvs(accountID string, payload map[string]any, requestClient any, api apiPoster) error {
 	acct := s.ensureAccount(accountID)
 	if acct == nil {
@@ -112,6 +134,7 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 
 	updates := s.pendingEnvUpdates(accountID)
 	allPending := s.pendingEnvironmentIDs(accountID)
+	initEnvs, _ := payload["initEnvs"].(bool)
 
 	requested := map[string]bool{}
 	if raw, ok := payload["pendingEnvironmentIds"]; ok {
@@ -120,9 +143,17 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 		}
 	}
 	var envIDs []string
-	for _, id := range allPending {
-		if len(requested) == 0 || requested[id] {
-			envIDs = append(envIDs, id)
+	if initEnvs && len(requested) > 0 {
+		// COMMIT_ENVS {initEnvs} initializes the requested environments even
+		// when they have no pending updates yet (brand-new envs/locals).
+		for _, raw := range asSlice(payload["pendingEnvironmentIds"]) {
+			envIDs = append(envIDs, asString(raw))
+		}
+	} else {
+		for _, id := range allPending {
+			if len(requested) == 0 || requested[id] {
+				envIDs = append(envIDs, id)
+			}
 		}
 	}
 	if len(envIDs) == 0 {
@@ -138,15 +169,26 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 	envsAfter := map[string]any{}
 	changesetsAfter := map[string]any{}
 
+	var initIDs []string
 	for _, envID := range envIDs {
 		env := asMap(graph[envID])
 		if env == nil {
+			// Locals ids ("parentId|userId") have no graph object; initEnvs
+			// initializes them like new environments.
+			if initEnvs {
+				initIDs = append(initIDs, envID)
+				continue
+			}
 			return fmt.Errorf("environment %s not found", envID)
 		}
 		envParentID := asString(env["envParentId"])
 		envEntry := s.envEntry(accountID, envComposite(envID, "env"))
 		metaEntry := s.envEntry(accountID, envComposite(envID, "meta"))
 		inheritsEntry := s.envEntry(accountID, envComposite(envID, "inherits"))
+		if initEnvs && envEntry == nil {
+			initIDs = append(initIDs, envID)
+			continue
+		}
 		if envEntry == nil || metaEntry == nil || inheritsEntry == nil {
 			return fmt.Errorf("environment %s is not fetched (envs need fetch)", envID)
 		}
@@ -242,8 +284,31 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 		}
 	}
 
+	var initResult *initEnvResult
+	var err error
+	if len(initIDs) > 0 {
+		initResult, err = s.initEnvParams(accountID, initIDs)
+		if err != nil {
+			return err
+		}
+		mergeInitBlobs(blobs, initResult.blobs)
+		for composite, value := range initResult.envsAfter {
+			envsAfter[composite] = value
+		}
+		for envID, value := range initResult.changesetsAfter {
+			changesetsAfter[envID] = value
+		}
+	}
+	apiPayload := map[string]any{"keys": map[string]any{}, "blobs": blobs}
+	if initResult != nil && initResult.keys != nil {
+		apiPayload["keys"] = initResult.keys
+	}
+	if initResult != nil && initResult.trustChain != nil {
+		apiPayload["encryptedByTrustChain"] = initResult.trustChain
+	}
+
 	apiRes, err := api.postAPIAction(s, accountID, "envkey/api/UPDATE_ENVS",
-		map[string]any{"keys": map[string]any{}, "blobs": blobs},
+		apiPayload,
 		requestClient, []string{"orgAction", "updateEnvsAction"}, s.graphUpdatedAt(accountID), nil)
 	if err != nil {
 		return err

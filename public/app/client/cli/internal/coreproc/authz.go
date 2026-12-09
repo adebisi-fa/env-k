@@ -1025,3 +1025,27 @@ func (g Graph) EnvParentPermissionsForAccess(access AccessParams, envParentID st
 	}
 	return map[string]bool{}
 }
+
+// CanReadLocalsVersions mirrors authz.canReadLocalsVersions.
+func (g Graph) CanReadLocalsVersions(currentUserID, envParentID, localsUserID string) bool {
+	if !g.userExists(currentUserID) {
+		return false
+	}
+	parent, ok := g[envParentID]
+	if !ok || (parent.Type != TypeApp && parent.Type != TypeBlock) {
+		return false
+	}
+	// ensure the locals user can read their own locals
+	if !g.CanReadLocals(localsUserID, envParentID, localsUserID) {
+		return false
+	}
+	orgPerms := g.OrgPermissions(g.userOrgRoleID(currentUserID))
+	if parent.Type == TypeBlock && orgPerms["blocks_read_all"] {
+		return true
+	}
+	perms := g.EnvParentPermissions(envParentID, currentUserID)
+	if currentUserID == localsUserID {
+		return perms["app_read_own_locals"]
+	}
+	return perms["app_read_user_locals_history"]
+}
