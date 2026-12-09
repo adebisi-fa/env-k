@@ -197,6 +197,7 @@ docker run -d --name envkey-parity-replay --hostname envkey-parity \
   -e WORKER_PATH=/worker/worker.js \
   -e ENVKEY_CLOUD_PROD_HOST=localdev-community.envkey.com:2999 \
   -e NODE_EXTRA_CA_CERTS=/parity-ca.pem \
+  -e SSL_CERT_FILE=/parity-ca.pem \
   -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
   -e NO_TTY=1 -e TERM=dumb -e NO_COLOR=1 -e COLUMNS=100 -e SHELL=/bin/bash \
   node:24 sleep 3600 >/dev/null
