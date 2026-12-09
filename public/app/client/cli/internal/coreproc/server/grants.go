@@ -353,7 +353,7 @@ func (s *stateStore) bulkGrant(accountID, uiAction string, items []any, client a
 	apiPayload := make([]any, 0, len(diffs))
 	graphUpdatedAt := s.graphUpdatedAt(accountID)
 	for _, d := range diffs {
-		envParams, err := s.encryptedKeyParamsForKeySet(accountID, d.sub.proposed, d.toSet)
+		envParams, err := s.encryptedKeyParamsForKeySet(accountID, s.graph(accountID), d.sub.proposed, d.toSet)
 		if err != nil {
 			return nil, err
 		}

@@ -158,10 +158,15 @@ var recordedActionSubset = map[string]actionSpec{
 	"envkey/client/REGISTER":                               {kind: actionAsync},
 	"envkey/client/CREATE_SESSION":                         {kind: actionAsync},
 	// Bulk grant actions (grants.go, task 7.3b).
-	"envkey/client/GRANT_APPS_ACCESS":        {kind: actionAsync},
-	"envkey/client/CONNECT_BLOCKS":           {kind: actionAsync},
-	"envkey/client/CREATE_GROUP_MEMBERSHIPS": {kind: actionAsync},
-	"envkey/client/UPDATE_USER_ROLES":        {kind: actionAsync},
+	"envkey/client/GRANT_APPS_ACCESS":            {kind: actionAsync},
+	"envkey/client/CONNECT_BLOCKS":               {kind: actionAsync},
+	"envkey/client/CREATE_GROUP_MEMBERSHIPS":     {kind: actionAsync},
+	"envkey/client/UPDATE_USER_ROLES":            {kind: actionAsync},
+	"envkey/client/RBAC_UPDATE_ENVIRONMENT_ROLE": {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	// Keyable keygen (keyables.go, task 7.3c).
+	"envkey/client/CREATE_SERVER":    {kind: actionAsync},
+	"envkey/client/CREATE_LOCAL_KEY": {kind: actionAsync},
+	"envkey/client/GENERATE_KEY":     {kind: actionAsync},
 	// RENAME_GROUP: unregistered in the TS core but a plain graph POST on the
 	// API (api/net.ts:1280); the UI dispatches it, so answer it honestly.
 	"envkey/api/RENAME_GROUP": {kind: actionAsync, loggableType: "orgAction", graphAction: true},
@@ -446,6 +451,15 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		resultAction = successAction(actionType, action, successPayload)
 	case actionGrantAppsAccess, actionConnectBlocks, actionCreateGroupMemberships, actionUpdateUserRoles:
 		successPayload, actionErr = store.bulkGrant(accountID, actionType, asSlice(payload), client, s.api)
+		resultAction = successAction(actionType, action, successPayload)
+	case actionUpdateEnvironmentRole:
+		actionErr = store.updateEnvironmentRole(accountID, clientID, payload, client, s.api, now)
+		resultAction = action
+	case actionCreateServer, actionCreateLocalKey:
+		successPayload, actionErr = store.createKeyableParent(accountID, clientID, actionType, payload, client, s.api, now)
+		resultAction = successAction(actionType, action, successPayload)
+	case actionGenerateKey:
+		successPayload, actionErr = store.generateKey(accountID, clientID, payload, client, s.api, now)
 		resultAction = successAction(actionType, action, successPayload)
 	case actionRegister:
 		successPayload, actionErr = store.register(clientID, payload, client, s.api)

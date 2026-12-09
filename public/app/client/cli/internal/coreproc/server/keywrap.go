@@ -169,12 +169,14 @@ func (s *stateStore) userTrustChain(accountID, authID string) (*crypto.TrustChai
 
 // encryptedKeyParamsForKeySet mirrors encryptedKeyParamsForKeySet: wrap each
 // key-set entry's config key for its target keyable and return EnvParams.
-func (s *stateStore) encryptedKeyParamsForKeySet(accountID string, graph coreproc.Graph, toSet map[string]any) (map[string]any, error) {
+// rawGraph is the graph the recipient pubkeys are read from — the current
+// graph for grant actions, the proposed graph for GENERATE_KEY (whose
+// generatedEnvkey does not exist yet).
+func (s *stateStore) encryptedKeyParamsForKeySet(accountID string, rawGraph map[string]any, graph coreproc.Graph, toSet map[string]any) (map[string]any, error) {
 	privkey, err := s.accountPrivkey(accountID)
 	if err != nil {
 		return nil, err
 	}
-	rawGraph := s.graph(accountID)
 	keys := map[string]any{}
 
 	wrap := func(path []string, key string, pubkeyRaw any) error {
@@ -307,7 +309,7 @@ func (s *stateStore) encryptedKeyParamsForKeySet(accountID string, graph corepro
 		if keyableParent == nil {
 			continue
 		}
-		if err := s.verifyOrgKeyable(accountID, keyableParentID); err != nil {
+		if err := s.verifyKeyableParentTarget(accountID, rawGraph, keyableParentID); err != nil {
 			return nil, err
 		}
 		for generatedEnvkeyID, partsRaw := range asMap(envkeysRaw) {
@@ -328,7 +330,7 @@ func (s *stateStore) encryptedKeyParamsForKeySet(accountID string, graph corepro
 			if keyableParent == nil {
 				continue
 			}
-			if err := s.verifyOrgKeyable(accountID, keyableParentID); err != nil {
+			if err := s.verifyKeyableParentTarget(accountID, rawGraph, keyableParentID); err != nil {
 				return nil, err
 			}
 			blockEnvs := graph.ConnectedBlockEnvironmentsForApp(
@@ -401,4 +403,73 @@ func (s *stateStore) encryptedKeyParamsForKeySet(accountID string, graph corepro
 		envParams["encryptedByTrustChain"] = map[string]any{"data": signed.Data}
 	}
 	return envParams, nil
+}
+
+// hasGeneratedEnvkey reports whether the account graph has an active
+// generatedEnvkey for a keyable parent.
+func (s *stateStore) hasGeneratedEnvkey(accountID, keyableParentID string) bool {
+	for _, raw := range s.graph(accountID) {
+		obj := asMap(raw)
+		if obj != nil && asString(obj["type"]) == "generatedEnvkey" &&
+			asString(obj["keyableParentId"]) == keyableParentID && obj["deletedAt"] == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// activeGeneratedEnvkeyInRaw finds the active generatedEnvkey for a keyable
+// parent in a raw graph (the proposed graph during GENERATE_KEY).
+func activeGeneratedEnvkeyInRaw(rawGraph map[string]any, keyableParentID string) map[string]any {
+	for _, raw := range rawGraph {
+		obj := asMap(raw)
+		if obj != nil && asString(obj["type"]) == "generatedEnvkey" &&
+			asString(obj["keyableParentId"]) == keyableParentID &&
+			!truthy(obj["deletedAt"]) {
+			return obj
+		}
+	}
+	return nil
+}
+
+// verifyKeyableParentTarget mirrors key_set's verifyOrgKeyable for keyable
+// parents: with an established generated envkey use the account graph; for a
+// generated envkey proposed in this request (GENERATE_KEY) verify its pubkey
+// signature and that its signer is already trusted.
+func (s *stateStore) verifyKeyableParentTarget(accountID string, rawGraph map[string]any, keyableParentID string) error {
+	if s.hasGeneratedEnvkey(accountID, keyableParentID) {
+		return s.verifyOrgKeyable(accountID, keyableParentID)
+	}
+	ge := activeGeneratedEnvkeyInRaw(rawGraph, keyableParentID)
+	if ge == nil {
+		return errors.New("No envkey generated for keyableParent.")
+	}
+	pubkey, err := decodePubkey(ge["pubkey"])
+	if err != nil {
+		return err
+	}
+	signedByID := asString(ge["signedById"])
+	signer := asMap(rawGraph[signedByID])
+	if signer == nil {
+		return errors.New("generatedEnvkey signer not found")
+	}
+	signerPubkey, err := decodePubkey(signer["pubkey"])
+	if err != nil {
+		return err
+	}
+	if err := crypto.VerifyPubkeySignature(pubkey, signerPubkey); err != nil {
+		return err
+	}
+	signerHash, err := rawPubkeyHash(signer["pubkey"])
+	if err != nil {
+		return err
+	}
+	acct := s.accountStates[accountID]
+	if trusted, ok := asMap(acct["trustedRoot"])[signerHash]; ok && trusted != nil {
+		return nil
+	}
+	if trusted, ok := asMap(acct["trustedSessionPubkeys"])[signerHash]; ok && trusted != nil {
+		return nil
+	}
+	return errors.New("generatedEnvkey signer is not trusted")
 }
