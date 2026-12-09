@@ -173,6 +173,15 @@ var recordedActionSubset = map[string]actionSpec{
 	"envkey/client/CREATE_BLOCK":                 {kind: actionAsync},
 	"envkey/client/CREATE_ENVIRONMENT":           {kind: actionAsync},
 	"envkey/client/RBAC_CREATE_ENVIRONMENT_ROLE": {kind: actionAsync},
+	// Invite/device-grant lifecycle (lifecycle.go, task 7.3c).
+	"envkey/client/LOAD_INVITE":         {kind: actionAsync},
+	"envkey/client/ACCEPT_INVITE":       {kind: actionAsync},
+	"envkey/client/LOAD_DEVICE_GRANT":   {kind: actionAsync},
+	"envkey/client/ACCEPT_DEVICE_GRANT": {kind: actionAsync},
+	"envkey/client/LOAD_RECOVERY_KEY":   {kind: actionAsync},
+	"envkey/client/REDEEM_RECOVERY_KEY": {kind: actionAsync},
+	"envkey/client/CREATE_CLI_USER":     {kind: actionAsync},
+	"envkey/client/EXPORT_ENVIRONMENT":  {kind: actionAsync},
 	// RENAME_GROUP: unregistered in the TS core but a plain graph POST on the
 	// API (api/net.ts:1280); the UI dispatches it, so answer it honestly.
 	"envkey/api/RENAME_GROUP": {kind: actionAsync, loggableType: "orgAction", graphAction: true},
@@ -485,6 +494,30 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	case actionCreateEnvironmentRole:
 		successPayload, actionErr = store.createEnvironmentRoleInitialized(accountID, clientID, payload, client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
+	case actionLoadInvite:
+		successPayload, actionErr = store.loadKeyable(inviteFlow, clientID, payload, client, s.api)
+		resultAction = successAction(actionType, action, successPayload)
+	case actionAcceptInvite:
+		successPayload, actionErr = store.acceptKeyable(inviteFlow, clientID, payload, client, s.api)
+		resultAction = successAction(actionType, action, successPayload)
+	case actionLoadDeviceGrant:
+		successPayload, actionErr = store.loadKeyable(deviceGrantFlow, clientID, payload, client, s.api)
+		resultAction = successAction(actionType, action, successPayload)
+	case actionAcceptDeviceGrant:
+		successPayload, actionErr = store.acceptKeyable(deviceGrantFlow, clientID, payload, client, s.api)
+		resultAction = successAction(actionType, action, successPayload)
+	case actionLoadRecoveryKey:
+		successPayload, actionErr = store.loadRecoveryKey(clientID, payload, client, s.api)
+		resultAction = successAction(actionType, action, successPayload)
+	case actionRedeemRecoveryKey:
+		successPayload, actionErr = store.redeemRecoveryKey(clientID, payload, client, s.api)
+		resultAction = successAction(actionType, action, successPayload)
+	case actionCreateCliUser:
+		successPayload, actionErr = store.createCliUser(accountID, clientID, payload, client, s.api, now)
+		resultAction = successAction(actionType, action, successPayload)
+	case actionExportEnvironment:
+		actionErr = store.writeEnvironmentExport(accountID, payload)
+		resultAction = successAction(actionType, action, nil)
 	case actionRegister:
 		successPayload, actionErr = store.register(clientID, payload, client, s.api)
 		if actionErr == nil {

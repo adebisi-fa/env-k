@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/base64"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/envkey/envkey/public/sdks/envkey-source/crypto"
@@ -182,4 +183,61 @@ func TestApproveDevicesWrapsKeys(t *testing.T) {
 		t.Fatalf("grant keypair: %v", err)
 	}
 	_ = base64.StdEncoding
+}
+
+func TestCreateCliUserWrapsKeys(t *testing.T) {
+	f := inviteFixture(t)
+	f.api.proxy = map[string]any{
+		"graphUpdatedAt": json.Number("175"),
+		"diffs": []any{map[string]any{
+			"op": "add", "path": "/cli-1",
+			"value": map[string]any{"type": "cliUser", "id": "cli-1", "name": "bot", "orgRoleId": "role-basic"},
+		}},
+	}
+	res, err := f.store.createCliUser(testUserID, "c1", map[string]any{
+		"name": "bot", "orgRoleId": "role-basic",
+		"appUserGrants": []any{map[string]any{"appId": testAppID, "appRoleId": "app-role-dev"}},
+	}, nil, f.api, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cliKey := asString(asMap(res)["cliKey"])
+	parts := strings.Split(cliKey, "-")
+	if len(parts) != 2 || len(parts[0]) != 22 || len(parts[1]) != 22 {
+		t.Fatalf("cliKey = %q", cliKey)
+	}
+	payload := f.api.lastPayload
+	if asString(payload["cliKeyIdPart"]) != parts[0] {
+		t.Fatalf("cliKeyIdPart = %v", payload["cliKeyIdPart"])
+	}
+	encPriv := asMap(payload["encryptedPrivkey"])
+	var encData crypto.EncryptedData
+	encData.Data = asString(encPriv["data"])
+	encData.Nonce = asString(encPriv["nonce"])
+	privkey, err := crypto.DecryptRecoveryPrivkey(&encData, parts[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubkey, err := decodePubkey(payload["pubkey"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := crypto.VerifyPubkeyWithPrivkey(pubkey, privkey); err != nil {
+		t.Fatalf("cli keypair: %v", err)
+	}
+	newDevice := asMap(asMap(asMap(payload["keys"])["newDevice"])[testAppID])
+	wrapped := asMap(asMap(asMap(newDevice["environments"])[testEnvID])["env"])
+	var wire crypto.EncryptedData
+	wire.Data = asString(wrapped["data"])
+	wire.Nonce = asString(wrapped["nonce"])
+	plain, err := crypto.Decrypt(&wire, f.pubkey, privkey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := asString(f.store.envEntry(testUserID, envComposite(testEnvID, "env"))["key"]); string(plain) != want {
+		t.Fatalf("wrapped key = %q, want %q", plain, want)
+	}
+	if n := len(asSlice(f.store.clientSlice("c1")["generatedCliUsers"])); n != 1 {
+		t.Fatalf("generatedCliUsers = %v", f.store.clientSlice("c1")["generatedCliUsers"])
+	}
 }

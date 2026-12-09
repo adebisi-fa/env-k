@@ -192,3 +192,15 @@ func (a *apiClient) postUnauthActionAtHost(store *stateStore, hostURL, actionTyp
 	}
 	return a.postActionRequestAt(hostURL, actionType, payload, meta)
 }
+
+// postActionWithAuthAtHost posts an action to an explicit host with a custom
+// auth object in meta (invite/device-grant/recovery load & accept).
+func (a *apiClient) postActionWithAuthAtHost(store *stateStore, hostURL, actionType string, payload any, client any, auth map[string]any, loggableTypes []string) (map[string]any, error) {
+	meta := map[string]any{"client": client, "auth": auth}
+	for i, key := range []string{"loggableType", "loggableType2", "loggableType3", "loggableType4"} {
+		if i < len(loggableTypes) && loggableTypes[i] != "" {
+			meta[key] = loggableTypes[i]
+		}
+	}
+	return a.postActionRequestAt(hostURL, actionType, payload, meta)
+}

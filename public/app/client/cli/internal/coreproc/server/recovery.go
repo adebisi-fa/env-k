@@ -6,13 +6,24 @@ package server
 // for it (core_process handlers/recovery_keys.ts:567-614).
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 
 	"github.com/envkey/envkey/public/sdks/envkey-source/crypto"
 )
 
-const actionCreateRecoveryKey = "envkey/client/CREATE_RECOVERY_KEY"
+func sha256Sum(raw []byte) string {
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+const (
+	actionCreateRecoveryKey = "envkey/client/CREATE_RECOVERY_KEY"
+	actionLoadRecoveryKey   = "envkey/client/LOAD_RECOVERY_KEY"
+	actionRedeemRecoveryKey = "envkey/client/REDEEM_RECOVERY_KEY"
+)
 
 // trustChainFromRoot converts the account's RootTrustChain map (pubkeyId →
 // ["root", pubkey]) into the SDK's ordered TrustChain.
@@ -123,4 +134,227 @@ func rawJSONValue(raw []byte) map[string]any {
 		return nil
 	}
 	return out
+}
+
+// loadRecoveryKey mirrors handlers/recovery_keys.ts LOAD_RECOVERY_KEY.
+func (s *stateStore) loadRecoveryKey(clientID string, payload map[string]any, client any, api apiPoster) (any, error) {
+	lp, ok := api.(lifecyclePoster)
+	if !ok {
+		return nil, errors.New("custom-auth poster unavailable")
+	}
+	c := s.clientSlice(clientID)
+	c["isLoadingRecoveryKey"] = true
+	for _, key := range []string{"loadedRecoveryKey", "loadedRecoveryPrivkey", "loadedRecoveryKeyEmailToken",
+		"loadedRecoveryKeyIdentityHash", "loadedRecoveryKeyHostUrl", "loadedRecoveryKeyOrgId"} {
+		delete(c, key)
+	}
+	delete(c, "loadRecoveryKeyError")
+	end := func() { delete(c, "isLoadingRecoveryKey") }
+	fail := func(err error) (any, error) {
+		c["loadRecoveryKeyError"] = clientError(err)
+		for _, key := range []string{"loadedRecoveryKey", "loadedRecoveryPrivkey"} {
+			delete(c, key)
+		}
+		end()
+		return nil, err
+	}
+
+	encryptionKey := asString(payload["encryptionKey"])
+	hostURL := asString(payload["hostUrl"])
+	emailToken := asString(payload["emailToken"])
+	if encryptionKey == "" || hostURL == "" {
+		return fail(errors.New("invalid LOAD_RECOVERY_KEY payload"))
+	}
+	identityHash, err := crypto.RecoveryKeyIdentityHash(hostURL, encryptionKey)
+	if err != nil {
+		return fail(err)
+	}
+	res, err := lp.postActionWithAuthAtHost(s, "https://"+hostURL, "envkey/api/LOAD_RECOVERY_KEY",
+		map[string]any{"emailToken": emailToken}, client,
+		map[string]any{"type": "loadRecoveryKeyAuthParams", "identityHash": identityHash},
+		[]string{"fetchMetaAction", "authAction"})
+	if err != nil {
+		return fail(err)
+	}
+	if asString(res["type"]) != "loadedRecoveryKey" {
+		return fail(errors.New("recovery key not available"))
+	}
+	recoveryKey := asMap(res["recoveryKey"])
+	graph := asMap(res["graph"])
+	if recoveryKey == nil || graph == nil {
+		return fail(errors.New("invalid load response"))
+	}
+	accountID := asString(recoveryKey["userId"])
+	acct := s.ensureAccount(accountID)
+	acct["graph"] = res["graph"]
+	acct["graphUpdatedAt"] = res["graphUpdatedAt"]
+	acct["signedTrustedRoot"] = res["signedTrustedRoot"]
+	c["loadedRecoveryKey"] = recoveryKey
+	if orgID := asString(res["orgId"]); orgID != "" {
+		c["loadedRecoveryKeyOrgId"] = orgID
+	}
+
+	encryptedPrivkey := asMap(recoveryKey["encryptedPrivkey"])
+	var encData crypto.EncryptedData
+	encData.Data = asString(encryptedPrivkey["data"])
+	encData.Nonce = asString(encryptedPrivkey["nonce"])
+	privkey, err := crypto.DecryptRecoveryPrivkey(&encData, encryptionKey)
+	if err != nil {
+		return fail(errors.New("recovery key decryption failed"))
+	}
+	pubkey, err := decodePubkey(recoveryKey["pubkey"])
+	if err != nil {
+		return fail(err)
+	}
+	if err := crypto.VerifyPubkeyWithPrivkey(pubkey, privkey); err != nil {
+		return fail(errors.New("recovery key verification failed"))
+	}
+	if err := s.verifySignedTrustedRootWithPubkey(accountID, res["signedTrustedRoot"], recoveryKey["pubkey"]); err != nil {
+		return fail(errors.New("recovery key verification failed"))
+	}
+	envs, changesets, err := decryptEnvsResponseWithGraph(s, graph, res, privkey)
+	if err != nil {
+		return fail(err)
+	}
+	acct["envs"] = envs
+	acct["changesets"] = changesets
+
+	c["loadedRecoveryPrivkey"] = privkeyToRaw(privkey)
+	c["loadedRecoveryKeyIdentityHash"] = identityHash
+	c["loadedRecoveryKeyEmailToken"] = emailToken
+	c["loadedRecoveryKeyHostUrl"] = hostURL
+	end()
+	return map[string]any{
+		"envs": envs, "changesets": changesets,
+		"loadedRecoveryPrivkey":         privkeyToRaw(privkey),
+		"loadedRecoveryKeyIdentityHash": identityHash,
+		"loadedRecoveryKeyEmailToken":   emailToken,
+		"loadedRecoveryKeyHostUrl":      hostURL,
+		"loadedRecoveryKeyOrgId":        c["loadedRecoveryKeyOrgId"],
+		"timestamp":                     res["timestamp"],
+	}, nil
+}
+
+// redeemRecoveryKey mirrors REDEEM_RECOVERY_KEY.
+func (s *stateStore) redeemRecoveryKey(clientID string, payload map[string]any, client any, api apiPoster) (any, error) {
+	lp, ok := api.(lifecyclePoster)
+	if !ok {
+		return nil, errors.New("custom-auth poster unavailable")
+	}
+	c := s.clientSlice(clientID)
+	recoveryKey := asMap(c["loadedRecoveryKey"])
+	privkeyRaw := c["loadedRecoveryPrivkey"]
+	identityHash := asString(c["loadedRecoveryKeyIdentityHash"])
+	hostURL := asString(c["loadedRecoveryKeyHostUrl"])
+	fail := func(err error) (any, error) {
+		c["redeemRecoveryKeyError"] = clientError(err)
+		delete(c, "isRedeemingRecoveryKey")
+		return nil, err
+	}
+	if recoveryKey == nil || privkeyRaw == nil || identityHash == "" || hostURL == "" {
+		return fail(errors.New("recovery key not loaded"))
+	}
+	accountID := asString(recoveryKey["userId"])
+	recoveryPrivkey, err := rawToPrivkey(privkeyRaw)
+	if err != nil {
+		return fail(err)
+	}
+	c["isRedeemingRecoveryKey"] = true
+	acct := s.ensureAccount(accountID)
+	trustedRoot := asMap(acct["trustedRoot"])
+	if len(trustedRoot) == 0 {
+		return fail(errors.New("Requires trustedRoot"))
+	}
+
+	deviceName := asString(payload["deviceName"])
+	pubkey, privkey, err := crypto.GenerateKeypair()
+	if err != nil {
+		return fail(err)
+	}
+	signedPubkey, err := crypto.SignPubkey(pubkey, recoveryPrivkey)
+	if err != nil {
+		return fail(err)
+	}
+	signedPubkeyRaw, err := pubkeyToRaw(signedPubkey)
+	if err != nil {
+		return fail(err)
+	}
+	creatorDevice := asMap(s.graph(accountID)[asString(recoveryKey["creatorDeviceId"])])
+	creatorPubkeyID := ""
+	if creatorDevice != nil {
+		creatorPubkeyID, err = rawPubkeyHash(creatorDevice["pubkey"])
+		if err != nil {
+			return fail(err)
+		}
+	}
+	// ADD_TRUSTED_SESSION_PUBKEY: id = sha256(JSON.stringify([deviceId, pubkey])).
+	sessionIDRaw, err := jsonNoHTML([]any{recoveryKey["deviceId"], signedPubkeyRaw})
+	if err != nil {
+		return fail(err)
+	}
+	sum := sha256Sum(sessionIDRaw)
+	sessionPubkeys := asMap(acct["trustedSessionPubkeys"])
+	if sessionPubkeys == nil {
+		sessionPubkeys = map[string]any{}
+		acct["trustedSessionPubkeys"] = sessionPubkeys
+	}
+	sessionPubkeys[sum] = []any{"orgUserDevice", signedPubkeyRaw, recoveryKey["pubkey"], creatorPubkeyID}
+
+	signedTrustedRoot, err := crypto.SignJsonTS(trustedRoot, privkey)
+	if err != nil {
+		return fail(err)
+	}
+	signature, err := crypto.SignJsonDetachedTS([]string{identityHash}, recoveryPrivkey)
+	if err != nil {
+		return fail(err)
+	}
+	envParams, err := s.encryptedKeyParamsForDeviceOrInviteeWith(accountID, privkey, signedPubkeyRaw, accountID, nil, client, api)
+	if err != nil {
+		return fail(err)
+	}
+	requestPayload := map[string]any{
+		"device": map[string]any{
+			"name":              deviceName,
+			"pubkey":            signedPubkeyRaw,
+			"signedTrustedRoot": map[string]any{"data": signedTrustedRoot.Data},
+		},
+	}
+	for key, value := range envParams {
+		requestPayload[key] = value
+	}
+	if emailToken := asString(c["loadedRecoveryKeyEmailToken"]); emailToken != "" {
+		requestPayload["emailToken"] = emailToken
+	}
+	res, err := lp.postActionWithAuthAtHost(s, "https://"+hostURL, "envkey/api/REDEEM_RECOVERY_KEY", requestPayload, client,
+		map[string]any{"type": "redeemRecoveryKeyAuthParams", "identityHash": identityHash, "signature": signature},
+		[]string{"orgAction", "authAction"})
+	if err != nil {
+		return fail(err)
+	}
+	if err := s.applyNewAccount(accountID, res, privkey, hostURL, deviceName, nil); err != nil {
+		return fail(err)
+	}
+	if err := s.verifySignedTrustedRoot(accountID); err != nil {
+		return fail(err)
+	}
+	_, _, _, deviceID, _ := s.authIDs(accountID)
+	if deviceID != "" {
+		if err := s.verifyOrgKeyable(accountID, deviceID); err != nil {
+			return fail(err)
+		}
+		devicePubkey, err := s.devicePubkey(accountID, deviceID)
+		if err != nil {
+			return fail(err)
+		}
+		if err := crypto.VerifyPubkeyWithPrivkey(devicePubkey, privkey); err != nil {
+			return fail(err)
+		}
+	}
+	c["didRedeemRecoveryKey"] = true
+	delete(c, "isRedeemingRecoveryKey")
+	for _, key := range []string{"loadedRecoveryKey", "loadedRecoveryPrivkey", "loadedRecoveryKeyEmailToken",
+		"loadedRecoveryKeyIdentityHash", "loadedRecoveryKeyHostUrl", "loadedRecoveryKeyOrgId"} {
+		delete(c, key)
+	}
+	return nil, nil
 }

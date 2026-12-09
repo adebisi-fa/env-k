@@ -250,3 +250,31 @@ func decryptSymmetricRaw(encrypted *EncryptedData, key []byte) ([]byte, error) {
 	}
 	return opened, nil
 }
+
+// DecodeBase58 decodes a bs58 string (the email-token host segment uses the
+// same alphabet as base58Encode).
+func DecodeBase58(s string) ([]byte, error) {
+	n := new(big.Int)
+	base := big.NewInt(58)
+	for _, r := range s {
+		idx := -1
+		for i := 0; i < len(base58Alphabet); i++ {
+			if rune(base58Alphabet[i]) == r {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			return nil, errors.New("crypto: invalid base58 character")
+		}
+		n.Mul(n, base)
+		n.Add(n, big.NewInt(int64(idx)))
+	}
+	decoded := n.Bytes()
+	// Preserve leading '1's as zero bytes.
+	leading := 0
+	for leading < len(s) && s[leading] == base58Alphabet[0] {
+		leading++
+	}
+	return append(make([]byte, leading), decoded...), nil
+}

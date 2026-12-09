@@ -181,6 +181,12 @@ func (s *stateStore) encryptedKeyParamsForDeviceOrInvitee(accountID string, targ
 	if err != nil {
 		return nil, err
 	}
+	return s.encryptedKeyParamsForDeviceOrInviteeWith(accountID, privkey, targetPubkey, userID, access, client, api)
+}
+
+// encryptedKeyParamsForDeviceOrInviteeWith wraps from an explicit sender
+// privkey (accept flows seal from the new device).
+func (s *stateStore) encryptedKeyParamsForDeviceOrInviteeWith(accountID string, privkey *crypto.Privkey, targetPubkey any, userID string, access *coreproc.AccessParams, client any, api apiPoster) (map[string]any, error) {
 	graph, err := graphForAuthz(s.graph(accountID))
 	if err != nil {
 		return nil, err

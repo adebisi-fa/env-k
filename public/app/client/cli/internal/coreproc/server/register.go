@@ -109,17 +109,29 @@ func (s *stateStore) register(clientID string, payload map[string]any, client an
 	if userID == "" {
 		return fail(errors.New("register response missing userId"))
 	}
+	if err := s.applyNewAccount(userID, res, privkey, defaultAPIHost, asString(device["name"]), trustedRoot); err != nil {
+		return fail(err)
+	}
+
+	delete(c, "verifyingEmail")
+	delete(c, "emailVerificationCode")
+	delete(c, "isRegistering")
+	return res, nil
+}
+
+// applyNewAccount is newAccountStateProducer: the auth record plus the new
+// account's graph/trusted state. trustedRoot may be nil (accept flows
+// re-derive it from the response's signedTrustedRoot).
+func (s *stateStore) applyNewAccount(userID string, res map[string]any, privkey *crypto.Privkey, hostURL, deviceName string, trustedRoot map[string]any) error {
 	graph := asMap(res["graph"])
 	org := asMap(graph[asString(res["orgId"])])
-	orgCrypto := asMap(org["settings"])
-	if settings := asMap(orgCrypto["crypto"]); settings != nil {
-		orgCrypto = settings
-	}
+	orgCrypto := asMap(asMap(org["settings"])["crypto"])
+
 	auth := map[string]any{
 		"type":       "clientUserAuth",
 		"privkey":    privkey,
-		"deviceName": device["name"],
-		"hostUrl":    defaultAPIHost,
+		"deviceName": deviceName,
+		"hostUrl":    hostURL,
 		"orgName":    asString(org["name"]),
 	}
 	for _, k := range []string{"token", "userId", "orgId", "deviceId", "email", "firstName", "lastName", "provider", "uid"} {
@@ -134,13 +146,13 @@ func (s *stateStore) register(clientID string, payload map[string]any, client an
 			auth[k] = v
 		}
 	}
-	if asString(res["hostType"]) == "cloud" || hostType == "community" || devOnly {
-		auth["hostType"] = "cloud"
-	} else {
+	if asString(res["hostType"]) == "self-hosted" {
 		auth["hostType"] = "self-hosted"
 		if tag, ok := res["deploymentTag"]; ok {
 			auth["deploymentTag"] = tag
 		}
+	} else {
+		auth["hostType"] = "cloud"
 	}
 
 	accounts, _ := s.proc["orgUserAccounts"].(map[string]any)
@@ -156,11 +168,9 @@ func (s *stateStore) register(clientID string, payload map[string]any, client an
 	acct := s.ensureAccount(userID)
 	acct["graph"] = res["graph"]
 	acct["graphUpdatedAt"] = res["graphUpdatedAt"]
-	acct["trustedRoot"] = trustedRoot
 	acct["trustedSessionPubkeys"] = map[string]any{}
-
-	delete(c, "verifyingEmail")
-	delete(c, "emailVerificationCode")
-	delete(c, "isRegistering")
-	return res, nil
+	if trustedRoot != nil {
+		acct["trustedRoot"] = trustedRoot
+	}
+	return nil
 }

@@ -165,7 +165,13 @@ func decodeEncryptedData(raw any) (*crypto.EncryptedData, error) {
 }
 
 func decryptEnvsResponse(s *stateStore, accountID string, res map[string]any, privkey *crypto.Privkey) (map[string]any, map[string]any, error) {
-	graph := s.graph(accountID)
+	return decryptEnvsResponseWithGraph(s, s.graph(accountID), res, privkey)
+}
+
+// decryptEnvsResponseWithGraph decrypts an envs/changesets response against an
+// explicit graph (LOAD_INVITE/LOAD_DEVICE_GRANT/LOAD_RECOVERY_KEY carry their
+// own graph before any account exists).
+func decryptEnvsResponseWithGraph(s *stateStore, graph map[string]any, res map[string]any, privkey *crypto.Privkey) (map[string]any, map[string]any, error) {
 	envsResult := asMap(res["envs"])
 	changesetsResult := asMap(res["changesets"])
 

@@ -33,7 +33,10 @@ type fakeAPI struct {
 	updatePayload  map[string]any
 	lastPayload    map[string]any
 	lastRawPayload any
+	lastAuth       map[string]any
+	lastHost       string
 	proxyErr       error
+	actionHook     func(actionType string, payload any) map[string]any
 }
 
 func (f *fakeAPI) postAPIAction(store *stateStore, accountID, actionType string, payload any, client any, loggableTypes []string, graphUpdatedAt any, extraMeta map[string]any) (map[string]any, error) {
@@ -62,7 +65,7 @@ func (f *fakeAPI) postAPIAction(store *stateStore, accountID, actionType string,
 		"envkey/api/DELETE_APP", "envkey/api/DELETE_APP_USER_GROUP", "envkey/api/DELETE_ENVIRONMENT",
 		"envkey/api/DELETE_GROUP", "envkey/api/DELETE_GROUP_MEMBERSHIP", "envkey/api/DISCONNECT_BLOCK",
 		"envkey/api/REMOVE_APP_ACCESS", "envkey/api/BULK_GRAPH_ACTION", "envkey/api/RBAC_UPDATE_ENVIRONMENT_ROLE",
-		"envkey/api/GENERATE_KEY", "envkey/api/CREATE_SERVER", "envkey/api/CREATE_LOCAL_KEY",
+		"envkey/api/GENERATE_KEY", "envkey/api/CREATE_SERVER", "envkey/api/CREATE_LOCAL_KEY", "envkey/api/CREATE_CLI_USER",
 		"envkey/api/CREATE_RECOVERY_KEY":
 		if f.proxyErr != nil {
 			return nil, f.proxyErr
@@ -70,6 +73,26 @@ func (f *fakeAPI) postAPIAction(store *stateStore, accountID, actionType string,
 		return f.proxy, nil
 	}
 	return nil, errUnknownAPI
+}
+
+func (f *fakeAPI) postActionWithAuthAtHost(store *stateStore, hostURL, actionType string, payload any, client any, auth map[string]any, loggableTypes []string) (map[string]any, error) {
+	f.calls = append(f.calls, actionType)
+	f.lastPayload = asMap(payload)
+	f.lastRawPayload = payload
+	f.lastAuth = auth
+	f.lastHost = hostURL
+	if f.actionHook != nil {
+		if res := f.actionHook(actionType, payload); res != nil {
+			return res, nil
+		}
+	}
+	if canned, ok := f.perAction[actionType]; ok {
+		return canned, nil
+	}
+	if f.unauthErr != nil {
+		return nil, f.unauthErr
+	}
+	return f.proxy, nil
 }
 
 func (f *fakeAPI) postUnauthAction(store *stateStore, actionType string, payload any, client any, loggableTypes []string) (map[string]any, error) {

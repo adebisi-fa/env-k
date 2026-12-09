@@ -66,6 +66,40 @@ func jsonEqual(a, b any) bool {
 // verifySignedTrustedRoot mirrors verifySignedTrustedRootPubkey: the current
 // device's pubkey verifies the sealed trust chain returned by GET_SESSION, and
 // the verified chain becomes state.trustedRoot.
+// verifySignedTrustedRootWithPubkey verifies a signed trusted root against an
+// explicit pubkey and stores it as the account's trustedRoot (load flows
+// verify with the invite/device-grant/recovery pubkey before any device
+// exists).
+func (s *stateStore) verifySignedTrustedRootWithPubkey(accountID string, signedRoot any, pubkeyRaw any) error {
+	acct := s.accountStates[accountID]
+	if acct == nil {
+		return errors.New("account state missing")
+	}
+	signed := asMap(signedRoot)
+	data := asString(signed["data"])
+	if data == "" {
+		return errors.New("signedTrustedRoot undefined")
+	}
+	pubkey, err := decodePubkey(pubkeyRaw)
+	if err != nil {
+		return err
+	}
+	sealed, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return err
+	}
+	clear, err := crypto.VerifySignedCleartext(sealed, pubkey)
+	if err != nil {
+		return fmt.Errorf("signedTrustedRoot: %w", err)
+	}
+	chain, err := decodeJSONMap(clear)
+	if err != nil {
+		return fmt.Errorf("signedTrustedRoot content: %w", err)
+	}
+	acct["trustedRoot"] = chain
+	return nil
+}
+
 func (s *stateStore) verifySignedTrustedRoot(accountID string) error {
 	acct := s.accountStates[accountID]
 	if acct == nil {
