@@ -46,7 +46,7 @@
 The desktop preview hit the subset wall: opening the Logs page dispatched
 `envkey/api/FETCH_LOGS` and got the structured 501. `FETCH_LOGS`/`CLEAR_LOGS`
 were ported (b11166c) because the page needs them, but the audit below is the
-full remaining gap: the UI dispatches 132 action types, the Go core answers 48.
+full remaining gap: the UI dispatches 132 action types, the Go core answers 47.
 
 - [x] 7.1 Port the pure API-proxy tier (~43 actions): CRUD and settings — `RENAME_*`/`DELETE_*` apps/envs/groups/blocks/servers, `UPDATE_*_SETTINGS`, RBAC role actions, org IPs, billing, SAML/SCIM, `UPDATE_ENVS`. Spot-check shows most register with zero custom state producers — just `graphAction: true` + a loggable type. Implement as one table-driven proxy (actionType → {loggableType, graphAction}) that POSTs via `postAPIAction` with the account `graphUpdatedAt` and merges the response: full `graph` replace, or `diffs` applied with the existing `coreproc.ApplyPatch` (TS semantics: handler.ts:766-807). Verify each page's mutation reflects in the UI via the response diffs. Done 2026-12-09 (b11166c follow-up): proxy.go + 40-row table; bulkDispatchOnly/proposer actions deliberately excluded (tier C).
 - [ ] 7.2 Port the local-state client-action tier (~25): `CLEAR_GENERATED_*`, `RESET_*`, `SET_DEVICE_*`/`CLEAR_DEVICE_*` (passphrase/lockout proc fields), pending-invite add/remove/edit, entry row actions, `SET_UI_LAST_SELECTED_ACCOUNT_ID`. Small per-action proc-state producers, mechanical once 7.1's dispatch table accepts client actions.
@@ -56,7 +56,7 @@ full remaining gap: the UI dispatches 132 action types, the Go core answers 48.
 
 ## Workflow follow-up
 
-- Task count: 28 tasks in this change (19 original + tasks 3.5/3.6/4.4/4.5 from the browser-access amendment + the 5 UI-action-surface tasks from section 7). 22 are complete; 3.6 (core service install) is deferred and unchecked, and section 7 (the 84 remaining UI actions the core answers 501) is recorded-but-unstarted follow-up.
+- Task count: 28 tasks in this change (19 original + tasks 3.5/3.6/4.4/4.5 from the browser-access amendment + the 5 UI-action-surface tasks from section 7). 22 are complete; 3.6 (core service install) is deferred and unchecked, and section 7 (85 UI actions still answered 501; 7.1 done) is recorded follow-up.
 - Verify the change (`openspec verify-change port-cli-to-go`) against the specs, then archive after review.
 - If archive-time review wants the static-binary property under `cli-tool-install`, re-slice that requirement from `cli-commands` during archive.
 - Follow-on change `web-access-core` (stacked on this branch after cluster 4): Origin allowlist, Host check, CORS/PNA preflight, WebSocket origin policy, UI de-bridging (file dialogs, log/error bridge), and service install. Browser access ships there, not here.
