@@ -22,6 +22,20 @@ const (
 	TypeAppUserGroup    = "appUserGroup"
 	TypeIncludedAppRole = "includedAppRole"
 	TypeAppRoleEnvRole  = "appRoleEnvironmentRole"
+
+	// Key-distribution objects (task 7.3b).
+	TypeInvite             = "invite"
+	TypeDeviceGrant        = "deviceGrant"
+	TypeRecoveryKey        = "recoveryKey"
+	TypeLocalKey           = "localKey"
+	TypeServer             = "server"
+	TypeGeneratedEnvkey    = "generatedEnvkey"
+	TypeAppBlock           = "appBlock"
+	TypeAppBlockGroup      = "appBlockGroup"
+	TypeAppGroupBlock      = "appGroupBlock"
+	TypeAppGroupBlockGroup = "appGroupBlockGroup"
+	TypeAppGroupUser       = "appGroupUser"
+	TypeAppGroupUserGroup  = "appGroupUserGroup"
 )
 
 // ordered returns objects of a type in graphTypes order: orderIndex when
@@ -360,10 +374,8 @@ func (g Graph) appRoleEnvPermissions(appRole Obj, environmentRoleID string) map[
 // can only write permitted block environments.
 func (g Graph) connectedBlockPermissions(blockID, userID, environmentRoleID string) map[string]bool {
 	connected := map[string]bool{}
-	for _, ab := range g.ordered("appBlock") {
-		if ab.BlockID == blockID && ab.DeletedAt == 0 {
-			connected[ab.AppID] = true
-		}
+	for _, app := range g.ConnectedAppsForBlock(blockID) {
+		connected[app.ID] = true
 	}
 	writePerms := map[string]bool{}
 	readPerms := map[string]bool{}
@@ -429,12 +441,9 @@ func (g Graph) EnvParentPermissions(envParentID, userID string) map[string]bool 
 	case TypeBlock:
 		perms := map[string]bool{}
 		first := true
-		for _, ab := range g.ordered("appBlock") {
-			if ab.BlockID != parent.ID || ab.DeletedAt != 0 {
-				continue
-			}
+		for _, app := range g.ConnectedAppsForBlock(parent.ID) {
 			appPerms := map[string]bool{}
-			if appRole := g.AppRoleForUser(ab.AppID, userID); appRole != nil {
+			if appRole := g.AppRoleForUser(app.ID, userID); appRole != nil {
 				appPerms = g.AppPermissions(appRole.ID)
 			}
 			if first {

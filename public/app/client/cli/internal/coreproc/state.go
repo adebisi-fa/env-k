@@ -35,60 +35,71 @@ func (a Auth) HasPrivkey() bool {
 // Obj is the subset of Client.Graph.UserGraphObject fields the read commands
 // need. Unknown fields are ignored.
 type Obj struct {
-	Type                  string          `json:"type"`
-	ID                    string          `json:"id"`
-	Name                  string          `json:"name"`
-	Email                 string          `json:"email"`
-	FirstName             string          `json:"firstName"`
-	LastName              string          `json:"lastName"`
-	Provider              string          `json:"provider"`
-	OrgRoleID             string          `json:"orgRoleId"`
-	AutoAppRoleID         string          `json:"autoAppRoleId"`
-	AppRoleID             string          `json:"appRoleId"`
-	AppID                 string          `json:"appId"`
-	BlockID               string          `json:"blockId"`
-	EnvkeyShort           string          `json:"envkeyShort"`
-	UserID                string          `json:"userId"`
-	GroupID               string          `json:"groupId"`
-	KeyableParentID       string          `json:"keyableParentId"`
-	ObjectType            string          `json:"objectType"`
-	EnvironmentID         string          `json:"environmentId"`
-	EnvironmentRoleID     string          `json:"environmentRoleId"`
-	EnvParentID           string          `json:"envParentId"`
-	IsSub                 bool            `json:"isSub"`
-	SubName               string          `json:"subName"`
-	ParentEnvironmentID   string          `json:"parentEnvironmentId"`
-	OrderIndex            *int64          `json:"orderIndex"`
-	IsDefault             bool            `json:"isDefault"`
-	DefaultName           string          `json:"defaultName"`
-	Description           string          `json:"description"`
-	Permissions           []string        `json:"permissions"`
-	ExtendsRoleID         string          `json:"extendsRoleId"`
-	AddPermissions        []string        `json:"addPermissions"`
-	RemovePermissions     []string        `json:"removePermissions"`
-	CanManageAppRoleIDs   []string        `json:"canManageAppRoleIds"`
-	CanInviteAppRoleIDs   []string        `json:"canInviteAppRoleIds"`
-	CanManageOrgRoleIDs   []string        `json:"canManageOrgRoleIds"`
-	CanInviteOrgRoleIDs   []string        `json:"canInviteOrgRoleIds"`
-	CanManageAllOrgRoles  bool            `json:"canManageAllOrgRoles"`
-	CanInviteAllOrgRoles  bool            `json:"canInviteAllOrgRoles"`
-	DefaultAllApps        bool            `json:"defaultAllApps"`
-	DefaultAllBlocks      bool            `json:"defaultAllBlocks"`
-	HasLocalKeys          bool            `json:"hasLocalKeys"`
-	HasServers            bool            `json:"hasServers"`
-	CanHaveCliUsers       bool            `json:"canHaveCliUsers"`
-	HasFullEnvPermissions bool            `json:"hasFullEnvironmentPermissions"`
-	MaxDevices            int64           `json:"maxDevices"`
-	MaxServerEnvkeys      int64           `json:"maxServerEnvkeys"`
-	ExpiresAt             int64           `json:"expiresAt"`
-	Provisional           bool            `json:"provisional"`
-	DeviceLikeCount       int64           `json:"deviceLikeCount"`
-	ServerEnvkeyCount     int64           `json:"serverEnvkeyCount"`
-	DeletedAt             int64           `json:"deletedAt"`
-	DeactivatedAt         int64           `json:"deactivatedAt"`
-	CreatedAt             int64           `json:"createdAt"`
-	EnvsOrLocalsUpdatedAt int64           `json:"envsOrLocalsUpdatedAt"`
-	Settings              json.RawMessage `json:"settings"`
+	Type                  string           `json:"type"`
+	ID                    string           `json:"id"`
+	Name                  string           `json:"name"`
+	Email                 string           `json:"email"`
+	FirstName             string           `json:"firstName"`
+	LastName              string           `json:"lastName"`
+	Provider              string           `json:"provider"`
+	OrgRoleID             string           `json:"orgRoleId"`
+	AutoAppRoleID         string           `json:"autoAppRoleId"`
+	AppRoleID             string           `json:"appRoleId"`
+	AppID                 string           `json:"appId"`
+	BlockID               string           `json:"blockId"`
+	EnvkeyShort           string           `json:"envkeyShort"`
+	UserID                string           `json:"userId"`
+	GroupID               string           `json:"groupId"`
+	UserGroupID           string           `json:"userGroupId"`
+	AppGroupID            string           `json:"appGroupId"`
+	AppGroupBlockID       string           `json:"appGroupBlockId"`
+	BlockGroupID          string           `json:"blockGroupId"`
+	ObjectID              string           `json:"objectId"`
+	InviteeID             string           `json:"inviteeId"`
+	GranteeID             string           `json:"granteeId"`
+	KeyableParentID       string           `json:"keyableParentId"`
+	ObjectType            string           `json:"objectType"`
+	EnvironmentID         string           `json:"environmentId"`
+	EnvironmentRoleID     string           `json:"environmentRoleId"`
+	EnvParentID           string           `json:"envParentId"`
+	EnvUpdatedAt          int64            `json:"envUpdatedAt"`
+	LocalsUpdatedAtByUser map[string]int64 `json:"localsUpdatedAtByUserId"`
+	IsSub                 bool             `json:"isSub"`
+	SubName               string           `json:"subName"`
+	ParentEnvironmentID   string           `json:"parentEnvironmentId"`
+	OrderIndex            *int64           `json:"orderIndex"`
+	IsDefault             bool             `json:"isDefault"`
+	DefaultName           string           `json:"defaultName"`
+	Description           string           `json:"description"`
+	Permissions           []string         `json:"permissions"`
+	ExtendsRoleID         string           `json:"extendsRoleId"`
+	AddPermissions        []string         `json:"addPermissions"`
+	RemovePermissions     []string         `json:"removePermissions"`
+	CanManageAppRoleIDs   []string         `json:"canManageAppRoleIds"`
+	CanInviteAppRoleIDs   []string         `json:"canInviteAppRoleIds"`
+	CanManageOrgRoleIDs   []string         `json:"canManageOrgRoleIds"`
+	CanInviteOrgRoleIDs   []string         `json:"canInviteOrgRoleIds"`
+	CanManageAllOrgRoles  bool             `json:"canManageAllOrgRoles"`
+	CanInviteAllOrgRoles  bool             `json:"canInviteAllOrgRoles"`
+	DefaultAllApps        bool             `json:"defaultAllApps"`
+	DefaultAllBlocks      bool             `json:"defaultAllBlocks"`
+	HasLocalKeys          bool             `json:"hasLocalKeys"`
+	HasServers            bool             `json:"hasServers"`
+	CanHaveCliUsers       bool             `json:"canHaveCliUsers"`
+	HasFullEnvPermissions bool             `json:"hasFullEnvironmentPermissions"`
+	MaxDevices            int64            `json:"maxDevices"`
+	MaxServerEnvkeys      int64            `json:"maxServerEnvkeys"`
+	ExpiresAt             int64            `json:"expiresAt"`
+	AcceptedAt            int64            `json:"acceptedAt"`
+	RedeemedAt            int64            `json:"redeemedAt"`
+	Provisional           bool             `json:"provisional"`
+	DeviceLikeCount       int64            `json:"deviceLikeCount"`
+	ServerEnvkeyCount     int64            `json:"serverEnvkeyCount"`
+	DeletedAt             int64            `json:"deletedAt"`
+	DeactivatedAt         int64            `json:"deactivatedAt"`
+	CreatedAt             int64            `json:"createdAt"`
+	EnvsOrLocalsUpdatedAt int64            `json:"envsOrLocalsUpdatedAt"`
+	Settings              json.RawMessage  `json:"settings"`
 }
 
 // Graph is Client.Graph.UserGraph.
@@ -379,13 +390,21 @@ func (g Graph) AppRoleForUser(appID, userID string) *Obj {
 			return &copy
 		}
 	}
-	for _, grant := range g {
-		if grant.Type == "appUserGrant" && grant.UserID == userID &&
-			grant.AppID == appID && grant.DeletedAt == 0 && grant.AppRoleID != "" {
+	for _, grant := range g.ordered(TypeAppUserGrant) {
+		if grant.UserID == userID && grant.AppID == appID &&
+			grant.DeletedAt == 0 && grant.AppRoleID != "" {
 			if appRole, ok := g[grant.AppRoleID]; ok && appRole.Type == "appRole" {
 				copy := appRole
 				return &copy
 			}
+		}
+	}
+	// Group-based grant (getAppUserGroupAssoc); the assoc itself may be
+	// deleted, in which case TS ignores it.
+	if assoc := g.AppUserGroupAssoc(appID, userID); assoc != nil && assoc.DeletedAt == 0 && assoc.AppRoleID != "" {
+		if appRole, ok := g[assoc.AppRoleID]; ok && appRole.Type == "appRole" {
+			copy := appRole
+			return &copy
 		}
 	}
 	return nil

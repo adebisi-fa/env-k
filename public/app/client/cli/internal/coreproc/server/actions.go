@@ -157,6 +157,11 @@ var recordedActionSubset = map[string]actionSpec{
 	"envkey/client/DECRYPT_ORG_ARCHIVE":                    {kind: actionClient},
 	"envkey/client/REGISTER":                               {kind: actionAsync},
 	"envkey/client/CREATE_SESSION":                         {kind: actionAsync},
+	// Bulk grant actions (grants.go, task 7.3b).
+	"envkey/client/GRANT_APPS_ACCESS":        {kind: actionAsync},
+	"envkey/client/CONNECT_BLOCKS":           {kind: actionAsync},
+	"envkey/client/CREATE_GROUP_MEMBERSHIPS": {kind: actionAsync},
+	"envkey/client/UPDATE_USER_ROLES":        {kind: actionAsync},
 	// RENAME_GROUP: unregistered in the TS core but a plain graph POST on the
 	// API (api/net.ts:1280); the UI dispatches it, so answer it honestly.
 	"envkey/api/RENAME_GROUP": {kind: actionAsync, loggableType: "orgAction", graphAction: true},
@@ -438,6 +443,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		resultAction = action
 	case actionDecryptOrgArchive:
 		successPayload, actionErr = store.decryptOrgArchive(accountID, payload)
+		resultAction = successAction(actionType, action, successPayload)
+	case actionGrantAppsAccess, actionConnectBlocks, actionCreateGroupMemberships, actionUpdateUserRoles:
+		successPayload, actionErr = store.bulkGrant(accountID, actionType, asSlice(payload), client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
 	case actionRegister:
 		successPayload, actionErr = store.register(clientID, payload, client, s.api)

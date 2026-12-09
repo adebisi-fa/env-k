@@ -1,0 +1,1742 @@
+{
+  "now": 1000,
+  "groupScopes": {
+    "membershipOrgUser": {
+      "envParentIds": [
+        "app-1",
+        "block-3",
+        "block-2",
+        "block-4",
+        "block-1"
+      ],
+      "userIds": [
+        "user-b"
+      ]
+    },
+    "membershipApp": {
+      "userIds": [],
+      "envParentIds": [
+        "app-1",
+        "block-3",
+        "block-2",
+        "block-4"
+      ],
+      "keyableParentIds": "all"
+    },
+    "membershipBlock": {
+      "envParentIds": [
+        "block-2",
+        "app-1"
+      ],
+      "userIds": "all",
+      "keyableParentIds": "all"
+    },
+    "membersOrgUser": {
+      "userIds": [
+        "user-b"
+      ],
+      "envParentIds": [
+        "app-1",
+        "block-3",
+        "block-2",
+        "block-4",
+        "block-1"
+      ]
+    },
+    "membersApp": {
+      "envParentIds": [
+        "app-1",
+        "block-3",
+        "block-2",
+        "block-4"
+      ],
+      "userIds": [],
+      "keyableParentIds": "all"
+    },
+    "membersAppBlocks": {
+      "envParentIds": [
+        "app-1",
+        "block-3",
+        "block-2",
+        "block-4",
+        "block-1"
+      ],
+      "userIds": [],
+      "keyableParentIds": "all"
+    },
+    "membersBlock": {
+      "envParentIds": [
+        "block-2",
+        "block-4",
+        "app-1"
+      ],
+      "userIds": "all",
+      "keyableParentIds": "all"
+    }
+  },
+  "graph": {
+    "org-1": {
+      "type": "org",
+      "id": "org-1",
+      "name": "Org",
+      "creatorId": "user-a",
+      "graphUpdatedAt": 100,
+      "settings": {
+        "crypto": {
+          "requiresPassphrase": false,
+          "requiresLockout": false
+        },
+        "auth": {
+          "inviteExpirationMs": 1,
+          "deviceGrantExpirationMs": 1,
+          "tokenExpirationMs": 1
+        },
+        "envs": {
+          "autoCommitLocals": false,
+          "autoCaps": true
+        }
+      },
+      "serverEnvkeyCount": 0,
+      "deviceLikeCount": 0,
+      "createdAt": 10,
+      "updatedAt": 100
+    },
+    "role-owner": {
+      "type": "orgRole",
+      "id": "role-owner",
+      "name": "Org Owner",
+      "isDefault": true,
+      "defaultName": "Org Owner",
+      "createdAt": 10
+    },
+    "role-basic": {
+      "type": "orgRole",
+      "id": "role-basic",
+      "name": "Basic User",
+      "isDefault": true,
+      "defaultName": "Basic User",
+      "createdAt": 10
+    },
+    "user-a": {
+      "type": "orgUser",
+      "id": "user-a",
+      "email": "a@test",
+      "firstName": "A",
+      "lastName": "One",
+      "orgRoleId": "role-owner",
+      "isCreator": true,
+      "inviteAcceptedAt": 10,
+      "createdAt": 10
+    },
+    "user-b": {
+      "type": "orgUser",
+      "id": "user-b",
+      "email": "b@test",
+      "firstName": "B",
+      "lastName": "Two",
+      "orgRoleId": "role-basic",
+      "inviteAcceptedAt": 10,
+      "createdAt": 10
+    },
+    "user-c": {
+      "type": "orgUser",
+      "id": "user-c",
+      "email": "c@test",
+      "firstName": "C",
+      "lastName": "Three",
+      "orgRoleId": "role-basic",
+      "createdAt": 10
+    },
+    "user-cli": {
+      "type": "cliUser",
+      "id": "user-cli",
+      "name": "cli",
+      "orgRoleId": "role-basic",
+      "pubkey": {
+        "keys": {
+          "signingKey": "c2lnbi1jbGk=",
+          "encryptionKey": "ZW5jLWNsaQ=="
+        }
+      },
+      "createdAt": 10
+    },
+    "device-a": {
+      "type": "orgUserDevice",
+      "id": "device-a",
+      "name": "A laptop",
+      "userId": "user-a",
+      "pubkey": {
+        "keys": {
+          "signingKey": "c2lnbi1kZXZpY2UtYQ==",
+          "encryptionKey": "ZW5jLWRldmljZS1h"
+        }
+      },
+      "approvedByType": "creator",
+      "createdAt": 10
+    },
+    "device-b1": {
+      "type": "orgUserDevice",
+      "id": "device-b1",
+      "name": "B laptop",
+      "userId": "user-b",
+      "pubkey": {
+        "keys": {
+          "signingKey": "c2lnbi1kZXZpY2UtYjE=",
+          "encryptionKey": "ZW5jLWRldmljZS1iMQ=="
+        }
+      },
+      "approvedByType": "creator",
+      "createdAt": 10
+    },
+    "device-b2": {
+      "type": "orgUserDevice",
+      "id": "device-b2",
+      "name": "B old",
+      "userId": "user-b",
+      "pubkey": {
+        "keys": {
+          "signingKey": "c2lnbi1kZXZpY2UtYjI=",
+          "encryptionKey": "ZW5jLWRldmljZS1iMg=="
+        }
+      },
+      "approvedByType": "creator",
+      "deactivatedAt": 50,
+      "createdAt": 10
+    },
+    "invite-c": {
+      "type": "invite",
+      "id": "invite-c",
+      "inviteeId": "user-c",
+      "expiresAt": 5000,
+      "pubkey": {
+        "keys": {
+          "signingKey": "c2lnbi1pbnZpdGUtYw==",
+          "encryptionKey": "ZW5jLWludml0ZS1j"
+        }
+      },
+      "createdAt": 10
+    },
+    "grant-c": {
+      "type": "deviceGrant",
+      "id": "grant-c",
+      "granteeId": "user-c",
+      "expiresAt": 5000,
+      "pubkey": {
+        "keys": {
+          "signingKey": "c2lnbi1ncmFudC1j",
+          "encryptionKey": "ZW5jLWdyYW50LWM="
+        }
+      },
+      "createdAt": 10
+    },
+    "recovery-a": {
+      "type": "recoveryKey",
+      "id": "recovery-a",
+      "userId": "user-a",
+      "pubkey": {
+        "keys": {
+          "signingKey": "c2lnbi1yZWNvdmVyeS1h",
+          "encryptionKey": "ZW5jLXJlY292ZXJ5LWE="
+        }
+      },
+      "createdAt": 10
+    },
+    "app-1": {
+      "type": "app",
+      "id": "app-1",
+      "name": "App",
+      "envsOrLocalsUpdatedAt": 100,
+      "localsUpdatedAtByUserId": {
+        "user-b": 100
+      },
+      "createdAt": 10,
+      "updatedAt": 100
+    },
+    "approle-dev": {
+      "type": "appRole",
+      "id": "approle-dev",
+      "name": "Developer",
+      "isDefault": true,
+      "defaultName": "Developer",
+      "createdAt": 10
+    },
+    "approle-admin": {
+      "type": "appRole",
+      "id": "approle-admin",
+      "name": "Admin",
+      "hasFullEnvironmentPermissions": true,
+      "permissions": [
+        "app_read",
+        "app_rename",
+        "app_manage_settings",
+        "app_manage_users",
+        "app_approve_user_devices",
+        "app_manage_cli_users",
+        "app_read_own_locals",
+        "app_read_user_locals",
+        "app_read_user_locals_history",
+        "app_write_user_locals",
+        "app_manage_blocks",
+        "app_manage_environments",
+        "app_manage_servers",
+        "app_manage_local_keys",
+        "app_read_logs",
+        "app_manage_included_roles",
+        "app_manage_firewall"
+      ],
+      "createdAt": 10
+    },
+    "envrole-dev": {
+      "type": "environmentRole",
+      "id": "envrole-dev",
+      "name": "Development",
+      "isDefault": true,
+      "defaultName": "Development",
+      "hasLocalKeys": true,
+      "hasServers": true,
+      "createdAt": 10
+    },
+    "envrole-prod": {
+      "type": "environmentRole",
+      "id": "envrole-prod",
+      "name": "Production",
+      "isDefault": true,
+      "defaultName": "Production",
+      "createdAt": 10
+    },
+    "envrole-custom": {
+      "type": "environmentRole",
+      "id": "envrole-custom",
+      "name": "Custom",
+      "createdAt": 10
+    },
+    "approle-dev|envrole-custom": {
+      "type": "appRoleEnvironmentRole",
+      "id": "approle-dev|envrole-custom",
+      "appRoleId": "approle-dev",
+      "environmentRoleId": "envrole-custom",
+      "permissions": [
+        "read",
+        "read_meta",
+        "read_branches",
+        "read_branches_meta",
+        "read_inherits",
+        "read_branches_inherits",
+        "read_history",
+        "read_branches_history"
+      ],
+      "createdAt": 10
+    },
+    "approle-admin|envrole-custom": {
+      "type": "appRoleEnvironmentRole",
+      "id": "approle-admin|envrole-custom",
+      "appRoleId": "approle-admin",
+      "environmentRoleId": "envrole-custom",
+      "permissions": [
+        "read",
+        "read_meta",
+        "read_branches",
+        "read_branches_meta",
+        "read_inherits",
+        "read_branches_inherits",
+        "read_history",
+        "read_branches_history"
+      ],
+      "createdAt": 10
+    },
+    "env-dev": {
+      "type": "environment",
+      "id": "env-dev",
+      "envParentId": "app-1",
+      "environmentRoleId": "envrole-dev",
+      "envUpdatedAt": 100,
+      "createdAt": 10
+    },
+    "env-prod": {
+      "type": "environment",
+      "id": "env-prod",
+      "envParentId": "app-1",
+      "environmentRoleId": "envrole-prod",
+      "envUpdatedAt": 100,
+      "createdAt": 10
+    },
+    "env-custom": {
+      "type": "environment",
+      "id": "env-custom",
+      "envParentId": "app-1",
+      "environmentRoleId": "envrole-custom",
+      "envUpdatedAt": 100,
+      "createdAt": 10
+    },
+    "env-dev-sub": {
+      "type": "environment",
+      "id": "env-dev-sub",
+      "envParentId": "app-1",
+      "environmentRoleId": "envrole-dev",
+      "isSub": true,
+      "parentEnvironmentId": "env-dev",
+      "subName": "Feature",
+      "envUpdatedAt": 100,
+      "createdAt": 10
+    },
+    "app-1|user-a": {
+      "type": "appUserGrant",
+      "id": "app-1|user-a",
+      "appId": "app-1",
+      "userId": "user-a",
+      "appRoleId": "approle-admin",
+      "createdAt": 10
+    },
+    "app-1|user-b": {
+      "type": "appUserGrant",
+      "id": "app-1|user-b",
+      "appId": "app-1",
+      "userId": "user-b",
+      "appRoleId": "approle-dev",
+      "createdAt": 10
+    },
+    "group-1": {
+      "type": "group",
+      "id": "group-1",
+      "name": "Users",
+      "objectType": "orgUser",
+      "createdAt": 10
+    },
+    "gm-1": {
+      "type": "groupMembership",
+      "id": "gm-1",
+      "groupId": "group-1",
+      "objectId": "user-b",
+      "createdAt": 10
+    },
+    "aug-1": {
+      "type": "appUserGroup",
+      "id": "aug-1",
+      "appId": "app-1",
+      "userGroupId": "group-1",
+      "appRoleId": "approle-dev",
+      "createdAt": 10
+    },
+    "block-1": {
+      "type": "block",
+      "id": "block-1",
+      "name": "Shared",
+      "envsOrLocalsUpdatedAt": 100,
+      "localsUpdatedAtByUserId": {},
+      "createdAt": 10
+    },
+    "benv-dev": {
+      "type": "environment",
+      "id": "benv-dev",
+      "envParentId": "block-1",
+      "environmentRoleId": "envrole-dev",
+      "envUpdatedAt": 100,
+      "createdAt": 10
+    },
+    "benv-prod": {
+      "type": "environment",
+      "id": "benv-prod",
+      "envParentId": "block-1",
+      "environmentRoleId": "envrole-prod",
+      "envUpdatedAt": 100,
+      "createdAt": 10
+    },
+    "ab-1": {
+      "type": "appBlock",
+      "id": "ab-1",
+      "appId": "app-1",
+      "blockId": "block-1",
+      "orderIndex": 0,
+      "createdAt": 10
+    },
+    "app-group-1": {
+      "type": "group",
+      "id": "app-group-1",
+      "name": "Apps",
+      "objectType": "app",
+      "createdAt": 10
+    },
+    "block-group-1": {
+      "type": "group",
+      "id": "block-group-1",
+      "name": "Blocks",
+      "objectType": "block",
+      "createdAt": 10
+    },
+    "gm-ag1": {
+      "type": "groupMembership",
+      "id": "gm-ag1",
+      "groupId": "app-group-1",
+      "objectId": "app-1",
+      "createdAt": 10
+    },
+    "gm-bg1": {
+      "type": "groupMembership",
+      "id": "gm-bg1",
+      "groupId": "block-group-1",
+      "objectId": "block-2",
+      "orderIndex": 0,
+      "createdAt": 10
+    },
+    "gm-bg4": {
+      "type": "groupMembership",
+      "id": "gm-bg4",
+      "groupId": "block-group-1",
+      "objectId": "block-4",
+      "orderIndex": 1,
+      "createdAt": 10
+    },
+    "abg-1": {
+      "type": "appBlockGroup",
+      "id": "abg-1",
+      "appId": "app-1",
+      "blockGroupId": "block-group-1",
+      "orderIndex": 1,
+      "createdAt": 10
+    },
+    "agb-1": {
+      "type": "appGroupBlock",
+      "id": "agb-1",
+      "appGroupId": "app-group-1",
+      "blockId": "block-3",
+      "orderIndex": 2,
+      "createdAt": 10
+    },
+    "agbg-1": {
+      "type": "appGroupBlockGroup",
+      "id": "agbg-1",
+      "appGroupId": "app-group-1",
+      "blockGroupId": "block-group-1",
+      "orderIndex": 3,
+      "createdAt": 10
+    },
+    "block-2": {
+      "type": "block",
+      "id": "block-2",
+      "name": "Block 2",
+      "envsOrLocalsUpdatedAt": 100,
+      "localsUpdatedAtByUserId": {},
+      "createdAt": 10
+    },
+    "b2env-dev": {
+      "type": "environment",
+      "id": "b2env-dev",
+      "envParentId": "block-2",
+      "environmentRoleId": "envrole-dev",
+      "envUpdatedAt": 100,
+      "createdAt": 10
+    },
+    "block-3": {
+      "type": "block",
+      "id": "block-3",
+      "name": "Block 3",
+      "envsOrLocalsUpdatedAt": 100,
+      "localsUpdatedAtByUserId": {},
+      "createdAt": 10
+    },
+    "b3env-dev": {
+      "type": "environment",
+      "id": "b3env-dev",
+      "envParentId": "block-3",
+      "environmentRoleId": "envrole-dev",
+      "envUpdatedAt": 100,
+      "createdAt": 10
+    },
+    "block-4": {
+      "type": "block",
+      "id": "block-4",
+      "name": "Block 4",
+      "envsOrLocalsUpdatedAt": 100,
+      "localsUpdatedAtByUserId": {},
+      "createdAt": 10
+    },
+    "b4env-dev": {
+      "type": "environment",
+      "id": "b4env-dev",
+      "envParentId": "block-4",
+      "environmentRoleId": "envrole-dev",
+      "envUpdatedAt": 100,
+      "createdAt": 10
+    },
+    "local-key-1": {
+      "type": "localKey",
+      "id": "local-key-1",
+      "name": "locals",
+      "appId": "app-1",
+      "userId": "user-b",
+      "environmentId": "env-dev",
+      "pubkey": {
+        "keys": {
+          "signingKey": "c2lnbi1sb2NhbC1rZXktMQ==",
+          "encryptionKey": "ZW5jLWxvY2FsLWtleS0x"
+        }
+      },
+      "createdAt": 10
+    },
+    "local-key-2": {
+      "type": "localKey",
+      "id": "local-key-2",
+      "name": "locals-a",
+      "appId": "app-1",
+      "userId": "user-a",
+      "environmentId": "env-dev",
+      "pubkey": {
+        "keys": {
+          "signingKey": "c2lnbi1sb2NhbC1rZXktMg==",
+          "encryptionKey": "ZW5jLWxvY2FsLWtleS0y"
+        }
+      },
+      "createdAt": 10
+    },
+    "server-1": {
+      "type": "server",
+      "id": "server-1",
+      "name": "server",
+      "appId": "app-1",
+      "environmentId": "env-dev",
+      "pubkey": {
+        "keys": {
+          "signingKey": "c2lnbi1zZXJ2ZXItMQ==",
+          "encryptionKey": "ZW5jLXNlcnZlci0x"
+        }
+      },
+      "createdAt": 10
+    },
+    "gen-server-1": {
+      "type": "generatedEnvkey",
+      "id": "gen-server-1",
+      "keyableParentId": "server-1",
+      "appId": "app-1",
+      "environmentId": "env-dev",
+      "pubkey": {
+        "keys": {
+          "signingKey": "c2lnbi1nZW4tc2VydmVyLTE=",
+          "encryptionKey": "ZW5jLWdlbi1zZXJ2ZXItMQ=="
+        }
+      },
+      "createdAt": 10
+    },
+    "gen-local-1": {
+      "type": "generatedEnvkey",
+      "id": "gen-local-1",
+      "keyableParentId": "local-key-1",
+      "appId": "app-1",
+      "environmentId": "env-dev",
+      "pubkey": {
+        "keys": {
+          "signingKey": "c2lnbi1nZW4tbG9jYWwtMQ==",
+          "encryptionKey": "ZW5jLWdlbi1sb2NhbC0x"
+        }
+      },
+      "createdAt": 10
+    }
+  },
+  "scopes": {
+    "all": "all",
+    "userBApp": {
+      "userIds": [
+        "user-b"
+      ],
+      "envParentIds": [
+        "app-1"
+      ],
+      "environmentIds": "all",
+      "keyableParentIds": "all"
+    },
+    "userABlocks": {
+      "userIds": [
+        "user-a"
+      ],
+      "envParentIds": [
+        "app-1",
+        "block-1"
+      ],
+      "environmentIds": "all",
+      "keyableParentIds": "all"
+    },
+    "userCAll": {
+      "userIds": [
+        "user-c"
+      ],
+      "envParentIds": "all",
+      "keyableParentIds": "all"
+    },
+    "userBDevice": {
+      "userIds": [
+        "user-b"
+      ],
+      "deviceIds": [
+        "device-b1"
+      ]
+    }
+  },
+  "current": {
+    "all": {
+      "type": "keySet",
+      "users": {
+        "user-a": {
+          "device-a": {
+            "app-1": {
+              "environments": {
+                "env-dev": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "env-prod",
+                    "env-custom"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                },
+                "env-prod": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "env-dev",
+                    "env-custom"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                },
+                "env-custom": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "env-dev",
+                    "env-prod"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                },
+                "env-dev-sub": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "env-prod",
+                    "env-custom"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                }
+              },
+              "locals": {
+                "user-b": {
+                  "env": true,
+                  "meta": true,
+                  "changesets": true
+                }
+              }
+            },
+            "block-1": {
+              "environments": {
+                "benv-dev": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "benv-prod"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                },
+                "benv-prod": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "benv-dev"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                }
+              }
+            },
+            "block-2": {
+              "environments": {
+                "b2env-dev": {
+                  "env": true,
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                }
+              }
+            },
+            "block-3": {
+              "environments": {
+                "b3env-dev": {
+                  "env": true,
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                }
+              }
+            },
+            "block-4": {
+              "environments": {
+                "b4env-dev": {
+                  "env": true,
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                }
+              }
+            }
+          },
+          "recovery-a": {
+            "app-1": {
+              "environments": {
+                "env-dev": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "env-prod",
+                    "env-custom"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                },
+                "env-prod": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "env-dev",
+                    "env-custom"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                },
+                "env-custom": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "env-dev",
+                    "env-prod"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                },
+                "env-dev-sub": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "env-prod",
+                    "env-custom"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                }
+              },
+              "locals": {
+                "user-b": {
+                  "env": true,
+                  "meta": true,
+                  "changesets": true
+                }
+              }
+            },
+            "block-1": {
+              "environments": {
+                "benv-dev": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "benv-prod"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                },
+                "benv-prod": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "benv-dev"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                }
+              }
+            },
+            "block-2": {
+              "environments": {
+                "b2env-dev": {
+                  "env": true,
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                }
+              }
+            },
+            "block-3": {
+              "environments": {
+                "b3env-dev": {
+                  "env": true,
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                }
+              }
+            },
+            "block-4": {
+              "environments": {
+                "b4env-dev": {
+                  "env": true,
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                }
+              }
+            }
+          }
+        },
+        "user-b": {
+          "device-b1": {
+            "app-1": {
+              "environments": {
+                "env-dev": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "env-prod",
+                    "env-custom"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                },
+                "env-prod": {
+                  "meta": true,
+                  "inherits": true
+                },
+                "env-custom": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "env-dev",
+                    "env-prod"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                },
+                "env-dev-sub": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "env-prod",
+                    "env-custom"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                }
+              },
+              "locals": {
+                "user-b": {
+                  "env": true,
+                  "meta": true,
+                  "changesets": true
+                }
+              }
+            },
+            "block-1": {
+              "environments": {
+                "benv-dev": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "benv-prod"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                },
+                "benv-prod": {
+                  "meta": true,
+                  "inherits": true
+                }
+              }
+            },
+            "block-2": {
+              "environments": {
+                "b2env-dev": {
+                  "env": true,
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                }
+              }
+            },
+            "block-3": {
+              "environments": {
+                "b3env-dev": {
+                  "env": true,
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                }
+              }
+            },
+            "block-4": {
+              "environments": {
+                "b4env-dev": {
+                  "env": true,
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "keyableParents": {
+        "server-1": {
+          "gen-server-1": {
+            "env": true,
+            "inheritanceOverrides": [
+              "env-prod",
+              "env-custom"
+            ]
+          }
+        },
+        "local-key-1": {
+          "gen-local-1": {
+            "env": true,
+            "localOverrides": true,
+            "inheritanceOverrides": [
+              "env-prod",
+              "env-custom"
+            ]
+          }
+        }
+      },
+      "blockKeyableParents": {
+        "block-3": {
+          "server-1": {
+            "gen-server-1": {
+              "env": true
+            }
+          },
+          "local-key-1": {
+            "gen-local-1": {
+              "env": true
+            }
+          }
+        },
+        "block-2": {
+          "server-1": {
+            "gen-server-1": {
+              "env": true
+            }
+          },
+          "local-key-1": {
+            "gen-local-1": {
+              "env": true
+            }
+          }
+        },
+        "block-4": {
+          "server-1": {
+            "gen-server-1": {
+              "env": true
+            }
+          },
+          "local-key-1": {
+            "gen-local-1": {
+              "env": true
+            }
+          }
+        },
+        "block-1": {
+          "server-1": {
+            "gen-server-1": {
+              "env": true,
+              "inheritanceOverrides": [
+                "benv-prod"
+              ]
+            }
+          },
+          "local-key-1": {
+            "gen-local-1": {
+              "env": true,
+              "inheritanceOverrides": [
+                "benv-prod"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "userBApp": {
+      "type": "keySet",
+      "users": {
+        "user-b": {
+          "device-b1": {
+            "app-1": {
+              "environments": {
+                "env-dev": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "env-prod",
+                    "env-custom"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                },
+                "env-prod": {
+                  "meta": true,
+                  "inherits": true
+                },
+                "env-custom": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "env-dev",
+                    "env-prod"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                },
+                "env-dev-sub": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "env-prod",
+                    "env-custom"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                }
+              },
+              "locals": {
+                "user-b": {
+                  "env": true,
+                  "meta": true,
+                  "changesets": true
+                }
+              }
+            }
+          }
+        },
+        "user-a": {
+          "device-a": {
+            "app-1": {
+              "locals": {
+                "user-b": {
+                  "env": true,
+                  "meta": true,
+                  "changesets": true
+                }
+              }
+            }
+          },
+          "recovery-a": {
+            "app-1": {
+              "locals": {
+                "user-b": {
+                  "env": true,
+                  "meta": true,
+                  "changesets": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "keyableParents": {
+        "server-1": {
+          "gen-server-1": {
+            "env": true,
+            "inheritanceOverrides": [
+              "env-prod",
+              "env-custom"
+            ]
+          }
+        },
+        "local-key-1": {
+          "gen-local-1": {
+            "env": true,
+            "localOverrides": true,
+            "inheritanceOverrides": [
+              "env-prod",
+              "env-custom"
+            ]
+          }
+        }
+      }
+    },
+    "userABlocks": {
+      "type": "keySet",
+      "users": {
+        "user-a": {
+          "device-a": {
+            "app-1": {
+              "environments": {
+                "env-dev": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "env-prod",
+                    "env-custom"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                },
+                "env-prod": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "env-dev",
+                    "env-custom"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                },
+                "env-custom": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "env-dev",
+                    "env-prod"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                },
+                "env-dev-sub": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "env-prod",
+                    "env-custom"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                }
+              },
+              "locals": {
+                "user-b": {
+                  "env": true,
+                  "meta": true,
+                  "changesets": true
+                }
+              }
+            },
+            "block-1": {
+              "environments": {
+                "benv-dev": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "benv-prod"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                },
+                "benv-prod": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "benv-dev"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                }
+              }
+            }
+          },
+          "recovery-a": {
+            "app-1": {
+              "environments": {
+                "env-dev": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "env-prod",
+                    "env-custom"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                },
+                "env-prod": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "env-dev",
+                    "env-custom"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                },
+                "env-custom": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "env-dev",
+                    "env-prod"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                },
+                "env-dev-sub": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "env-prod",
+                    "env-custom"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                }
+              },
+              "locals": {
+                "user-b": {
+                  "env": true,
+                  "meta": true,
+                  "changesets": true
+                }
+              }
+            },
+            "block-1": {
+              "environments": {
+                "benv-dev": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "benv-prod"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                },
+                "benv-prod": {
+                  "env": true,
+                  "inheritanceOverrides": [
+                    "benv-dev"
+                  ],
+                  "meta": true,
+                  "inherits": true,
+                  "changesets": true
+                }
+              }
+            }
+          }
+        }
+      },
+      "keyableParents": {
+        "server-1": {
+          "gen-server-1": {
+            "env": true,
+            "inheritanceOverrides": [
+              "env-prod",
+              "env-custom"
+            ]
+          }
+        },
+        "local-key-1": {
+          "gen-local-1": {
+            "env": true,
+            "localOverrides": true,
+            "inheritanceOverrides": [
+              "env-prod",
+              "env-custom"
+            ]
+          }
+        }
+      },
+      "blockKeyableParents": {
+        "block-1": {
+          "server-1": {
+            "gen-server-1": {
+              "env": true,
+              "inheritanceOverrides": [
+                "benv-prod"
+              ]
+            }
+          },
+          "local-key-1": {
+            "gen-local-1": {
+              "env": true,
+              "inheritanceOverrides": [
+                "benv-prod"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "userCAll": {
+      "type": "keySet",
+      "keyableParents": {
+        "server-1": {
+          "gen-server-1": {
+            "env": true,
+            "inheritanceOverrides": [
+              "env-prod",
+              "env-custom"
+            ]
+          }
+        },
+        "local-key-1": {
+          "gen-local-1": {
+            "env": true,
+            "localOverrides": true,
+            "inheritanceOverrides": [
+              "env-prod",
+              "env-custom"
+            ]
+          }
+        }
+      },
+      "blockKeyableParents": {
+        "block-3": {
+          "server-1": {
+            "gen-server-1": {
+              "env": true
+            }
+          },
+          "local-key-1": {
+            "gen-local-1": {
+              "env": true
+            }
+          }
+        },
+        "block-2": {
+          "server-1": {
+            "gen-server-1": {
+              "env": true
+            }
+          },
+          "local-key-1": {
+            "gen-local-1": {
+              "env": true
+            }
+          }
+        },
+        "block-4": {
+          "server-1": {
+            "gen-server-1": {
+              "env": true
+            }
+          },
+          "local-key-1": {
+            "gen-local-1": {
+              "env": true
+            }
+          }
+        },
+        "block-1": {
+          "server-1": {
+            "gen-server-1": {
+              "env": true,
+              "inheritanceOverrides": [
+                "benv-prod"
+              ]
+            }
+          },
+          "local-key-1": {
+            "gen-local-1": {
+              "env": true,
+              "inheritanceOverrides": [
+                "benv-prod"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "userBDevice": {
+      "type": "keySet",
+      "keyableParents": {
+        "server-1": {
+          "gen-server-1": {
+            "env": true,
+            "inheritanceOverrides": [
+              "env-prod",
+              "env-custom"
+            ]
+          }
+        },
+        "local-key-1": {
+          "gen-local-1": {
+            "env": true,
+            "localOverrides": true,
+            "inheritanceOverrides": [
+              "env-prod",
+              "env-custom"
+            ]
+          }
+        }
+      },
+      "blockKeyableParents": {
+        "block-3": {
+          "server-1": {
+            "gen-server-1": {
+              "env": true
+            }
+          },
+          "local-key-1": {
+            "gen-local-1": {
+              "env": true
+            }
+          }
+        },
+        "block-2": {
+          "server-1": {
+            "gen-server-1": {
+              "env": true
+            }
+          },
+          "local-key-1": {
+            "gen-local-1": {
+              "env": true
+            }
+          }
+        },
+        "block-4": {
+          "server-1": {
+            "gen-server-1": {
+              "env": true
+            }
+          },
+          "local-key-1": {
+            "gen-local-1": {
+              "env": true
+            }
+          }
+        },
+        "block-1": {
+          "server-1": {
+            "gen-server-1": {
+              "env": true,
+              "inheritanceOverrides": [
+                "benv-prod"
+              ]
+            }
+          },
+          "local-key-1": {
+            "gen-local-1": {
+              "env": true,
+              "inheritanceOverrides": [
+                "benv-prod"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "grantDiff": {
+    "users": {
+      "user-c": {
+        "invite-c": {
+          "app-1": {
+            "environments": {
+              "env-dev": {
+                "env": true,
+                "inheritanceOverrides": [
+                  "env-prod",
+                  "env-custom"
+                ],
+                "meta": true,
+                "inherits": true,
+                "changesets": true
+              },
+              "env-prod": {
+                "env": true,
+                "inheritanceOverrides": [
+                  "env-dev",
+                  "env-custom"
+                ],
+                "meta": true,
+                "inherits": true,
+                "changesets": true
+              },
+              "env-custom": {
+                "env": true,
+                "inheritanceOverrides": [
+                  "env-dev",
+                  "env-prod"
+                ],
+                "meta": true,
+                "inherits": true,
+                "changesets": true
+              },
+              "env-dev-sub": {
+                "env": true,
+                "inheritanceOverrides": [
+                  "env-prod",
+                  "env-custom"
+                ],
+                "meta": true,
+                "inherits": true,
+                "changesets": true
+              }
+            },
+            "locals": {
+              "user-b": {
+                "env": true,
+                "meta": true,
+                "changesets": true
+              }
+            }
+          },
+          "block-1": {
+            "environments": {
+              "benv-dev": {
+                "env": true,
+                "inheritanceOverrides": [
+                  "benv-prod"
+                ],
+                "meta": true,
+                "inherits": true,
+                "changesets": true
+              },
+              "benv-prod": {
+                "env": true,
+                "inheritanceOverrides": [
+                  "benv-dev"
+                ],
+                "meta": true,
+                "inherits": true,
+                "changesets": true
+              }
+            }
+          },
+          "block-2": {
+            "environments": {
+              "b2env-dev": {
+                "env": true,
+                "meta": true,
+                "inherits": true,
+                "changesets": true
+              }
+            }
+          },
+          "block-3": {
+            "environments": {
+              "b3env-dev": {
+                "env": true,
+                "meta": true,
+                "inherits": true,
+                "changesets": true
+              }
+            }
+          },
+          "block-4": {
+            "environments": {
+              "b4env-dev": {
+                "env": true,
+                "meta": true,
+                "inherits": true,
+                "changesets": true
+              }
+            }
+          }
+        },
+        "grant-c": {
+          "app-1": {
+            "environments": {
+              "env-dev": {
+                "env": true,
+                "inheritanceOverrides": [
+                  "env-prod",
+                  "env-custom"
+                ],
+                "meta": true,
+                "inherits": true,
+                "changesets": true
+              },
+              "env-prod": {
+                "env": true,
+                "inheritanceOverrides": [
+                  "env-dev",
+                  "env-custom"
+                ],
+                "meta": true,
+                "inherits": true,
+                "changesets": true
+              },
+              "env-custom": {
+                "env": true,
+                "inheritanceOverrides": [
+                  "env-dev",
+                  "env-prod"
+                ],
+                "meta": true,
+                "inherits": true,
+                "changesets": true
+              },
+              "env-dev-sub": {
+                "env": true,
+                "inheritanceOverrides": [
+                  "env-prod",
+                  "env-custom"
+                ],
+                "meta": true,
+                "inherits": true,
+                "changesets": true
+              }
+            },
+            "locals": {
+              "user-b": {
+                "env": true,
+                "meta": true,
+                "changesets": true
+              }
+            }
+          },
+          "block-1": {
+            "environments": {
+              "benv-dev": {
+                "env": true,
+                "inheritanceOverrides": [
+                  "benv-prod"
+                ],
+                "meta": true,
+                "inherits": true,
+                "changesets": true
+              },
+              "benv-prod": {
+                "env": true,
+                "inheritanceOverrides": [
+                  "benv-dev"
+                ],
+                "meta": true,
+                "inherits": true,
+                "changesets": true
+              }
+            }
+          },
+          "block-2": {
+            "environments": {
+              "b2env-dev": {
+                "env": true,
+                "meta": true,
+                "inherits": true,
+                "changesets": true
+              }
+            }
+          },
+          "block-3": {
+            "environments": {
+              "b3env-dev": {
+                "env": true,
+                "meta": true,
+                "inherits": true,
+                "changesets": true
+              }
+            }
+          },
+          "block-4": {
+            "environments": {
+              "b4env-dev": {
+                "env": true,
+                "meta": true,
+                "inherits": true,
+                "changesets": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "type": "keySet"
+  },
+  "revocationDiff": {
+    "type": "keySet"
+  }
+}
