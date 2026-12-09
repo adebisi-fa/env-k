@@ -9,6 +9,7 @@ package crypto_test
 // signer match the frozen TS CLI capture.
 
 import (
+	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"os"
@@ -309,4 +310,28 @@ func TestTrustedPubkeyOmitsEmptySignature(t *testing.T) {
 	encoded, err = json.Marshal(chain)
 	require.NoError(t, err)
 	assert.Contains(t, string(encoded), `"signature":"signed"`)
+}
+
+// TestSignJsonDetachedTS: the auth-signature variant signs the same bytes TS
+// does (no HTML escaping) and verifies with the matching public key.
+func TestSignJsonDetachedTS(t *testing.T) {
+	pubkey, privkey, err := crypto.GenerateKeypair()
+	require.NoError(t, err)
+
+	payload := []string{"tok<&>en", "user-1", "org-1", "device-1"}
+	sig, err := crypto.SignJsonDetachedTS(payload, privkey)
+	require.NoError(t, err)
+
+	// Exactly the TS bytes: JSON.stringify(payload) with no \u003c escapes.
+	msg := []byte(`["tok<&>en","user-1","org-1","device-1"]`)
+	pubBytes, err := base64.StdEncoding.DecodeString(pubkey.Keys.SigningKey)
+	require.NoError(t, err)
+	sigBytes, err := base64.StdEncoding.DecodeString(sig)
+	require.NoError(t, err)
+	assert.True(t, ed25519.Verify(pubBytes, msg, sigBytes))
+
+	// The legacy variant HTML-escapes the same payload (different bytes).
+	legacy, err := crypto.SignJsonDetached(payload, privkey)
+	require.NoError(t, err)
+	assert.NotEqual(t, sig, legacy)
 }

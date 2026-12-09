@@ -50,7 +50,7 @@ func (s *stateStore) signedAuthParams(accountID string) (map[string]any, error) 
 	if err != nil {
 		return nil, err
 	}
-	signature, err := crypto.SignJsonDetached([]string{token, userID, orgID, deviceID}, privkey)
+	signature, err := crypto.SignJsonDetachedTS([]string{token, userID, orgID, deviceID}, privkey)
 	if err != nil {
 		return nil, err
 	}

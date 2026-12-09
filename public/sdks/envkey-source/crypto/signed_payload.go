@@ -2,6 +2,7 @@ package crypto
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -166,4 +167,23 @@ func SignGenerateKeyTrustedRoot(chain *TrustChain, privkey *Privkey) (*SignedDat
 		return nil, errNilTrustChain
 	}
 	return SignJsonTS(chain, privkey)
+}
+
+// SignJsonDetachedTS is SignJsonDetached with TS-compatible pre-signing bytes:
+// TS issues API auth signatures with nacl.sign.detached over JSON.stringify of
+// an array (e.g. [token, userId, orgId, deviceId]); Go's default json.Marshal
+// HTML-escapes <, > and &, which would change those bytes.
+func SignJsonDetachedTS(obj interface{}, privkey *Privkey) (string, error) {
+	jsonBytes, err := marshalJSONNoHTMLEscape(obj)
+	if err != nil {
+		return "", err
+	}
+
+	privkeyBytes, err := base64.StdEncoding.DecodeString(privkey.Keys.SigningKey)
+	if err != nil {
+		return "", err
+	}
+
+	sigBytes := ed25519.Sign(privkeyBytes, jsonBytes)
+	return base64.StdEncoding.EncodeToString(sigBytes), nil
 }

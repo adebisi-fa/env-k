@@ -57,7 +57,7 @@ func (s *stateStore) createSession(accountID, clientID string, payload map[strin
 		return fail(err)
 	}
 	userID, orgID, deviceID := asString(auth["userId"]), asString(auth["orgId"]), asString(auth["deviceId"])
-	signature, err := crypto.SignJsonDetached(
+	signature, err := crypto.SignJsonDetachedTS(
 		[]string{userID, orgID, deviceID, provider}, privkey,
 	)
 	if err != nil {
