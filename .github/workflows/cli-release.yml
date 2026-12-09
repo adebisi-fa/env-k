@@ -194,20 +194,35 @@ jobs:
             dist/envk_*_${{ matrix.os }}_${{ matrix.arch }}.tar.gz.minisig
           if-no-files-found: error
 
-      # The parity workflow downloads an artifact whose ROOT is the executable.
+      # The parity candidate is built UNSTAMPED, deliberately: the corpus
+      # harness runs the candidate against the frozen 2.5.0 TS oracle core,
+      # and a CLI whose version is newer than the core's replaces it
+      # (ensureCoreStarted) — the Go core implements the UI-session action
+      # subset, so corpus mutations through it 501. Unstamped keeps
+      # coreproc.CLIVersion at the oracle's 2.5.0, so the candidate adopts
+      # the oracle core exactly like a local replay.sh run. The stamped
+      # release bytes have their own proof above (tag-vs-binary gate).
       # Name must differ from the signed-pair artifact above: upload-artifact
       # artifacts are immutable, so reusing `envk-linux-amd64` fails this leg.
+      - name: Build parity candidate (unstamped)
+        if: matrix.os == 'linux' && matrix.arch == 'amd64'
+        run: |
+          set -euo pipefail
+          mkdir -p parity-candidate
+          (cd public/app/client/cli && CGO_ENABLED=0 go build -trimpath \
+            -o "$GITHUB_WORKSPACE/parity-candidate/envk" .)
       - name: Upload linux candidate for the parity gate
         if: matrix.os == 'linux' && matrix.arch == 'amd64'
         uses: actions/upload-artifact@v4
         with:
           name: envk-linux-amd64-parity
-          path: proof/linux-amd64/envk
+          path: parity-candidate/envk
           if-no-files-found: error
 
-  # Reuses cli-parity.yml's candidate_artifact input unchanged. Locally the Go
-  # binary passes the full corpus; the reusable workflow itself is unproven on
-  # GitHub Actions (cli-parity.yml header), so this job is wired-but-unproven.
+  # Reuses cli-parity.yml's candidate_artifact input unchanged. Proven on the
+  # first release run, which is also what surfaced both CI-only harness bugs:
+  # the replay container needed SSL_CERT_FILE for Go candidates, and the
+  # version-stamped candidate replaced the oracle core (see step above).
   parity:
     name: full corpus against linux artifact
     needs: build
