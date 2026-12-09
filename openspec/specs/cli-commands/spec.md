@@ -18,7 +18,7 @@ The Go CLI SHALL implement the 2.5.0 TS CLI behavior covered by the parity corpu
 - **THEN** the CLI prints usage and exits non-zero, matching TS behavior
 
 ### Requirement: Unported surface fails explicitly
-Capabilities outside the corpus-gated surface SHALL fail non-zero with an explicit error, and SHALL be documented as unported in `public/app/client/cli-go/README.md`; they must never silently behave differently from the TS CLI.
+Capabilities outside the corpus-gated surface SHALL fail non-zero with an explicit error, and SHALL be documented as unported in `public/app/client/cli/README.md`; they must never silently behave differently from the TS CLI.
 
 #### Scenario: Unported capability used
 - **WHEN** a user runs an unported capability: `--cli-envkey`/`CLI_ENVKEY`, `completion install`/`uninstall`, `core report-error`, `hosts destroy`, the interactive `init` create flow, `versions show`/`revert`/`diffs`/`commit-diffs`, `accounts accept-invite`, a local-override path, an alias for an unported command, or another unported member of a gated group (such as `apps delete`, `blocks connect`, `branch delete`, `teams add-member`, `users invite`, `devices authorize`)

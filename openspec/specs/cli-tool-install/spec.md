@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Defines how the desktop app installs and updates the CLI and envkey-source binaries on the user's machine, including artifact signature verification.
+Defines how the desktop app installs and updates the `envk` CLI and `envk-source` binaries on the user's machine, including artifact signature verification.
 
 ## Requirements
 
 ### Requirement: Install missing or outdated CLI tools on startup
-On startup the app SHALL check whether the CLI and envkey-source are installed and current; if either is missing or older than the version the app bundles, it SHALL install the bundled versions in the background without blocking the UI.
+On startup the app SHALL check whether the `envk` CLI and `envk-source` are installed and current; if either is missing or older than the version the app bundles, it SHALL install the bundled versions in the background without blocking the UI.
 
 #### Scenario: CLI not installed
 - **WHEN** the app starts and no CLI is installed on the machine
@@ -29,8 +29,8 @@ Any release artifact the app downloads for installation SHALL be verified agains
 - **THEN** the installation fails closed rather than installing unverified
 
 ### Requirement: Bundled binaries as install source
-The app SHALL be able to install the CLI and envkey-source entirely from binaries bundled in the app package, so installation works without network access.
+The app SHALL be able to install the `envk` CLI and `envk-source` entirely from binaries bundled in the app package, so installation works without network access.
 
 #### Scenario: Offline install
 - **WHEN** the app starts with no network access and no CLI installed
-- **THEN** the bundled CLI and envkey-source are installed from the app package
+- **THEN** the bundled `envk` CLI and `envk-source` are installed from the app package

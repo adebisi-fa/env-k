@@ -54,7 +54,7 @@ labeled preview.
 
 ## Impact
 
-- **Code:** `public/app/client/cli-go/internal/coreproc/server` (middleware),
+- **Code:** `public/app/client/cli/internal/coreproc/server` (middleware),
   `internal/cmd/core.go` (rotate-token), `public/app/client/ui` (root.tsx,
   core_proc client), `scripts/frontend-index.html`.
 - **Compatibility:** `ua` mode is untouched — desktop and CLI keep the frozen
