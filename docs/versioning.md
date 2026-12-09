@@ -18,10 +18,16 @@ Each component releases on its own cadence with a prefixed tag:
 No bare `v*` tags: with five components shipping from one repo, an unprefixed
 tag says nothing about what it releases.
 
-Semver is per component and owned by the fork. The CLI's line started at
-upstream's 2.5.0 for continuity; the fork decides what is major, minor or patch
-from here. Wire compatibility is enforced by the protocol and the parity gates,
-not by the number.
+Semver is per component and owned by the fork, on one rule: **lineage beats
+namespace.** A tag prefix is a label; the number line is the component's
+history, so every component continues the upstream line where one existed —
+renaming the prefix changes nothing. The CLI continues `cli-v*` (last upstream
+2.5.0 → fork starts 2.6.0); `source-v*` continues `envkeysource-v*` (2.4.3 →
+2.4.4, and it must stay above the 2.4.3 trust anchor); `server-v*` continues
+the community API line `apicommunity-v*` (2.3.6 → 2.4.0). Only `web-ui-v*`
+starts at 1.0.0: it never shipped upstream. From the fork's first tag on, the
+fork decides what is major, minor or patch. Wire compatibility is enforced by
+the protocol and the parity gates, not by the number.
 
 `source-v*` releases the fork's own `envk-source`, built from
 `public/sdks/envkey-source`. It is a normal component now — fork semver, fork
