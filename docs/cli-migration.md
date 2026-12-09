@@ -68,11 +68,17 @@ where the CLI's install directory (for example `~/bin`) precedes the app on
 - CLI-key authentication is not ported. `--cli-envkey` and `CLI_ENVKEY` fail
   before any command work ("CLI-key authentication is not supported in this
   build; use a user account") instead of silently authenticating.
-- Write-path crypto is only wired for the recorded session (env fetch, edit,
-  commit). Key rotation, signed grants and recovery flows are library-proven
-  but not end-to-end wired; creating new environments and granting keys are not
-  proven in this release. A follow-up entry in the change's `tasks.md` tracks
-  the wiring.
+- Write-path crypto is wired for the recorded session and the ported core
+  tiers: env fetch/edit/commit, key rotation (`REENCRYPT_ENVS`), invites and
+  device grants, recovery keys (`CREATE`/`LOAD`/`REDEEM`), app/block/environment
+  creation and environment-role updates, server/local/CLI key generation,
+  access grants/connections, and org archive export/decrypt/import
+  (`EXPORT_ORG`/`DECRYPT_ORG_ARCHIVE`/`IMPORT_ORG`). Keysets, access params,
+  signed payloads and recovery artifacts are gated by TS-generated fixtures,
+  and the org-import phase machine is replay-identical to the TS oracle.
+  The v1-upgrade trigger (`LOAD_V1_UPGRADE`/`V1_CLIENT_ALIVE`) and self-hosted
+  deployment (`DEPLOY_SELF_HOSTED`) remain unported; `START_V1_UPGRADE` handles
+  the UI action when v1 data is already loaded.
 
 ## What is not in this release
 

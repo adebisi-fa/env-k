@@ -59,3 +59,23 @@ publish unless the built binary's `--version` output equals the tag's version.
 #### Scenario: Manual dispatch without a tag
 - **WHEN** the workflow runs from a manual dispatch rather than a tag
 - **THEN** it builds with a non-release version label and publishes nothing
+
+### Requirement: Container image publication
+Release CI SHALL publish versioned images to GHCR alongside the signed release
+artifacts: `envk-server` (also serving the web UI) for `server-v*` releases and
+`envk-web` for `web-ui-v*` releases, each with a `latest` tag. Image builds
+SHALL fetch and minisign-verify the signed release artifacts; the image path
+SHALL NOT build unsigned source.
+
+#### Scenario: Server release publishes an image
+- **WHEN** a `server-v*` release is published
+- **THEN** CI pushes `envk-server:<version>` and `envk-server:latest` after
+  verifying the release artifacts inside the build
+
+### Requirement: Compose defaults to published images
+The bundled compose file SHALL deploy the published images by default, with a
+documented local build fallback from the same verified artifacts.
+
+#### Scenario: Compose defaults to the published image
+- **WHEN** an operator runs the bundled compose file without overrides
+- **THEN** it deploys the published `envk-server` image, not a local build

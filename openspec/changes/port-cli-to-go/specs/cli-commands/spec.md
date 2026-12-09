@@ -7,11 +7,15 @@ Defines the behavior contract for the envk command-line tool: parity with the fr
 ## ADDED Requirements
 
 ### Requirement: Corpus-gated command parity
-The Go CLI SHALL implement the 2.5.0 TS CLI behavior covered by the parity corpus: the 21 command groups and 58 replay cases recorded under `scripts/parity/fixtures`, with equivalent output, exit codes, and `--json` machine-readable mode. Write-path crypto beyond the recorded session (key rotation, signed grants, recovery envelopes) is out of scope; those primitives are library-proven only.
+The Go CLI SHALL implement the 2.5.0 TS CLI behavior covered by the parity corpus: the 21 command groups and 58 replay cases recorded under `scripts/parity/fixtures`, with equivalent output, exit codes, and `--json` machine-readable mode. Write-path crypto SHALL cover the ported core tiers (rotation, grants, invites, recovery, keygen, env/role creation, org archive import/export), gated by TS-generated fixtures and the org-import oracle.
 
 #### Scenario: Differential command run
 - **WHEN** the same corpus-gated command runs against the same API state on the TS 2.5.0 CLI and the Go CLI
 - **THEN** stdout, exit code, and JSON payload are equivalent per the parity fixtures
+
+#### Scenario: Write-path crypto is gated
+- **WHEN** a ported write-path action wraps keys, seals blobs, or exports/imports an archive
+- **THEN** its crypto payload matches a TS-generated fixture or the TS org-import replay
 
 #### Scenario: Unknown command
 - **WHEN** a user runs a command group that does not exist
