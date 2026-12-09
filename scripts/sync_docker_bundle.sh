@@ -8,6 +8,7 @@
 #
 # Layout inside envk-docker_latest.tar.gz:
 #   docker/Dockerfile.server Dockerfile.web compose.yaml .env.example
+#   deploy/web/nginx.conf
 #   minisign-server.pub minisign-fork.pub
 #
 # Served at https://env-k.dev/docker/envk-docker_latest.tar.gz by docs-deploy;
@@ -24,10 +25,14 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/docker" "$OUT"
 cp "$ROOT"/deploy/docker/{Dockerfile.server,Dockerfile.web,compose.yaml,.env.example} "$stage/docker/"
+# Dockerfile.web COPYs the SPA nginx config from the repo-root path; carry it
+# at the same path so one Dockerfile serves both contexts (repo root, bundle).
+mkdir -p "$stage/deploy/web"
+cp "$ROOT/deploy/web/nginx.conf" "$stage/deploy/web/"
 cp "$ROOT"/minisign-server.pub "$ROOT"/minisign-fork.pub "$stage/"
 
 # reproducible bytes: sorted entries, zeroed mtimes (GNU tar), gzip -n
-tar --sort=name --mtime='@0' --owner=0 --group=0 -cf - -C "$stage" docker \
+tar --sort=name --mtime='@0' --owner=0 --group=0 -cf - -C "$stage" docker deploy \
   minisign-server.pub minisign-fork.pub | gzip -n > "$OUT/envk-docker_latest.tar.gz"
 
 cp "$ROOT/deploy/docker/build.sh" "$OUT/build.sh"
