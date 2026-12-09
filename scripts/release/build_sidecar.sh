@@ -46,8 +46,8 @@ VERSION=$(sed -n 's/^var CLIVersion = "\([^"]*\)"$/\1/p' "$CLIENT_GO")
 
 OUT="$BIN_DIR/envk-cli-$TARGET$EXE"
 mkdir -p "$BIN_DIR"
-TMP="$BIN_DIR/.envk-cli-$TARGET.$$$EXE"
-trap 'rm -f "$TMP"' EXIT
+STAGE="$BIN_DIR/.envk-cli-$TARGET.$$$EXE"
+trap 'rm -f "$STAGE"' EXIT
 
 echo "building Go CLI for $TARGET (GOOS=$GOOS GOARCH=$GOARCH, CGO_ENABLED=0)" >&2
 (
@@ -55,20 +55,20 @@ echo "building Go CLI for $TARGET (GOOS=$GOOS GOARCH=$GOARCH, CGO_ENABLED=0)" >&
   CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build \
     -trimpath \
     -ldflags "-s -w -X github.com/envkey/envkey/public/app/client/cli/internal/coreproc.CLIVersion=$VERSION" \
-    -o "$TMP" .
+    -o "$STAGE" .
 )
 
 # Static provenance: the bytes must be the target we asked for, CGO-free.
 # (The version stamp is a linker setting, so `go version -m` does not list it;
 # the native `--version` check below is the runtime proof of the stamp.)
-BUILD_INFO=$(go version -m "$TMP")
+BUILD_INFO=$(go version -m "$STAGE")
 for want in "CGO_ENABLED=0" "GOOS=$GOOS" "GOARCH=$GOARCH"; do
   grep -qF "$want" <<<"$BUILD_INFO" \
     || { echo "build_sidecar: build metadata lacks $want" >&2; exit 1; }
 done
 
-chmod 755 "$TMP"
-mv "$TMP" "$OUT"
+chmod 755 "$STAGE"
+mv "$STAGE" "$OUT"
 
 # Runtime proof where the host can execute the target. The CI linux leg runs
 # this; cross-built mac/windows binaries are PENDING-HOST by design.

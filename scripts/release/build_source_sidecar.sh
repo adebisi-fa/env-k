@@ -42,8 +42,8 @@ VERSION=${2:-$(curl -fsSL "https://api.github.com/repos/adebisi-fa/env-k/release
 
 OUT="$BIN_DIR/envk-source-$TARGET$EXE"
 mkdir -p "$BIN_DIR"
-TMP="$BIN_DIR/.envk-source-$TARGET.$$$EXE"
-trap 'rm -f "$TMP"' EXIT
+STAGE="$BIN_DIR/.envk-source-$TARGET.$$$EXE"
+trap 'rm -f "$STAGE"' EXIT
 
 echo "building envk-source for $TARGET (GOOS=$GOOS GOARCH=$GOARCH, CGO_ENABLED=0)" >&2
 (
@@ -51,17 +51,17 @@ echo "building envk-source for $TARGET (GOOS=$GOOS GOARCH=$GOARCH, CGO_ENABLED=0
   CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build \
     -trimpath \
     -ldflags "-s -w -X github.com/envkey/envkey/public/sdks/envkey-source/version.Version=$VERSION" \
-    -o "$TMP" .
+    -o "$STAGE" .
 )
 
-BUILD_INFO=$(go version -m "$TMP")
+BUILD_INFO=$(go version -m "$STAGE")
 for want in "CGO_ENABLED=0" "GOOS=$GOOS" "GOARCH=$GOARCH"; do
   grep -qF "$want" <<<"$BUILD_INFO" \
     || { echo "build_source_sidecar: build metadata lacks $want" >&2; exit 1; }
 done
 
-chmod 755 "$TMP"
-mv "$TMP" "$OUT"
+chmod 755 "$STAGE"
+mv "$STAGE" "$OUT"
 
 if [ "$TARGET" = "$(rustc -vV | sed -n 's/^host: //p')" ]; then
   REPORTED=$("$OUT" --version)
