@@ -77,6 +77,8 @@ go.mod.public
 
 # for testing app auto-detection with CLI
 .envkey
+# ...but the parity fixture that proves `init` writes the marker is tracked.
+!scripts/parity/fixtures/**/.envkey
 # Tauri
 src-tauri/binaries/
 src-tauri/target/
