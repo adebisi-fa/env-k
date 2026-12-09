@@ -114,14 +114,23 @@ Notes that matter for this path:
 ## 3. Separate web UI container (optional)
 
 Only for running the UI on its own host — the server image already serves the
-UI at `/ui/`.
+UI at `/ui/`. Two ways in, depending on whether you already have the compose
+directory from the quickstart:
+
+**With the compose dir** (quickstart already run):
 
 ```bash
 docker compose --profile web up -d --build
-# serves the packaged UI on http://127.0.0.1:8080
-# (no compose dir? curl -fsSL https://env-k.dev/docker/build.sh | bash -s -- web-ui,
-#  then docker run -p 127.0.0.1:8080:8080 envk-web)
 ```
+
+**Without it** — standalone image, no compose:
+
+```bash
+curl -fsSL https://env-k.dev/docker/build.sh | bash -s -- web-ui
+docker run -p 127.0.0.1:8080:8080 envk-web
+```
+
+Either way the UI is then on `http://127.0.0.1:8080`.
 
 <Aside type="note" title="Pairing">
   The bundle talks to the local core process on each operator's machine.
