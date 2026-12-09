@@ -1,5 +1,7 @@
 # Tasks
 
+> Path note: early tasks/design refer to `public/app/client/cli-go`; the shipped Go module is `public/app/client/cli`, and the frozen TS oracle is `public/app/client/cli-ts`.
+
 ## 1. Inventory and parity harness
 
 - [x] 1.1 Extract the core-process HTTP route inventory (method, path, auth, request/response shape per route) from `public/app/core/src` client call sites into `docs/core-process-api.md` and verify every `window.electron`-adjacent UI data path and CLI `core` command maps to a documented route

@@ -6,7 +6,7 @@ The CLI is the last artifact that cannot ship as a static binary: it is TypeScri
 
 ## What Changes
 
-- New Go module `public/app/client/cli-go` implementing the full CLI command surface (39 command groups, parity with frozen TS CLI 2.5.0) using cobra, reusing envkey-source's existing Go packages (`crypto`, `fetch`, `ws`, `trust`, `parser`) and adding the write-path protocol (config encryption, rolling keys, recovery flows).
+- New Go module `public/app/client/cli` (scaffolded as `cli-go`; the frozen TS oracle now lives at `public/app/client/cli-ts`) implementing the full CLI command surface (39 command groups, parity with frozen TS CLI 2.5.0) using cobra, reusing envkey-source's existing Go packages (`crypto`, `fetch`, `ws`, `trust`, `parser`) and adding the write-path protocol (config encryption, rolling keys, recovery flows).
 - Go port of the **core process** (`envk core start|stop|status|restart`) honoring the existing `core-process-management` contract (health endpoint on 19047, version reporting, UA auth, keyring token) — no requirement changes to that capability; the port is validated against its existing scenarios.
 - On-disk compatibility: same config dir, keyring entries, and `ENVKEY*` env vars as the TS CLI, so users swap binaries without re-login.
 - **BREAKING** Distribution switches to fork-signed static Go binaries; the vercel/pkg build and Node runtime are retired. Desktop sidecars (from `migrate-desktop-to-tauri`) are replaced by the Go binaries.
