@@ -28,7 +28,7 @@ export default defineConfig({
           items: [
             { label: 'Overview', link: '/install/' },
             { label: 'Server (binary + MySQL)', link: '/install/server/' },
-            { label: 'Docker Compose', link: '/install/docker/' },
+            { label: 'Docker', link: '/install/docker/' },
             { label: 'Kubernetes', link: '/install/kubernetes/' },
             { label: 'Clients', link: '/install/clients/' },
             { label: 'Web UI hosting', link: '/install/web-hosting/' },

@@ -1,15 +1,17 @@
 ---
-title: Docker Compose quickstart
-description: Run the full envk stack — MySQL, migrations, API server, optional web UI — with docker compose.
+title: Docker
+description: Run envk with Docker — compose quickstart with bundled MySQL, a server-only container against an external database, an optional separate UI container, and the production TLS step.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 import Wordmark from '../../../components/Wordmark.astro';
 
-The fastest way to a working <Wordmark /> server. Bundled MySQL 8.4, one-shot
-migrations, the API server (which also serves the web UI), and an optional
-separate UI container. The quickstart is plain HTTP on loopback-friendly ports;
-[put it behind TLS](#put-it-behind-tls-production) before exposing a host.
+Three Docker routes to a working <Wordmark /> server, simplest first: the
+compose quickstart (bundled MySQL, one command), a server-only container
+against a database you already run, and an optional separate UI container for
+split-host setups. All of it is plain HTTP until you
+[put it behind TLS](#put-it-behind-tls-production) — do that before exposing a
+host.
 
 ## Files
 
@@ -31,7 +33,10 @@ environment.
 
 </Aside>
 
-## Run it
+## 1. Compose quickstart (bundled MySQL)
+
+The simplest full stack: MySQL 8.4, one-shot migrations, and the API server
+(which also serves the UI at `/ui/`).
 
 ```bash
 git clone https://github.com/adebisi-fa/env-k && cd env-k/deploy/docker
@@ -53,21 +58,7 @@ curl -fsS http://127.0.0.1:3000/db-health  # {"type":"success"}
 echo -n "your-shared-phrase" | sha256sum
 ```
 
-## Optional web UI container
-
-```bash
-docker compose --profile web up -d --build
-# serves the packaged UI on http://127.0.0.1:8080
-```
-
-<Aside type="note" title="Pairing">
-  The bundle talks to the local core process on each operator's machine.
-  Start that core with `ENVK_CORE_AUTH_MODE=token` and
-  `ENVK_CORE_ALLOWED_ORIGINS` set to this container's origin, then pair with
-  `envk core token` — see [Web UI hosting](/install/web-hosting/#pairing-the-ui-with-a-core).
-</Aside>
-
-## Server-only container (external MySQL)
+## 2. Server-only container (external MySQL)
 
 Operators who already run MySQL — managed (RDS/Cloud SQL), a shared instance,
 or a container of its own — can run just the server image and skip compose
@@ -105,12 +96,30 @@ Notes that matter for this path:
 - Then apply the same [TLS + proxy step](#put-it-behind-tls-production) below,
   pointing the proxy at these loopback-published ports.
 
+## 3. Separate web UI container (optional)
+
+Only for running the UI on its own host — the server image already serves the
+UI at `/ui/`.
+
+```bash
+docker compose --profile web up -d --build
+# serves the packaged UI on http://127.0.0.1:8080
+```
+
+<Aside type="note" title="Pairing">
+  The bundle talks to the local core process on each operator's machine.
+  Start that core with `ENVK_CORE_AUTH_MODE=token` and
+  `ENVK_CORE_ALLOWED_ORIGINS` set to this container's origin, then pair with
+  `envk core token` — see [Web UI hosting](/install/web-hosting/#pairing-the-ui-with-a-core).
+</Aside>
+
 ## Put it behind TLS (production)
 
-The quickstart binds `3000`/`3002` on all interfaces over plain HTTP — fine on
-a dev box, not on a host with a public IP. Two changes turn it into a server:
+The routes above bind `3000`/`3002` over plain HTTP — fine on a dev box, not
+on a host with a public IP. Two changes turn any of them into a server:
 
-1. Bind the ports to loopback so only the proxy can reach them — in `.env`:
+1. Bind the ports to loopback so only the proxy can reach them — in `.env`
+   (compose), or already done above with `-p 127.0.0.1:…` (server-only):
 
    ```bash
    API_PORT=127.0.0.1:3000
@@ -137,15 +146,20 @@ recovery tokens. Without them the server boots with email disabled — see
 
 ## Upgrade
 
+Compose path — the migrate service re-runs first; the server waits for it:
+
 ```bash
 git pull
 docker compose build
-docker compose up -d   # the migrate service re-runs first; server waits for it
+docker compose up -d
 ```
+
+Server-only path: rebuild the image, run the `migrate` one-shot, then
+recreate the container.
 
 ## Backup
 
-The only state is the MySQL volume:
+The only state is MySQL. Compose stack:
 
 ```bash
 set -a; source .env; set +a
@@ -154,3 +168,5 @@ docker compose exec mysql mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" envkey \
 ```
 
 Restore into a fresh stack with `docker compose exec -T mysql mysql -uroot -p… envkey < dump.sql`.
+External database: use your provider's own backup/restore — the container
+holds no state.
