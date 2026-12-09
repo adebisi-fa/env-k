@@ -306,6 +306,22 @@ func TestImportOrgE2E(t *testing.T) {
 		t.Fatalf("import: %v (status=%v error=%v)", err, acct["importOrgStatus"], acct["importOrgError"])
 	}
 
+	// Export the imported org with the Go writer; the shell runner decrypts it
+	// with the TS crypto to prove the archive format/ciphertext is TS-readable.
+	exportRes, err := store.exportOrg(userID, "e2e", map[string]any{
+		"filePath": filepath.Join(stateDir, "go_export.json"),
+	}, client, api)
+	if err != nil {
+		t.Fatalf("export go archive: %v", err)
+	}
+	exportKey := asString(asMap(exportRes)["encryptionKey"])
+	if exportKey == "" {
+		t.Fatal("export missing encryptionKey")
+	}
+	if err := os.WriteFile(filepath.Join(stateDir, "go_export_key.txt"), []byte(exportKey+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
 	snapshot := semanticOrgSnapshot(store, userID)
 	raw, err := json.MarshalIndent(snapshot, "", "  ")
 	if err != nil {
