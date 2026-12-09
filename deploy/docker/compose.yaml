@@ -2,8 +2,13 @@
 #
 #   cd deploy/docker
 #   cp .env.example .env   # set MYSQL_ROOT_PASSWORD, DATABASE_PASSWORD, COMMUNITY_AUTH_HASH
-#   docker compose up -d --build
-#   docker compose --profile web up -d --build   # also serve the web UI bundle
+#   docker compose pull    # prebuilt images, baked from the signed releases
+#   docker compose up -d
+#   docker compose --profile web up -d   # also serve the web UI bundle
+#
+# No GHCR access or want to build? `docker compose up -d --build` — the build
+# fetches and verifies the same signed release artifacts. Pin either way with
+# SERVER_VERSION / UI_VERSION in .env.
 #
 # Verify: curl http://127.0.0.1:3000/health and /db-health.
 name: envk
@@ -35,6 +40,7 @@ services:
       retries: 30
 
   migrate:
+    image: ghcr.io/adebisi-fa/envk-server:${SERVER_VERSION:-latest}
     build:
       context: ../..
       dockerfile: deploy/docker/Dockerfile.server
@@ -50,6 +56,7 @@ services:
     restart: "no"
 
   server:
+    image: ghcr.io/adebisi-fa/envk-server:${SERVER_VERSION:-latest}
     build:
       context: ../..
       dockerfile: deploy/docker/Dockerfile.server
@@ -66,6 +73,7 @@ services:
 
   web:
     profiles: ["web"]
+    image: ghcr.io/adebisi-fa/envk-web:${UI_VERSION:-latest}
     build:
       context: ../..
       dockerfile: deploy/docker/Dockerfile.web

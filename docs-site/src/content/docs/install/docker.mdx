@@ -30,12 +30,14 @@ The bundle carries exactly what the builds need — the Dockerfiles,
 `compose.yaml`, `.env.example`, and the two minisign public keys they verify
 release artifacts against.
 
-<Aside type="note" title="Images pull signed releases">
+<Aside type="note" title="Images are baked from the signed releases">
 
-The build fetches the newest `server-v*` / `web-ui-v*` release artifacts and
-verifies their minisign signatures inside the build — no Go or node toolchain
-runs there. Pin a version with `docker compose build --build-arg
-SERVER_VERSION=1.0.0 --build-arg UI_VERSION=3.0.0`.
+The GHCR images are built in CI from the `server-v*` / `web-ui-v*` release
+artifacts, minisign-verified during the image build — pulling an image is
+trusting a signature, not a build. Pin with `SERVER_VERSION=1.0.0` /
+`UI_VERSION=3.0.0` in `.env` (they set both the image tag and the build arg).
+`--build` rebuilds locally from the same verified artifacts when you cannot
+or do not want to pull.
 
 The **server image also serves the web UI** at `http://127.0.0.1:3000/ui/`
 (the bundle is fetched as a plain directory, not embedded, and mounted via
@@ -72,7 +74,7 @@ That fetches the bundle into `./docker`, seeds `.env` from `.env.example`, and
 tells you what to edit. Fill in the passwords and `COMMUNITY_AUTH_HASH`, then:
 
 ```bash
-cd docker && docker compose up -d --build
+cd docker && docker compose pull && docker compose up -d
 ```
 
 Verify:
@@ -96,18 +98,20 @@ entirely. The image is the release binary plus the UI bundle; the database is
 just a DSN.
 
 ```bash
-curl -fsSL https://env-k.dev/docker/build.sh | bash -s -- server
+docker pull ghcr.io/adebisi-fa/envk-server:latest
+# (no GHCR access? build it from the signed artifacts instead:
+#  curl -fsSL https://env-k.dev/docker/build.sh | bash -s -- server)
 
 # one-shot migrations (safe to retry; same image, different entrypoint)
 docker run --rm --entrypoint "" \
   -e DATABASE_URI='mysql://envkey:PASS@db.internal:3306/envkey' \
-  envk-server migrate
+  ghcr.io/adebisi-fa/envk-server:latest migrate
 
 docker run -d --name envk-server --restart unless-stopped \
   -e DATABASE_URI='mysql://envkey:PASS@db.internal:3306/envkey' \
   -e COMMUNITY_AUTH_HASH="$(echo -n 'your-shared-phrase' | sha256sum | cut -d' ' -f1)" \
   -p 127.0.0.1:3000:3000 -p 127.0.0.1:3002:3002 \
-  envk-server
+  ghcr.io/adebisi-fa/envk-server:latest
 ```
 
 Notes that matter for this path:
@@ -120,8 +124,9 @@ Notes that matter for this path:
   (default `3002`) moves the WebSocket listener if the container port differs.
 - The UI is already in the image at `/ui/` (`ENVK_UI_DIST` is preset);
   `-e ENVK_UI_DIST=` drops it if you serve the UI elsewhere.
-- Upgrades: rebuild (or re-pull) the image, recreate the container. State
-  lives entirely in MySQL, so the container is disposable by design.
+- Upgrades: `docker pull` the new image, recreate the container (run
+  `migrate` first). State lives entirely in MySQL, so the container is
+  disposable by design.
 - Then apply the same [TLS + proxy step](#put-it-behind-tls-production) below,
   pointing the proxy at these loopback-published ports.
 
@@ -186,13 +191,11 @@ recovery tokens. Without them the server boots with email disabled — see
 
 ## Upgrade
 
-Compose path — from the directory containing `docker/` (the quickstart's
-extraction point). The re-fetch overwrites the build files, keeps your `.env`,
-and — since it is configured — rebuilds and restarts; the migrate service
-re-runs first and the server waits for it:
+Compose path — the images are the pointer; pulling and restarting is the whole
+upgrade. The migrate service re-runs first and the server waits for it:
 
 ```bash
-curl -fsSL https://env-k.dev/docker/build.sh | bash -s -- compose
+docker compose pull && docker compose up -d
 ```
 
 Server-only path: rebuild the image, run the `migrate` one-shot, then
