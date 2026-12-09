@@ -1,7 +1,6 @@
 package server
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -35,8 +34,7 @@ func TestExportOrgWritesEncryptedArchive(t *testing.T) {
 	if err := json.Unmarshal(raw, &encrypted); err != nil {
 		t.Fatal(err)
 	}
-	key := sha256.Sum256([]byte(encryptionKey))
-	plain, err := crypto.DecryptSymmetric(&encrypted, key[:])
+	plain, err := crypto.DecryptSymmetric(&encrypted, []byte(encryptionKey))
 	if err != nil {
 		t.Fatalf("archive decrypt: %v", err)
 	}

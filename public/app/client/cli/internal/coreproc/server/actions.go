@@ -184,6 +184,10 @@ var recordedActionSubset = map[string]actionSpec{
 	"envkey/client/EXPORT_ENVIRONMENT":  {kind: actionAsync},
 	"envkey/client/EXPORT_ORG":          {kind: actionAsync},
 	"envkey/client/REENCRYPT_ENVS":      {kind: actionAsync},
+	"envkey/client/IMPORT_ORG":          {kind: actionAsync},
+	// Import phase markers (importorg.go).
+	"envkey/api/STARTED_ORG_IMPORT":  {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/FINISHED_ORG_IMPORT": {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	// RENAME_GROUP: unregistered in the TS core but a plain graph POST on the
 	// API (api/net.ts:1280); the UI dispatches it, so answer it honestly.
 	"envkey/api/RENAME_GROUP": {kind: actionAsync, loggableType: "orgAction", graphAction: true},
@@ -525,6 +529,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		resultAction = successAction(actionType, action, successPayload)
 	case actionReencryptEnvs:
 		successPayload, actionErr = store.reencryptEnvs(accountID, clientID, payload, client, s.api)
+		resultAction = successAction(actionType, action, successPayload)
+	case actionImportOrg:
+		successPayload, actionErr = store.importOrg(accountID, clientID, payload, client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
 	case actionRegister:
 		successPayload, actionErr = store.register(clientID, payload, client, s.api)

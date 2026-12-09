@@ -308,6 +308,12 @@ const main = async () => {
   ok("EXPORT_ORG", res);
   const { encryptionKey } = (res.resultAction as any).payload as { encryptionKey: string };
   fs.writeFileSync(path.join(OUT_DIR, "key.txt"), encryptionKey + "\n");
+  // Snapshot the DB with the source org + archive, before the target exists:
+  // the Go replay restores this and imports the same archive.
+  require("child_process").execSync(
+    `docker exec envkey_community_mysql8 mysqldump --single-transaction envkey_development_community > "${path.join(OUT_DIR, "source_state.sql")}"`,
+    { shell: "/bin/bash" }
+  );
   fs.writeFileSync(path.join(OUT_DIR, "source_snapshot.json"), JSON.stringify(snapshot(getState(srcId, store)), null, 2));
 
   // ---------------- target org ----------------
@@ -374,34 +380,71 @@ const main = async () => {
 // are server-generated; the comparer maps them via importId/email/name.
 const snapshot = (state: Client.State) => {
   const byType = graphTypes(state.graph);
-  const pick = (obj: any, keys: string[]) =>
-    keys.reduce((agg: any, k) => {
-      if (obj[k] !== undefined) agg[k] = obj[k];
-      return agg;
-    }, {});
-  const sortByName = (arr: any[]) =>
-    R.sortBy((o) => `${o.name ?? ""}|${o.email ?? ""}|${o.id ?? ""}`, arr);
+  const roleName = (id: string) => {
+    const role = state.graph[id] as any;
+    if (!role) return "";
+    return role.isDefault ? role.defaultName : role.name;
+  };
+  const envLabel = (env: any) => {
+    if (!env) return "";
+    const role = roleName(env.environmentRoleId);
+    return env.isSub ? `${role}/${env.subName}` : role;
+  };
+  const envVariables = (env: any) => {
+    const composite = `${env.id}||env`;
+    const variables = (state.envs[composite]?.env ?? {}) as any;
+    const out: Record<string, string> = {};
+    for (const key of Object.keys(variables)) {
+      const cell = variables[key];
+      if (!cell) continue;
+      if (cell.val !== undefined) out[key] = String(cell.val);
+      else if (cell.inheritsEnvironmentId)
+        out[key] = `inherits:${envLabel(state.graph[cell.inheritsEnvironmentId])}`;
+    }
+    return out;
+  };
+  const envsFor = (parentId: string) =>
+    byType.environments
+      .filter((e) => e.envParentId == parentId)
+      .map((e) => ({ label: envLabel(e), variables: envVariables(e) }))
+      .sort((a, b) => a.label.localeCompare(b.label));
 
   return {
-    org: pick(byType.org, ["name"]),
-    apps: sortByName(byType.apps.map((o) => pick(o, ["name", "importId"]))),
-    blocks: sortByName(byType.blocks.map((o) => pick(o, ["name", "importId"]))),
-    appBlocks: byType.appBlocks.map((o) => pick(o, ["appId", "blockId"])),
-    environmentRoles: sortByName(byType.environmentRoles.map((o) => pick(o, ["name", "isDefault", "defaultName", "hasLocalKeys", "hasServers", "defaultAllApps", "defaultAllBlocks"]))),
-    appRoles: sortByName(byType.appRoles.map((o) => pick(o, ["name", "isDefault", "defaultName", "hasFullEnvironmentPermissions"]))),
-    appRoleEnvironmentRoles: byType.appRoleEnvironmentRoles.map((o) => pick(o, ["appRoleId", "environmentRoleId", "permissions"])),
-    environments: R.sortBy(R.prop("id"), byType.environments.map((o) => pick(o, ["envParentId", "environmentRoleId", "isSub", "subName", "parentEnvironmentId", "envUpdatedAt", "importId"]))),
-    servers: sortByName(byType.servers.map((o) => pick(o, ["appId", "environmentId", "name"]))),
-    cliUsers: sortByName(byType.cliUsers.map((o) => pick(o, ["name", "orgRoleId", "pubkey"]))),
-    orgUsers: sortByName(byType.orgUsers.map((o) => pick(o, ["email", "firstName", "lastName", "orgRoleId"]))),
-    appUserGrants: byType.appUserGrants.map((o) => pick(o, ["appId", "userId", "appRoleId"])),
-    envs: Object.fromEntries(
-      R.sortBy(R.prop(0), R.toPairs(state.envs))
-        .map(([composite, value]: any) => [composite, value?.env])
-    ),
-    changesets: Object.fromEntries(
-      Object.entries(state.changesets).map(([envId, value]: any) => [envId, (value?.changesets ?? []).length])
-    ),
+    orgName: byType.org.name,
+    apps: R.sortBy(R.prop("name") as any, byType.apps.map((app) => ({
+      name: app.name,
+      importId: (app as any).importId ?? null,
+      blocks: byType.appBlocks
+        .filter((ab) => ab.appId == app.id)
+        .map((ab) => (state.graph[ab.blockId] as Model.Block).name)
+        .sort(),
+      envs: envsFor(app.id),
+    }))),
+    blocks: R.sortBy(R.prop("name") as any, byType.blocks.map((block) => ({
+      name: block.name,
+      importId: (block as any).importId ?? null,
+      envs: envsFor(block.id),
+    }))),
+    servers: R.sortBy((s: any) => s.app + "|" + s.env + "|" + s.name, byType.servers.map((server) => ({
+      app: (state.graph[server.appId] as Model.App).name,
+      env: envLabel(state.graph[server.environmentId]),
+      name: server.name,
+    }))),
+    cliUsers: R.sortBy(R.prop("name") as any, byType.cliUsers.map((cli) => ({
+      name: cli.name,
+      orgRole: roleName(cli.orgRoleId),
+    }))),
+    orgUsers: R.sortBy(R.prop("email") as any, byType.orgUsers.map((user) => ({
+      email: user.email,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      orgRole: roleName(user.orgRoleId),
+    }))),
+    appUserGrants: R.sortBy((g: any) => g.app + "|" + g.user, byType.appUserGrants.map((grant) => ({
+      app: (state.graph[grant.appId] as Model.App).name,
+      user: (state.graph[grant.userId] as Model.OrgUser)?.email ?? "",
+      appRole: roleName(grant.appRoleId),
+    }))),
   };
 };
 

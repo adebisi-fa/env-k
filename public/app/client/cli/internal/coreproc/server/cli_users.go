@@ -108,7 +108,9 @@ func (s *stateStore) createCliUser(accountID, clientID string, payload map[strin
 		"cliKeyIdPart":      cliKeyIDPart,
 		"name":              name,
 		"orgRoleId":         orgRoleID,
-		"appUserGrants":     payload["appUserGrants"],
+	}
+	if grants, ok := payload["appUserGrants"]; ok && grants != nil {
+		requestPayload["appUserGrants"] = grants
 	}
 	if importID, ok := payload["importId"]; ok && importID != nil {
 		requestPayload["importId"] = importID

@@ -6,7 +6,6 @@ package server
 // stay 501 (they need the server-side orchestration).
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"os"
@@ -70,8 +69,9 @@ func (s *stateStore) decryptOrgArchive(accountID string, payload map[string]any)
 	if err := json.Unmarshal(raw, &encrypted); err != nil {
 		return fail(errors.New("Error parsing encrypted archive"))
 	}
-	key := sha256.Sum256([]byte(encryptionKey))
-	archiveJSON, err := crypto.DecryptSymmetric(&encrypted, key[:])
+	// crypto.DecryptSymmetric(sha256s the key internally, matching TS
+	// encryptSymmetricWithKey(data, encryptionKey).
+	archiveJSON, err := crypto.DecryptSymmetric(&encrypted, []byte(encryptionKey))
 	if err != nil {
 		return fail(errors.New("Invalid encryption key"))
 	}

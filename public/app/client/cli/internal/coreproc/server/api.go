@@ -12,7 +12,8 @@ import (
 	"github.com/envkey/envkey/public/sdks/envkey-source/crypto"
 )
 
-const defaultAPIHost = "api-v2.envkey.com"
+// var so the e2e replay can point the core at the local community stack.
+var defaultAPIHost = "api-v2.envkey.com"
 
 // apiPoster is the remote API seam. Production uses apiClient; tests inject
 // canned API responses.

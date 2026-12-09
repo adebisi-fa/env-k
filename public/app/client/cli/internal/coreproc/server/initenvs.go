@@ -260,8 +260,47 @@ func (s *stateStore) initEnvParams(accountID string, envIDs []string) (*initEnvR
 				return nil, err
 			}
 		}
-		if changesetKey != "" && isEmpty {
-			container["changesetsById"] = map[string]any{}
+		if changesetKey != "" {
+			if isEmpty {
+				container["changesetsById"] = map[string]any{}
+			} else {
+				// initEnvs writes a single IMPORT_ENVIRONMENT changeset
+				// (envParamsForEnvironments initEnvs branch).
+				entryKeys := make([]any, 0, len(variables))
+				keys := make([]string, 0, len(variables))
+				for key := range variables {
+					keys = append(keys, key)
+				}
+				sortStrings(keys)
+				for _, key := range keys {
+					entryKeys = append(entryKeys, key)
+				}
+				emptyEnv := map[string]any{"inherits": map[string]any{}, "variables": map[string]any{}}
+				filledEnv := map[string]any{"inherits": map[string]any{}, "variables": variables}
+				diffs := createPatch(emptyEnv, filledEnv)
+				reverse := createPatch(filledEnv, emptyEnv)
+				changeset := map[string]any{
+					"actions": []any{map[string]any{
+						"type": "envkey/client/IMPORT_ENVIRONMENT",
+						"payload": map[string]any{
+							"diffs": toAnySlice(diffs), "reverse": toAnySlice(reverse),
+						},
+						"meta": map[string]any{
+							"envParentId": envParentID, "environmentId": envID,
+							"entryKeys": entryKeys,
+						},
+					}},
+				}
+				changesetRaw, err := json.Marshal([]any{changeset})
+				if err != nil {
+					return nil, err
+				}
+				sealed, err := sealSymmetricPart(changesetRaw, changesetKey)
+				if err != nil {
+					return nil, err
+				}
+				container["changesets"] = sealed
+			}
 		}
 		result.envsAfter[configComposite(envID, "env", "")] = map[string]any{"key": envKey, "env": variables}
 		result.envsAfter[configComposite(envID, "meta", "")] = map[string]any{"key": metaKey, "env": metaPlain}

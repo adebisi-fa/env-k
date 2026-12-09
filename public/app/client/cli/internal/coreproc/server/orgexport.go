@@ -5,7 +5,6 @@ package server
 // (core_process handlers/org_import_export.ts EXPORT_ORG).
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"os"
@@ -219,8 +218,9 @@ func (s *stateStore) exportOrg(accountID, clientID string, payload map[string]an
 	if err != nil {
 		return fail(err)
 	}
-	key := sha256Key(encryptionKey)
-	encrypted := crypto.EncryptSymmetric(raw, key)
+	// crypto.EncryptSymmetric sha256s the key internally (TS
+	// encryptSymmetricWithKey derives secretbox key = sha256(encryptionKey)).
+	encrypted := crypto.EncryptSymmetric(raw, []byte(encryptionKey))
 	encryptedJSON, err := json.Marshal(encrypted)
 	if err != nil {
 		return fail(err)
@@ -234,9 +234,4 @@ func (s *stateStore) exportOrg(accountID, clientID string, payload map[string]an
 	}
 	end()
 	return map[string]any{"encryptionKey": encryptionKey, "filePath": filePath}, nil
-}
-
-func sha256Key(value string) []byte {
-	sum := sha256.Sum256([]byte(value))
-	return sum[:]
 }

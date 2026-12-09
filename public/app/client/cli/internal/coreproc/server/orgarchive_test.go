@@ -1,7 +1,6 @@
 package server
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -18,8 +17,7 @@ func writeArchiveFixture(t *testing.T, archive map[string]any, encryptionKey str
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := sha256.Sum256([]byte(encryptionKey))
-	encrypted := crypto.EncryptSymmetric(raw, key[:])
+	encrypted := crypto.EncryptSymmetric(raw, []byte(encryptionKey))
 	blob, err := json.Marshal(encrypted)
 	if err != nil {
 		t.Fatal(err)

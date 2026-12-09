@@ -434,8 +434,12 @@ func (s *stateStore) bulkInvites(accountID, clientID string, items []any, client
 			"encryptedPrivkey":  encryptedPrivkey,
 			"signedTrustedRoot": signedTrustedRoot,
 			"user":              item["user"],
-			"appUserGrants":     item["appUserGrants"],
-			"userGroupIds":      item["userGroupIds"],
+		}
+		if grants, ok := item["appUserGrants"]; ok && grants != nil {
+			payload["appUserGrants"] = grants
+		}
+		if groups, ok := item["userGroupIds"]; ok && groups != nil {
+			payload["userGroupIds"] = groups
 		}
 		for _, key := range []string{"scim", "v1Token"} {
 			if value, ok := item[key]; ok && value != nil {
