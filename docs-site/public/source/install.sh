@@ -8,7 +8,10 @@
 # Overrides:
 #   ENVK_SOURCE_BASE_URL  release download root, containing source-v<version>/
 #                         (default: the fork's GitHub Releases)
-#   ENVK_SOURCE_VERSION   release version (default: 2.4.3, the pinned line)
+#   ENVK_SOURCE_VERSION     pin a version explicitly (skips the pointer fetch)
+#   ENVK_SOURCE_VERSION_URL version-pointer URL (default:
+#                           https://env-k.dev/source-version.txt, written by the
+#                           release workflow — never hand-edited)
 #
 # Verification is mandatory (minisign required, fail closed). Trust policy
 # matches the desktop's download path: the pinned version may be signed by the
@@ -19,8 +22,11 @@ set -e
 
 FORK_MINISIGN_PUBKEY=RWQRY45/0xIMW3fXl1/FMObUEpz52SoCyJp2+bwGEBcsddlnPu12gnpk
 UPSTREAM_MINISIGN_PUBKEY=RWQ5lgVbbidOxaoIEsqZjbI6hHdS5Ri/SrDk9rNFFgiQZ4COuk6Li2HK
+# Trust anchor, not a "latest" default: only these upstream bytes may be
+# verified with the upstream key. Everything else must carry the fork key.
 # Keep in sync with releases/envkeysource/envkeysource-version.txt.
 PINNED_VERSION=2.4.3
+DEFAULT_VERSION_URL=https://env-k.dev/source-version.txt
 DEFAULT_BASE_URL=https://github.com/adebisi-fa/env-k/releases/download
 
 PLATFORM=
@@ -52,17 +58,21 @@ case "$(uname -m)" in
 esac
 
 case "${PLATFORM}/${ARCH}" in
- linux/amd64|darwin/amd64|darwin/arm64|windows/amd64)
+ linux/amd64|linux/arm64|darwin/amd64|darwin/arm64|windows/amd64)
    ;;
  *)
-   echo "Error: unsupported target ${PLATFORM}/${ARCH} in this release. Supported targets: linux/amd64, darwin/amd64, darwin/arm64, windows/amd64." >&2
+   echo "Error: unsupported target ${PLATFORM}/${ARCH} in this release. Supported targets: linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64." >&2
    exit 1
    ;;
 esac
 
 BASE_URL=${ENVK_SOURCE_BASE_URL:-$DEFAULT_BASE_URL}
 BASE_URL=${BASE_URL%/}
-VERSION=${ENVK_SOURCE_VERSION:-$PINNED_VERSION}
+VERSION=${ENVK_SOURCE_VERSION:-$(curl -fsSL "${ENVK_SOURCE_VERSION_URL:-$DEFAULT_VERSION_URL}" 2> /dev/null | tr -d '[:space:]')}
+if [ -z "$VERSION" ]; then
+  echo "Error: could not determine the latest version. Pass ENVK_SOURCE_VERSION=<version>." >&2
+  exit 1
+fi
 case "$VERSION" in
   ''|*[!0-9A-Za-z.+-]*)
     echo "Error: invalid version '$VERSION'." >&2

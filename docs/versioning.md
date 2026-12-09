@@ -12,7 +12,7 @@ Each component releases on its own cadence with a prefixed tag:
 | `cli-v<X.Y.Z>` | `envk` CLI + core process | `cli-release.yml` | `envk_<ver>_<os>_<arch>.tar.gz` |
 | `server-v<X.Y.Z>` | `envk-server` API server | `server-release.yml` | `envk-server_<ver>_<os>_<arch>.tar.gz` |
 | `desktop-v<X.Y.Z>` | desktop app bundles | `desktop-release.yml` | installer bundles |
-| `source-v<X.Y.Z>` | `envk-source` re-host | manual | `envk-source_<ver>_<os>_<arch>.tar.gz` |
+| `source-v<X.Y.Z>` | `envk-source` runtime fetcher | `source-release.yml` | `envk-source_<ver>_<os>_<arch>.tar.gz` |
 
 No bare `v*` tags: with four components shipping from one repo, an unprefixed
 tag says nothing about what it releases.
@@ -22,10 +22,15 @@ upstream's 2.5.0 for continuity; the fork decides what is major, minor or patch
 from here. Wire compatibility is enforced by the protocol and the parity gates,
 not by the number.
 
-`source-v*` is the exception: while the bytes are re-hosted upstream artifacts,
-the tag mirrors the upstream version, because renumbering identical bytes would
-break hash and signature continuity. A fork-built `envk-source` switches to
-fork semver.
+`source-v*` releases the fork's own `envk-source`, built from
+`public/sdks/envkey-source`. It is a normal component now — fork semver, fork
+signing key, pointer file — with one retained exception: the installer still
+accepts the **upstream** minisign key for version 2.4.3, the last upstream-built
+artifact, because people already have those bytes installed. Everything else
+must carry the fork key. The crypto corpus in that module is what makes a
+rebuild safe to ship: `source-release.yml` runs `go test ./...` before anything
+is built, so a wire-compatibility regression cannot be signed, let alone
+published.
 
 ## The release flow
 
@@ -56,6 +61,8 @@ the artifact rather than comparing text files:
   the tag.
 - **Desktop** — Tauri needs the version before bundling, so the workflow writes
   the tag into `tauri.conf.json` instead of a source constant.
+- **Source** — `version.Version` is stamped the same way and `build_source.sh`
+  runs the built binary before signing; the crypto corpus runs before the build.
 
 ## The two generated pointers
 

@@ -239,20 +239,20 @@ check and stale-core upgrade path are unchanged. Native targets are executed
 with `--version`; cross targets are checked statically from `go version -m`
 (GOOS/GOARCH/CGO) and their runtime is PENDING-HOST.
 
-`envk-source` (upstream name `envkey-source`) is **not** part of this switch: it stays the upstream 2.4.3 Go
-binary, fetched and sha256/minisign-verified by
-`scripts/release/fetch_sidecars.sh --source-only` (the mode added in 5.2).
-`fetch_sidecars.sh` without `--source-only` still fetches the frozen TS CLI
-2.5.0 as a **local fallback**; no CI path uses it (task 6.1,
-`docs/ci-cli-producers.md`).
+`envk-source` (upstream name `envkey-source`) is built the same way, by
+`scripts/release/build_source_sidecar.sh` from `public/sdks/envkey-source`. It
+used to be fetched from the upstream S3 bucket, which is gone — and only the
+linux x86_64 bytes were ever recoverable, so the darwin and windows legs had no
+source sidecar to ship at any version. Building it removes the pins and the
+mirror requirement; the crypto corpus in that module is the wire-compatibility
+proof, and `source-release.yml` runs it before anything is signed.
+`fetch_sidecars.sh` is now local-dev only: no CI path calls it.
 
-`.github/workflows/desktop-release.yml` runs the build per matrix leg after
-`actions/setup-go`. The old `sidecar_pinned` matrix flag was renamed
-`envkey_source_pinned`: the Go CLI needs no pin, but the upstream
-`envkey-source` artifact still does (and the upstream S3 bucket is dead until
-the fork mirror exists), so the windows/macOS legs remain `continue-on-error`
-wiring only. The Linux deb was built, installed, and exercised end to end with
-the bundled core process (task-5.2 report).
+`.github/workflows/desktop-release.yml` runs both sidecar builds per matrix leg
+after `actions/setup-go`. The `envkey_source_pinned` matrix flag and the
+`continue-on-error` tolerance on the windows/macOS legs are gone, since nothing
+waits on a pin any more. The Linux deb was built, installed, and exercised end to
+end with the bundled core process (task-5.2 report).
 
 ## Layout
 

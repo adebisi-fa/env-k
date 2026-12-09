@@ -6,16 +6,18 @@
 # binaries into src-tauri/binaries/ for use as Tauri externalBin entries.
 #
 # Since task 5.2 (port-cli-to-go) the desktop no longer fetches the CLI from
-# upstream: scripts/release/build_sidecar.sh builds it from cli-go. This script
-# keeps fetching upstream `envkey-source` (still pinned), installed as the fork
-# sidecar `envk-source`, and can still fetch
-# the frozen TS CLI 2.5.0 as a local fallback. No CI path uses that fallback:
-# desktop-release.yml always passes --source-only, and the TS CLI is retained
-# only as the parity oracle (task 6.1, docs/ci-cli-producers.md).
+# upstream: scripts/release/build_sidecar.sh builds it from public/app/client/cli.
+# The source sidecar moved the same way: scripts/release/build_source_sidecar.sh
+# builds envk-source from public/sdks/envkey-source, so no CI path calls this
+# script any more — desktop-release.yml builds both sidecars. What is left here
+# is a local-dev convenience: fetching the upstream 2.4.3 binary (pinned, the
+# only target whose bytes were ever recoverable) and the frozen TS CLI 2.5.0
+# fallback. The TS CLI is retained only as the parity oracle
+# (task 6.1, docs/ci-cli-producers.md).
 #
 # Usage: scripts/release/fetch_sidecars.sh [--source-only] [target-triple]
 #   --source-only     fetch only the upstream source sidecar (installed as envk-source); skip the CLI
-#                     (the desktop release workflow builds the CLI from Go)
+#                     (both desktop sidecars are built from Go, not fetched)
 #   Default target: host triple reported by rustc.
 #
 # Env overrides (for mirrors / air-gapped use; verification cannot be skipped):

@@ -1,0 +1,157 @@
+# envk-source release: build the fork's own runtime fetcher, sign it, publish it.
+#
+# Replaces the upstream fetch. The upstream envkey-source 2.4.3 artifacts lived in
+# an S3 bucket that was deleted when the project wound down, so only the linux
+# x86_64 bytes were ever recoverable (see the fetch_sidecars.sh --source-only
+# path).
+# Building from public/sdks/envkey-source gives every desktop target a source
+# sidecar and puts this component under the same versioning rules as the CLI and
+# the server: the tag is the only version typed, the artifact proves it.
+#
+# The gate that makes "rebuild" safe is the crypto corpus: crypto/testdata holds
+# fixtures recorded from the TypeScript implementation, so `go test ./...` on
+# this module is a wire-compatibility proof, not a smoke test. It runs before
+# anything is built — a corpus failure means nothing is signed.
+#
+# Secrets: MINISIGN_SECRET_KEY = the fork minisign secret key file content
+# (public key minisign-fork.pub), same secret cli-release.yml uses. A tag push
+# without it fails rather than publishing unsigned artifacts.
+name: source-release
+
+on:
+  push:
+    tags:
+      - "source-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: source-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: corpus gate + cross-compile + sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.x"
+          cache-dependency-path: public/sdks/envkey-source/go.sum
+
+      - name: Crypto corpus gate (fail closed, before any build)
+        working-directory: public/sdks/envkey-source
+        run: go test ./... -count=1
+
+      - name: Install minisign
+        run: sudo apt-get update && sudo apt-get install -y minisign
+
+      - name: Build + sign
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MINISIGN_SECRET_KEY:-}" ]; then
+            echo "::error::MINISIGN_SECRET_KEY is not set — refusing to build unsigned artifacts" >&2
+            exit 1
+          fi
+          if [ "${GITHUB_REF_TYPE:-}" = tag ]; then
+            version="${GITHUB_REF_NAME#source-v}"
+          else
+            version="$(scripts/release/build_source.sh --print-version)"
+          fi
+          case "$version" in
+            ''|*[!0-9A-Za-z.+-]*)
+              echo "::error::invalid version '$version' (from ${GITHUB_REF_NAME})"; exit 1 ;;
+          esac
+          key="$RUNNER_TEMP/envk-fork.sec"
+          trap 'rm -f "$key"' EXIT
+          (umask 077; printf '%s' "$MINISIGN_SECRET_KEY" > "$key")
+          if [ -n "$(tail -c 1 "$key")" ]; then echo >> "$key"; fi
+          scripts/release/build_source.sh --version "$version" --key "$key" --out dist/source
+          for f in dist/source/*.tar.gz; do
+            minisign -V -p minisign-fork.pub -m "$f"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: envk-source
+          path: dist/source/*
+          if-no-files-found: error
+
+  publish:
+    name: publish GitHub Release
+    needs: build
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'source-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install minisign
+        run: sudo apt-get update && sudo apt-get install -y minisign
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: envk-source
+          path: dist
+
+      - name: Verify all assets against the fork key (fail closed)
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#source-v}"
+          : > "$RUNNER_TEMP/assets.txt"
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            archive="dist/envk-source_${version}_${os}_${arch}.tar.gz"
+            [ -f "$archive" ] \
+              || { echo "::error::missing $archive — refusing to publish an incomplete release"; exit 1; }
+            [ -f "$archive.minisig" ] \
+              || { echo "::error::missing $archive.minisig — refusing to publish an unsigned release"; exit 1; }
+            minisign -V -p minisign-fork.pub -m "$archive"
+            printf '%s\n%s\n' "$archive" "$archive.minisig" >> "$RUNNER_TEMP/assets.txt"
+          done
+          echo "all signed artifacts verified"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#source-v}"
+          release="source-v${version}"
+          if gh release view "$release" > /dev/null 2>&1; then
+            echo "::error::release ${release} already exists — refusing to overwrite"; exit 1
+          fi
+          mapfile -t assets < "$RUNNER_TEMP/assets.txt"
+          gh release create "$release" "${assets[@]}" \
+            --title "envk-source ${version}" \
+            --notes "Signed envk-source release ${version}, built from this repo and verified against minisign-fork.pub. The \`envkey-source\` name is installed as a compatibility alias."
+
+      - name: Publish version pointer to main
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#source-v}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --no-tags --depth 1 origin main
+          git checkout -B main FETCH_HEAD
+          printf '%s\n' "$version" > docs-site/public/source-version.txt
+          git add docs-site/public/source-version.txt
+          if git diff --cached --quiet; then
+            echo "version pointer already at ${version}"
+          else
+            git commit -q -m "release(source): point the installer at ${version}" \
+              -m "Generated by source-release.yml after publishing source-v${version}."
+            git push -q origin main
+            echo "version pointer moved to ${version}"
+          fi

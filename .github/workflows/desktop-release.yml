@@ -1,7 +1,7 @@
 # Desktop release build matrix for the Tauri app (change migrate-desktop-to-tauri, task 7.1).
 #
-# Each leg: build the Go CLI sidecar -> fetch the pinned upstream source sidecar (installed as envk-source)
-# -> build UI + assemble frontend-dist -> tauri-action builds + bundles +
+# Each leg: build the Go CLI sidecar -> build the source sidecar -> build UI +
+# assemble frontend-dist -> tauri-action builds + bundles +
 # uploads per-run artifacts -> optional updater signing when the fork signer
 # secret is configured. A `publish` job then merges the feed fragments and
 # uploads bundles + latest.json to S3 when the AWS credentials exist (task 7.3).
@@ -10,26 +10,21 @@
 # task-5.2-report.md of port-cli-to-go for the sidecar sourcing switch):
 # 1. Task 5.2 of port-cli-to-go: `envk-cli` is BUILT from
 #    public/app/client/cli by scripts/release/build_sidecar.sh (CGO-free,
-#    version-stamped, staged as src-tauri/binaries/envk-cli-<triple>). It has
-#    no sha256 pin to wait for; the old `sidecar_pinned` matrix flag is now
-#    `envkey_source_pinned`, because it only tracks the upstream `envkey-source`
-#    artifact.
-# 2. scripts/release/fetch_sidecars.sh --source-only still refuses any target
-#    whose envkey-source binary has no committed sha256 pin (only
-#    x86_64-unknown-linux-gnu is pinned today). Unpinned legs FAIL at that
-#    fetch step and are marked continue-on-error below; remove the tolerance
-#    per leg as pins land.
-# 3. The upstream envkey S3 bucket is gone — both 2.5.0/2.4.3 linux_amd64
-#    asset URLs return 404 (checked 2026-12-04). NO leg can go green until the
-#    fork re-hosts the envkey-source tarball + .minisig and the fetch step
-#    points ENVKEY_ARTIFACTS_DIR at that mirror (the script's documented mirror
-#    interface). The Go CLI sidecar no longer depends on that mirror.
-# 4. macOS codesign + notarization (task 7.2) is WIRED BUT UNPROVEN: no Apple
+#    version-stamped, staged as src-tauri/binaries/envk-cli-<triple>).
+# 2. `envk-source` is built the same way by
+#    scripts/release/build_source_sidecar.sh. It used to be fetched from the
+#    upstream S3 bucket, which is gone — and only the linux x86_64 bytes were
+#    ever recoverable, so the darwin and windows legs had no source sidecar to
+#    ship at any version. Building it removes the pins, the
+#    ENVKEY_ARTIFACTS_DIR mirror requirement, and the continue-on-error
+#    tolerance from every leg. The crypto corpus in public/sdks/envkey-source
+#    (run by source-release.yml) is what proves the build is wire-compatible.
+# 3. macOS codesign + notarization (task 7.2) is WIRED BUT UNPROVEN: no Apple
 #    Developer ID secrets exist for the fork yet. Without them the mac legs
 #    ship UNSIGNED, un-notarized bundles (a logged ::warning:: says so); the
 #    codesign/spctl/notarytool proof steps only run once the secrets exist and
 #    have never executed. See task-7.2-report.md.
-# 5. S3 publishing (task 7.3) is WIRED BUT UNPROVEN: no fork bucket and no
+# 4. S3 publishing (task 7.3) is WIRED BUT UNPROVEN: no fork bucket and no
 #    AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY secrets exist yet. Without them
 #    the publish job logs a ::warning:: and does nothing; the aws commands
 #    have never executed. The feed GENERATOR and the local upgrade chain are
@@ -72,20 +67,16 @@ jobs:
           # linux/windows)
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-            envkey_source_pinned: true    # AppImage (= updater artifact, signed) + deb
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            envkey_source_pinned: false   # nsis .exe — blocked on windows_amd64 envkey-source pin
           - os: macos-latest
             target: aarch64-apple-darwin
-            envkey_source_pinned: false   # dmg + .app.tar.gz (updater) — blocked on darwin_arm64 envkey-source pin
           - os: macos-latest
             target: x86_64-apple-darwin
-            envkey_source_pinned: false   # dmg + .app.tar.gz (updater) — cross-built on arm64 runner; darwin_amd64 envkey-source pin missing
-    # Unpinned envkey-source legs are expected to fail at the fetch step until
-    # their sha256 pins are committed; tolerated so pinned legs can go green.
-    # The Go CLI sidecar is built on every leg and needs no pin.
-    continue-on-error: ${{ !matrix.envkey_source_pinned }}
+    # Both sidecars are built from this checkout on every leg, so no leg is
+    # expected to fail. The source sidecar used to be fetched from a bucket that
+    # no longer exists, which is why the darwin/windows legs carried a
+    # continue-on-error tolerance; that tolerance is gone.
     defaults:
       run:
         shell: bash
@@ -122,26 +113,16 @@ jobs:
         with:
           go-version: '1.27.x'
           cache-dependency-path: public/app/client/cli/go.sum
-
-      - name: Unpinned envkey-source target notice
-        if: '!matrix.envkey_source_pinned'
-        run: |
-          echo "::warning::No committed sha256 pin for the upstream source sidecar (envk-source) on ${{ matrix.target }} — fetch_sidecars.sh --source-only will refuse it and this leg is expected to fail (continue-on-error) until pins are added. The Go envk-cli sidecar itself is built from source and is not affected."
-
       # The CLI sidecar is the Go build (task 5.2): no upstream tarball, no pin.
       - name: Build Go CLI sidecar (CGO-free)
         run: scripts/release/build_sidecar.sh "${{ matrix.target }}"
 
-      # The source sidecar stays the upstream 2.4.3 envkey-source binary (not
-      # ported here), installed as envk-source.
-      # Fail-fast for unpinned legs, before the expensive Node/UI steps. The
-      # upstream envkey S3 bucket is dead (404s), so a bare fetch here always
-      # dies cryptically on curl; require the mirror explicitly.
-      - name: Fetch upstream source sidecar -> envk-source (sha256-pinned + minisign-verified)
-        run: |
-          [ -n "${ENVKEY_ARTIFACTS_DIR:-}" ] \
-            || { echo "::error::upstream envkey S3 bucket is dead (404) — set ENVKEY_ARTIFACTS_DIR to the fork artifact mirror; the fetch cannot succeed without it"; exit 1; }
-          scripts/release/fetch_sidecars.sh --source-only "${{ matrix.target }}"
+      # The source sidecar is built from public/sdks/envkey-source too, so every
+      # target gets one. This replaces the upstream fetch: the bucket is gone and
+      # only the linux x86_64 bytes were ever recoverable, so darwin and windows
+      # had nothing to fetch at any version.
+      - name: Build source sidecar (CGO-free)
+        run: scripts/release/build_source_sidecar.sh "${{ matrix.target }}"
 
       - uses: actions/setup-node@v4
         with:

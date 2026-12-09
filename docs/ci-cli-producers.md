@@ -9,7 +9,7 @@ never a release artifact.
 | Workflow | Trigger | CLI build step | Artifact |
 |---|---|---|---|
 | `cli-release.yml` | push `cli-v*` tag; manual dispatch | `scripts/release/build_cli_artifacts.sh` cross-builds `public/app/client/cli` for windows/amd64, darwin/amd64, darwin/arm64, linux/amd64 (signed, verified) | `envk_<ver>_<os>_<arch>.tar.gz` + `.minisig`, uploaded and published as the `cli-v<ver>` GitHub Release |
-| `desktop-release.yml` | push `desktop-v*` tag; manual dispatch | `scripts/release/build_sidecar.sh <triple>` builds the Go CLI as the Tauri `envk-cli` externalBin | `envk-cli-<triple>` inside the desktop bundles; the upstream source sidecar (installed as `envk-source`) is fetched separately (`fetch_sidecars.sh --source-only`) |
+| `desktop-release.yml` | push `desktop-v*` tag; manual dispatch | `scripts/release/build_sidecar.sh <triple>` builds the Go CLI as the Tauri `envk-cli` externalBin; `scripts/release/build_source_sidecar.sh <triple>` builds `envk-source` the same way | `envk-cli-<triple>` and `envk-source-<triple>` inside the desktop bundles; nothing is fetched from upstream |
 | `cli-parity.yml` | PR/push on `scripts/parity/**`, `public/app/client/cli/**`, itself; dispatch / reusable call | none for release — the candidate binary is supplied by the caller; `replay.sh` builds the TS oracle with webpack whenever `build/envkey-cli.js` is missing (candidate runs included) and runs it for the self-check/setup cases | parity verdict only, no artifact. Default run is the TS oracle self-check |
 | `ci-guard.yml` | PR/push on `.github/workflows/**` or `scripts/release/**`; dispatch | none — runs `scripts/release/check_cli_producers.sh` | guard verdict only |
 
