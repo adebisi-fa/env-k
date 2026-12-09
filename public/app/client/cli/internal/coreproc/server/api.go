@@ -120,6 +120,10 @@ func (a *apiClient) postUnauthAction(store *stateStore, actionType string, paylo
 }
 
 func (a *apiClient) postActionRequest(store *stateStore, accountID, actionType string, payload any, meta map[string]any) (map[string]any, error) {
+	return a.postActionRequestAt(store.hostURL(accountID), actionType, payload, meta)
+}
+
+func (a *apiClient) postActionRequestAt(hostURL, actionType string, payload any, meta map[string]any) (map[string]any, error) {
 	body := map[string]any{
 		"type":    actionType,
 		"payload": payload,
@@ -129,7 +133,7 @@ func (a *apiClient) postActionRequest(store *stateStore, accountID, actionType s
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequest(http.MethodPost, store.hostURL(accountID)+"/action", bytes.NewReader(raw))
+	req, err := http.NewRequest(http.MethodPost, hostURL+"/action", bytes.NewReader(raw))
 	if err != nil {
 		return nil, err
 	}
@@ -160,4 +164,31 @@ func (a *apiClient) postActionRequest(store *stateStore, accountID, actionType s
 		return nil, &apiError{Message: msg, Code: res.StatusCode, Body: parsed}
 	}
 	return parsed, nil
+}
+
+// hostActionPoster posts unauthenticated actions to an explicit host (the
+// account's own server), used by CREATE_SESSION.
+type hostActionPoster interface {
+	postUnauthActionAtHost(store *stateStore, hostURL, actionType string, payload any, client any, loggableTypes []string) (map[string]any, error)
+}
+
+// postUnauthAt routes an unauthenticated action to hostURL when the poster
+// supports explicit hosts (production), falling back to the default host
+// (tests' canned posters).
+func postUnauthAt(api apiPoster, store *stateStore, hostURL, actionType string, payload any, client any, loggableTypes []string) (map[string]any, error) {
+	if hp, ok := api.(hostActionPoster); ok {
+		return hp.postUnauthActionAtHost(store, hostURL, actionType, payload, client, loggableTypes)
+	}
+	return api.postUnauthAction(store, actionType, payload, client, loggableTypes)
+}
+
+// postUnauthActionAtHost is postUnauthAction pinned to an explicit host URL.
+func (a *apiClient) postUnauthActionAtHost(store *stateStore, hostURL, actionType string, payload any, client any, loggableTypes []string) (map[string]any, error) {
+	meta := map[string]any{"client": client}
+	for i, key := range []string{"loggableType", "loggableType2", "loggableType3", "loggableType4"} {
+		if i < len(loggableTypes) && loggableTypes[i] != "" {
+			meta[key] = loggableTypes[i]
+		}
+	}
+	return a.postActionRequestAt(hostURL, actionType, payload, meta)
 }

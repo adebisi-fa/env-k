@@ -26,6 +26,9 @@ type fakeAPI struct {
 	logs    map[string]any
 	proxy   map[string]any
 
+	unauthPayload map[string]any
+	unauthErr     error
+
 	updatePayload map[string]any
 }
 
@@ -54,6 +57,10 @@ func (f *fakeAPI) postAPIAction(store *stateStore, accountID, actionType string,
 
 func (f *fakeAPI) postUnauthAction(store *stateStore, actionType string, payload any, client any, loggableTypes []string) (map[string]any, error) {
 	f.calls = append(f.calls, actionType)
+	f.unauthPayload = asMap(payload)
+	if f.unauthErr != nil {
+		return nil, f.unauthErr
+	}
 	return f.proxy, nil
 }
 

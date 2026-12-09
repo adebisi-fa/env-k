@@ -152,6 +152,8 @@ var recordedActionSubset = map[string]actionSpec{
 	"envkey/client/INTEGRATIONS_VANTA_RESET_EXTERNAL_AUTH": {kind: actionClient},
 	"envkey/client/RESET_V1_UPGRADE":                       {kind: actionClient},
 	"envkey/client/DECRYPT_ORG_ARCHIVE":                    {kind: actionClient},
+	"envkey/client/REGISTER":                               {kind: actionAsync},
+	"envkey/client/CREATE_SESSION":                         {kind: actionAsync},
 	// RENAME_GROUP: unregistered in the TS core but a plain graph POST on the
 	// API (api/net.ts:1280); the UI dispatches it, so answer it honestly.
 	"envkey/api/RENAME_GROUP": {kind: actionAsync, loggableType: "orgAction", graphAction: true},
@@ -417,6 +419,12 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		resultAction = action
 	case actionDecryptOrgArchive:
 		successPayload, actionErr = store.decryptOrgArchive(accountID, payload)
+		resultAction = successAction(actionType, action, successPayload)
+	case actionRegister:
+		successPayload, actionErr = store.register(clientID, payload, client, s.api)
+		resultAction = successAction(actionType, action, successPayload)
+	case actionCreateSession:
+		successPayload, actionErr = store.createSession(accountID, clientID, payload, client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
 	default:
 		if spec.kind == actionClient {
