@@ -58,10 +58,10 @@ Each host needs the same two things, and the bundle already ships them:
 ## Docker alternative
 
 `deploy/docker/Dockerfile.web` packages the same bundle into nginx on `:8080`
-for self-hosted infrastructure — see [Docker](/install/docker/). Behind a PaaS
-such as CapRover, set the app's **container HTTP port to 8080**; the image does
-not listen on `:80`, so a default port-80 health check will fail and the
-platform will stop the task.
+for self-hosted infrastructure — see [Docker](/install/docker/). If a PaaS
+health check or reverse proxy targets a container port, use **8080**: the image
+does not listen on `:80`, so a default port-80 check will fail and the platform
+may stop the task.
 
 ## Pairing the UI with a core
 
