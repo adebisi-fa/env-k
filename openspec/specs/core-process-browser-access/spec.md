@@ -7,7 +7,11 @@ Defines the local core-process access model a browser-hosted UI needs: a configu
 ## Requirements
 
 ### Requirement: Configurable auth mode
-The core process SHALL select its request-authentication mode from startup configuration, supporting `ua` (User-Agent token, default) and `token` (bearer token on HTTP requests and WebSocket handshakes).
+The core process SHALL select its request-authentication mode from startup
+configuration, supporting `ua` (User-Agent token, default) and `token`
+(bearer token on HTTP requests and WebSocket handshakes). In `token` mode
+the core SHALL additionally enforce browser-origin protections on every
+authenticated route.
 
 #### Scenario: Default is UA parity
 - **WHEN** the core process starts without an auth-mode setting
@@ -20,6 +24,22 @@ The core process SHALL select its request-authentication mode from startup confi
 #### Scenario: Token mode accepts bearer credentials
 - **WHEN** the core process starts in token mode and a request carries the valid bearer token
 - **THEN** it serves the request exactly as the equivalent UA-authenticated request
+
+#### Scenario: Origin allowlist
+- **WHEN** a token-mode request arrives with an `Origin` not in `ENVK_CORE_ALLOWED_ORIGINS`
+- **THEN** the core responds 403 before any route handler runs, and a request with no `Origin` header is likewise rejected
+
+#### Scenario: Host check blocks DNS rebinding
+- **WHEN** a token-mode request's `Host` header is not `localhost`, `127.0.0.1`, or a configured origin host
+- **THEN** the core responds 403
+
+#### Scenario: CORS and Private Network Access
+- **WHEN** a preflight `OPTIONS` from an allowlisted origin requests the `Authorization` header or carries `Access-Control-Request-Private-Network`
+- **THEN** the core answers with the matching `Access-Control-Allow-*` headers including `Access-Control-Allow-Private-Network: true`, and never with credentials-enabled wildcards
+
+#### Scenario: Token guessing is rate-limited
+- **WHEN** more than 10 requests with invalid tokens arrive within a minute on one listener
+- **THEN** subsequent unauthenticated requests receive 429 with a `Retry-After` header until the window resets
 
 ### Requirement: Loopback-only listeners
 The core process SHALL bind its HTTP and WebSocket listeners to loopback addresses only.
@@ -49,3 +69,10 @@ The core process SHALL expose local routes for UI log forwarding and error repor
 #### Scenario: Unauthenticated support request refused
 - **WHEN** a token-mode client posts to `/log` or `/report-error` without a valid token
 - **THEN** the core process responds 401, writes no log entry, and starts no error-report process
+
+### Requirement: Pairing token rotation
+The CLI SHALL provide `envk core rotate-token` to replace the keyring-backed pairing token with a fresh random one, invalidating the previous token immediately.
+
+#### Scenario: Rotate invalidates the old token
+- **WHEN** `envk core rotate-token` completes and a request presents the old token
+- **THEN** the request is rejected 401 and the newly printed token authenticates
