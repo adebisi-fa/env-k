@@ -110,7 +110,7 @@ else
     VERSION=$(curl -fsSL "$RELEASES_API" 2> /dev/null |
       grep -o '"tag_name":[[:space:]]*"cli-v[0-9][^"]*"' |
       head -1 | sed 's/.*"cli-v\([^"]*\)".*/\1/')
-    SRC=the GitHub releases list
+    SRC="the GitHub releases list"
   fi
   if [ -z "$VERSION" ]; then
     echo "Error: could not determine the latest version from $SRC." >&2
