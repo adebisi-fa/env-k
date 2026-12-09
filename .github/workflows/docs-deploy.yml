@@ -1,0 +1,45 @@
+# Publishes https://env-k.dev (Cloudflare Pages project envk-docs) after docs
+# changes. The site is a direct-upload project — no git integration, no Cloudflare
+# build — so CI builds the static output and uploads it. CLOUDFLARE_API_TOKEN is
+# a repository secret: a Cloudflare API token scoped to Account > Cloudflare
+# Pages > Edit. Without it the workflow fails loudly rather than leaving the
+# site on a stale build.
+name: docs-deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs-site/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: build + upload to Cloudflare Pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: docs-site/package-lock.json
+
+      - name: Build
+        working-directory: docs-site
+        run: npm ci && npm run build
+
+      - name: Deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          command: pages deploy dist --project-name=envk-docs
