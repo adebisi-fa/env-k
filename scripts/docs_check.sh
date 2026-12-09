@@ -156,7 +156,7 @@ echo "sandbox setup: device registered, my-app created"
 echo
 echo "Skipped documented commands:"
 echo "  - curl -fsSL https://env-k.dev/cli/install.sh | bash"
-echo "    reason: requires a published cli-v* GitHub release; none is published yet"
+echo "    reason: installs to the host outside the sandbox; the release workflows' tag-vs-binary gate proves the published bytes"
 grep -Fq 'curl -fsSL https://env-k.dev/cli/install.sh | bash' "$ROOT/README.md" \
   || die "the README install command changed; update docs_check.sh"
 echo "  - \$ envkey-source -- any-shell-command"

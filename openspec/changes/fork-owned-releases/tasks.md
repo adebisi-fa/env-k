@@ -24,4 +24,4 @@ before the first tag can go out.
 ## 4. Operational gates (open — first release blocked on these)
 
 - [x] 4.1 Create the `MINISIGN_SECRET_KEY` repository secret (fork key matching `minisign-fork.pub`) so source-release.yml and cli-release.yml can sign in CI — set 2026-12-09
-- [ ] 4.2 Push the first tags (`cli-v*`, `server-v*`, `source-v*`); until then the installers' release-list lookup has no published target and docs_check skips the curl one-liner with a printed reason
+- [x] 4.2 Push the first tags (`cli-v2.6.0`, `server-v2.4.0`, `source-v2.4.4`, `web-ui-v1.0.0` pushed 2026-12-09; all four resolve from the release list, verify against their public keys, and report the tag version — `desktop-v3.0.0` awaits its own release decision)
