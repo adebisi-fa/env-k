@@ -23,6 +23,7 @@ type fakeAPI struct {
 	session map[string]any
 	fetch   map[string]any
 	update  map[string]any
+	logs    map[string]any
 
 	updatePayload map[string]any
 }
@@ -38,6 +39,8 @@ func (f *fakeAPI) postAPIAction(store *stateStore, accountID, actionType string,
 	case "envkey/api/UPDATE_ENVS":
 		f.updatePayload = asMap(payload)
 		return f.update, nil
+	case "envkey/api/FETCH_LOGS":
+		return f.logs, nil
 	}
 	return nil, errUnknownAPI
 }

@@ -33,9 +33,11 @@ type actionSpec struct {
 var recordedActionSubset = map[string]actionSpec{
 	actionSetUIURL:       {kind: actionClient},
 	actionUpdateEntryVal: {kind: actionClient},
+	actionClearLogs:      {kind: actionClient},
 	actionRefreshSession: {kind: actionAsync},
 	actionFetchEnvs:      {kind: actionAsync},
 	actionCommitEnvs:     {kind: actionAsync},
+	actionFetchLogs:      {kind: actionAsync},
 }
 
 func decodeRequestBody(raw []byte) (map[string]any, error) {
@@ -187,11 +189,17 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 			actionErr = err
 		}
 		resultAction = action
+	case actionClearLogs:
+		store.clearLogs()
+		resultAction = action
 	case actionRefreshSession:
 		successPayload, actionErr = store.refreshSession(accountID, payload, client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
 	case actionFetchEnvs:
 		successPayload, actionErr = store.fetchEnvs(accountID, payload, client, s.api)
+		resultAction = successAction(actionType, action, successPayload)
+	case actionFetchLogs:
+		successPayload, actionErr = store.fetchLogs(accountID, payload, client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
 	case actionCommitEnvs:
 		actionErr = store.commitEnvs(accountID, payload, client, s.api)
