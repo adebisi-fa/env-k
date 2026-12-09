@@ -66,6 +66,11 @@ jobs:
               echo "::error::invalid version '$version' (from ${GITHUB_REF_NAME})"; exit 1 ;;
           esac
           npm ci
+          # The UI bundle resolves its runtime deps (typestyle, zxcvbn, bs58,
+          # react, …) from the public/app workspace — same install as
+          # Dockerfile.web and local dev; without it webpack dies on
+          # "Can't resolve 'typestyle'".
+          (cd public/app && npm ci --legacy-peer-deps)
           key="$RUNNER_TEMP/envk-fork.sec"
           trap 'rm -f "$key"' EXIT
           (umask 077; printf '%s' "$MINISIGN_SECRET_KEY" > "$key")
