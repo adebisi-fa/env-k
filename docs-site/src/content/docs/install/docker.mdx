@@ -67,6 +67,44 @@ docker compose --profile web up -d --build
   `envk core token` — see [Web UI hosting](/install/web-hosting/#pairing-the-ui-with-a-core).
 </Aside>
 
+## Server-only container (external MySQL)
+
+Operators who already run MySQL — managed (RDS/Cloud SQL), a shared instance,
+or a container of its own — can run just the server image and skip compose
+entirely. The image is the release binary plus the UI bundle; the database is
+just a DSN.
+
+```bash
+cd env-k   # repo checkout, for the Dockerfiles + public keys
+docker build -f deploy/docker/Dockerfile.server -t envk-server .
+
+# one-shot migrations (safe to retry; same image, different entrypoint)
+docker run --rm --entrypoint "" \
+  -e DATABASE_URI='mysql://envkey:PASS@db.internal:3306/envkey' \
+  envk-server migrate
+
+docker run -d --name envk-server --restart unless-stopped \
+  -e DATABASE_URI='mysql://envkey:PASS@db.internal:3306/envkey' \
+  -e COMMUNITY_AUTH_HASH="$(echo -n 'your-shared-phrase' | sha256sum | cut -d' ' -f1)" \
+  -p 127.0.0.1:3000:3000 -p 127.0.0.1:3002:3002 \
+  envk-server
+```
+
+Notes that matter for this path:
+
+- **The database must exist before `migrate`** — create `envkey` (utf8mb4) and
+  a user with full rights on it. The server never creates schemas at startup;
+  rerun the `migrate` one-shot on every upgrade, before starting the new
+  version.
+- `DATABASE_URI` is the only required connection setting; `SOCKET_PORT`
+  (default `3002`) moves the WebSocket listener if the container port differs.
+- The UI is already in the image at `/ui/` (`ENVK_UI_DIST` is preset);
+  `-e ENVK_UI_DIST=` drops it if you serve the UI elsewhere.
+- Upgrades: rebuild (or re-pull) the image, recreate the container. State
+  lives entirely in MySQL, so the container is disposable by design.
+- Then apply the same [TLS + proxy step](#put-it-behind-tls-production) below,
+  pointing the proxy at these loopback-published ports.
+
 ## Put it behind TLS (production)
 
 The quickstart binds `3000`/`3002` on all interfaces over plain HTTP — fine on
