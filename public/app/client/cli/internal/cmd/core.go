@@ -63,6 +63,16 @@ func (a *app) coreCommand() *cobra.Command {
 		Short: "Replace the core-process pairing token with a fresh one",
 		RunE:  func(*cobra.Command, []string) error { return a.runCoreRotateToken() },
 	}, &cobra.Command{
+		// Fork addition (no TS counterpart): per-user service so the core runs
+		// without the desktop shell (systemd user unit / launchd LaunchAgent).
+		Use:   "install-service",
+		Short: "Install a per-user service that runs the core at boot/login",
+		RunE:  func(*cobra.Command, []string) error { return a.runCoreInstallService() },
+	}, &cobra.Command{
+		Use:   "uninstall-service",
+		Short: "Remove the per-user core service",
+		RunE:  func(*cobra.Command, []string) error { return a.runCoreUninstallService() },
+	}, &cobra.Command{
 		// Hidden implementation detail spawned by `core start` (the TS CLI
 		// self-execs `core start --inline`; a named subcommand keeps the
 		// yargs-parity surface clean).

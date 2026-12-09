@@ -39,7 +39,7 @@ capture.
 | aliases | top-level `show` (same handler as `envs show`), plus `set`/`commit`/`export`/`import` for the ported env commands | `aliases/{show,show-json}` |
 | cli-keys | `cli-keys list` (aliases `cli-keys`, `cli-key`), `cli-keys create [name] [role]` | `cli-keys/{list,list-json,create}` |
 | completion | `completion check` | `completion/check` |
-| core | `core start`, `core stop`, `core status`, `core restart`, `core token` (fork addition) | `core/status` |
+| core | `core start`, `core stop`, `core status`, `core restart`, `core token`, `core install-service`, `core uninstall-service` (fork additions) | `core/status` |
 | hosts | `hosts resync-failover` (alias `host`) | `hosts/resync-failover` |
 | init | `init [app]` (attach existing app) | `init/{attach-app,attach-app-json}` |
 | local-keys | `local-keys list [app]`, `local-keys create [app] [environment] [key-name]` (alias `local-key`) | `local-keys/{list,list-json,create}` |
@@ -129,6 +129,15 @@ CLI's `initCore` (`startCore`): with no core running, the first `envkey accounts
 list`-style command spawns it; an already-running compatible core is adopted.
 `/alive` on both ports and `/v1-alive` report `2.5.0`, the value
 `envk --version` prints for the desktop shell's version check.
+
+`core install-service` writes a per-user service that runs `core serve` at
+boot/login: a systemd user unit (`~/.config/systemd/user/envk-core.service`) on
+Linux, a launchd LaunchAgent (`~/Library/LaunchAgents/dev.envk.core.plist`) on
+macOS. Installing stops a core started by `core start` or the desktop shell so
+the service owns the ports; logs go to `~/.envkey/logs/core.log`. On Linux,
+starting at boot without a login also needs lingering
+(`sudo loginctl enable-linger $USER`), which the command prints.
+`core uninstall-service` disables and removes the unit.
 
 Implemented surface (`docs/core-process-api.md`, N=8 routes plus the seam):
 
