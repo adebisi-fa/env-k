@@ -40,6 +40,11 @@ jobs:
 
       - name: Deploy
         uses: cloudflare/wrangler-action@v3
+        env:
+          # Public id of the Cloudflare account hosting envk-docs. Without it
+          # wrangler resolves the account via /memberships, which a
+          # Pages-Edit-scoped token may not call (auth error 10000).
+          CLOUDFLARE_ACCOUNT_ID: 7f467a111b39af7188899994aea47f78
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           command: pages deploy dist --project-name=envk-docs
