@@ -7,7 +7,9 @@ import { Aside } from '@astrojs/starlight/components';
 import Wordmark from '../../../components/Wordmark.astro';
 
 The fastest way to a working <Wordmark /> server. Bundled MySQL 8.4, one-shot
-migrations, the API server, and an optional web UI container.
+migrations, the API server (which also serves the web UI), and an optional
+separate UI container. The quickstart is plain HTTP on loopback-friendly ports;
+[put it behind TLS](#put-it-behind-tls-production) before exposing a host.
 
 ## Files
 
@@ -64,6 +66,30 @@ docker compose --profile web up -d --build
   `ENVK_CORE_ALLOWED_ORIGINS` set to this container's origin, then pair with
   `envk core token` — see [Web UI hosting](/install/web-hosting/#pairing-the-ui-with-a-core).
 </Aside>
+
+## Put it behind TLS (production)
+
+The quickstart binds `3000`/`3002` on all interfaces over plain HTTP — fine on
+a dev box, not on a host with a public IP. Two changes turn it into a server:
+
+1. Bind the ports to loopback so only the proxy can reach them — in `.env`:
+
+   ```bash
+   API_PORT=127.0.0.1:3000
+   WS_PORT=127.0.0.1:3002
+   ```
+
+   (compose renders these as `127.0.0.1:3000:3000`.)
+
+2. Terminate TLS in your reverse proxy and forward exactly as the
+   [binary install's proxy step](/install/server/#4-reverse-proxy):
+   `/action`, `/fetch`, `/ui/` and the health routes → `127.0.0.1:3000`;
+   WebSocket upgrades (pass `Upgrade`/`Connection` headers) → `127.0.0.1:3002`;
+   set `X-Forwarded-For` so audit logs record real client IPs.
+
+Because the server image serves the UI itself, one vhost covers everything:
+the UI is `https://envk.example.com/ui/`, and that same origin is what goes
+into each operator's `ENVK_CORE_ALLOWED_ORIGINS`.
 
 ## Email
 
