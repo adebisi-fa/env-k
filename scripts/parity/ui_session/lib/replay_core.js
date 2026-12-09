@@ -201,7 +201,7 @@ const startCore = async ({ kind, homeDir, goBin, logFile }) => {
     const log = fs.openSync(logFile, "w");
     child = spawn(
       "node",
-      [path.join(REPO, "public/app/client/cli/build/envkey-core.js")],
+      [path.join(REPO, "public/app/client/cli-ts/build/envkey-core.js")],
       { env, stdio: ["ignore", log, log], detached: true }
     );
     child.unref();

@@ -93,7 +93,7 @@ const main = () => {
 
   const manifest = {
     cliVersion: "2.5.0",
-    cliBuild: "webpack build of public/app/client/cli (envkey-cli.js)",
+    cliBuild: "webpack build of public/app/client/cli-ts (envkey-cli.js)",
     api: "community API (public/scripts harness, express runtime :3014 via localdev-community.envkey.com:2999 proxy)",
     order: "groups and cases are listed in capture order; replay MUST follow this order (stateful cases depend on earlier ones)",
     setup: {

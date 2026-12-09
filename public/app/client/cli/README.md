@@ -559,7 +559,7 @@ Mirrors `public/app/client/cli-ts/src/lib/console_io.ts`:
 inside the parity sandbox:
 
 ```
-scripts/parity/capture_cli_go_state.sh
+scripts/parity/capture_cli_state.sh
 ```
 
 The script restores the seeded DB, starts the TS core process in a throwaway

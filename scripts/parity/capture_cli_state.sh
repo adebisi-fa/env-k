@@ -15,7 +15,7 @@
 # All data is synthetic parity data (local community API + seeded identities).
 # The real user ~/.config/envkey and keyring are never mounted or read.
 #
-# usage: capture_cli_go_state.sh [OUT_DIR]
+# usage: capture_cli_state.sh [OUT_DIR]
 #        default OUT_DIR = public/app/client/cli/testdata/state
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
