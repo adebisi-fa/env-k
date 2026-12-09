@@ -110,15 +110,21 @@ jobs:
       # releases/cli/cli-version.txt). Refresh it from the releases list — the
       # committed copy is a dev fallback; a desktop release must bundle a
       # published CLI, so no match is a hard stop.
-      - name: Resolve embedded CLI version from releases
+      - name: Resolve embedded CLI and source versions from releases
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          v=$(curl -fsSL "https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100" |
-            grep -o '"tag_name":[[:space:]]*"cli-v[0-9][^"]*"' |
-            head -1 | sed 's/.*"cli-v\([^"]*\)".*/\1/')
+          # Authenticated: the unauthenticated releases API is rate-limited (403)
+          # from shared runner IPs.
+          versions=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName')
+          v=$(printf '%s\n' "$versions" | sed -n 's/^cli-v//p' | head -1)
+          source_v=$(printf '%s\n' "$versions" | sed -n 's/^source-v//p' | head -1)
           [ -n "$v" ] || { echo "::error::no cli-v* release found — publish the CLI before releasing the desktop"; exit 1; }
+          [ -n "$source_v" ] || { echo "::error::no source-v* release found"; exit 1; }
           printf '%s\n' "$v" > releases/cli/cli-version.txt
-          echo "desktop bundles CLI ${v}"
+          echo "SOURCE_VERSION=$source_v" >> "$GITHUB_ENV"
+          echo "desktop bundles CLI ${v}, source ${source_v}"
 
       # The CLI sidecar is the Go build (task 5.2): no upstream tarball, no pin.
       - name: Build Go CLI sidecar (CGO-free)
@@ -129,7 +135,7 @@ jobs:
       # only the linux x86_64 bytes were ever recoverable, so darwin and windows
       # had nothing to fetch at any version.
       - name: Build source sidecar (CGO-free)
-        run: scripts/release/build_source_sidecar.sh "${{ matrix.target }}"
+        run: scripts/release/build_source_sidecar.sh "${{ matrix.target }}" "$SOURCE_VERSION"
 
       - uses: actions/setup-node@v4
         with:
