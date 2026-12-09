@@ -18,6 +18,7 @@ const defaultAPIHost = "api-v2.envkey.com"
 // canned API responses.
 type apiPoster interface {
 	postAPIAction(store *stateStore, accountID string, actionType string, payload any, client any, loggableTypes []string, graphUpdatedAt any, extraMeta map[string]any) (map[string]any, error)
+	postUnauthAction(store *stateStore, actionType string, payload any, client any, loggableTypes []string) (map[string]any, error)
 }
 
 // apiClient posts EnvKey API actions from the core process, mirroring
@@ -103,6 +104,22 @@ func (a *apiClient) postAPIAction(
 	for k, v := range extraMeta {
 		meta[k] = v
 	}
+	return a.postActionRequest(store, accountID, actionType, payload, meta)
+}
+
+// postUnauthAction sends an unauthenticated API action (TS authenticated:
+// undefined, e.g. CLOUD_BILLING_LOAD_PRODUCTS): same envelope, no auth meta.
+func (a *apiClient) postUnauthAction(store *stateStore, actionType string, payload any, client any, loggableTypes []string) (map[string]any, error) {
+	meta := map[string]any{"client": client}
+	for i, key := range []string{"loggableType", "loggableType2", "loggableType3", "loggableType4"} {
+		if i < len(loggableTypes) && loggableTypes[i] != "" {
+			meta[key] = loggableTypes[i]
+		}
+	}
+	return a.postActionRequest(store, "", actionType, payload, meta)
+}
+
+func (a *apiClient) postActionRequest(store *stateStore, accountID, actionType string, payload any, meta map[string]any) (map[string]any, error) {
 	body := map[string]any{
 		"type":    actionType,
 		"payload": payload,

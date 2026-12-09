@@ -23,10 +23,10 @@ func TestFetchLogsAndClearLogs(t *testing.T) {
 	}
 
 	params := map[string]any{"scope": "org", "orgIds": []any{testOrgID}, "pageNum": json.Number("0")}
-	if _, err := f.store.fetchLogs(testUserID, params, nil, f.api); err != nil {
+	if _, err := f.store.fetchLogs(testUserID, "test-client", params, nil, f.api); err != nil {
 		t.Fatal(err)
 	}
-	proc := f.store.proc
+	proc := f.store.clientSlice("test-client")
 	if _, ok := proc["isFetchingLogs"]; ok {
 		t.Fatal("isFetchingLogs must be cleared after the fetch")
 	}
@@ -56,7 +56,7 @@ func TestFetchLogsAndClearLogs(t *testing.T) {
 
 	// Page 2 with the same params appends and keeps the page-0 fields.
 	f.api.logs = map[string]any{"logs": []any{loggedAction("d", "tx3")}}
-	if _, err := f.store.fetchLogs(testUserID, map[string]any{
+	if _, err := f.store.fetchLogs(testUserID, "test-client", map[string]any{
 		"scope": "org", "orgIds": []any{testOrgID}, "pageNum": json.Number("1"),
 	}, nil, f.api); err != nil {
 		t.Fatal(err)
@@ -67,7 +67,7 @@ func TestFetchLogsAndClearLogs(t *testing.T) {
 
 	// A page-0 fetch with different params resets first (stateProducer).
 	f.api.logs = map[string]any{"logs": []any{loggedAction("e", "tx4")}}
-	if _, err := f.store.fetchLogs(testUserID, map[string]any{
+	if _, err := f.store.fetchLogs(testUserID, "test-client", map[string]any{
 		"scope": "user", "pageNum": json.Number("0"),
 	}, nil, f.api); err != nil {
 		t.Fatal(err)
@@ -77,7 +77,7 @@ func TestFetchLogsAndClearLogs(t *testing.T) {
 		t.Fatalf("changed params did not reset the page: %v", pairs)
 	}
 
-	f.store.clearLogs()
+	f.store.clearLogs("test-client")
 	if len(asSlice(proc["loggedActionsWithTransactionIds"])) != 0 ||
 		len(asMap(proc["deletedGraph"])) != 0 || len(asSlice(proc["logIps"])) != 0 {
 		t.Fatal("clearLogs did not reset proc fields")

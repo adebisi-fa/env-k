@@ -1,7 +1,7 @@
 package server
 
 // CLEAR_LOGS / FETCH_LOGS — the Logs page. Mirrors core_process
-// handlers/logs.ts. The API call is a plain proxy; the proc-state producers
+// handlers/logs.ts. The API call is a plain proxy; the client-slice producers
 // are the data path: the UI renders log rows from
 // loggedActionsWithTransactionIds and paginates on logsTotalCount, both read
 // from the merged core state, so the response diffs carry the page to the UI.
@@ -15,24 +15,29 @@ const (
 	actionFetchLogs = "envkey/api/FETCH_LOGS"
 )
 
-// clearLogs mirrors the CLEAR_LOGS stateProducer (exact field list).
-func (s *stateStore) clearLogs() {
-	s.proc["loggedActionsWithTransactionIds"] = []any{}
-	s.proc["deletedGraph"] = map[string]any{}
-	s.proc["logIps"] = []any{}
-	delete(s.proc, "fetchLogParams")
-	delete(s.proc, "fetchLogsError")
-	delete(s.proc, "logsTotalCount")
+// clearLogs mirrors the CLEAR_LOGS stateProducer (exact field list). The log
+// fields are client-slice keys (defaultClientState), so writes go to the
+// acting client's slice — proc writes would be shadowed by the client slice
+// in the snapshot merge.
+func (s *stateStore) clearLogs(clientID string) {
+	c := s.clientSlice(clientID)
+	c["loggedActionsWithTransactionIds"] = []any{}
+	c["deletedGraph"] = map[string]any{}
+	c["logIps"] = []any{}
+	delete(c, "fetchLogParams")
+	delete(c, "fetchLogsError")
+	delete(c, "logsTotalCount")
 }
 
 // fetchLogs mirrors the FETCH_LOGS apiRequestAction: stateProducer before the
 // request, successStateProducer after. TS's failureStateProducer sets
 // fetchLogsError/deletedGraph/logIps, but the Go failure response carries no
 // diffs, so the UI could not observe them — the error dialog is the failure UX.
-func (s *stateStore) fetchLogs(accountID string, payload map[string]any, client any, api apiPoster) (map[string]any, error) {
+func (s *stateStore) fetchLogs(accountID, clientID string, payload map[string]any, client any, api apiPoster) (map[string]any, error) {
 	if s.ensureAccount(accountID) == nil {
 		return nil, errors.New("Action requires authentication.")
 	}
+	c := s.clientSlice(clientID)
 	pageNum, _ := numberInt(payload["pageNum"])
 
 	// stateProducer: a pageNum-0 fetch with changed params resets the page.
@@ -43,14 +48,14 @@ func (s *stateStore) fetchLogs(accountID string, payload map[string]any, client 
 		}
 	}
 	if pageNum == 0 {
-		if prev, ok := s.proc["fetchLogParams"]; ok && !jsonEqual(prev, params) {
-			s.proc["loggedActionsWithTransactionIds"] = []any{}
-			delete(s.proc, "logsTotalCount")
-			delete(s.proc, "logsCountReachedLimit")
+		if prev, ok := c["fetchLogParams"]; ok && !jsonEqual(prev, params) {
+			c["loggedActionsWithTransactionIds"] = []any{}
+			delete(c, "logsTotalCount")
+			delete(c, "logsCountReachedLimit")
 		}
 	}
-	s.proc["isFetchingLogs"] = true
-	defer delete(s.proc, "isFetchingLogs")
+	c["isFetchingLogs"] = true
+	defer delete(c, "isFetchingLogs")
 
 	res, err := api.postAPIAction(s, accountID, "envkey/api/FETCH_LOGS", payload,
 		client, []string{"fetchLogsAction"}, nil, nil)
@@ -69,26 +74,26 @@ func (s *stateStore) fetchLogs(accountID string, payload map[string]any, client 
 		}
 		groups[tx] = append(groups[tx], raw)
 	}
-	pairs := asSlice(s.proc["loggedActionsWithTransactionIds"])
+	pairs := asSlice(c["loggedActionsWithTransactionIds"])
 	for _, tx := range order {
 		pairs = append(pairs, []any{tx, groups[tx]})
 	}
-	s.proc["loggedActionsWithTransactionIds"] = pairs
+	c["loggedActionsWithTransactionIds"] = pairs
 
 	if pageNum == 0 {
-		setOrDelete(s.proc, "logsTotalCount", res["totalCount"])
-		setOrDelete(s.proc, "logsCountReachedLimit", res["countReachedLimit"])
+		setOrDelete(c, "logsTotalCount", res["totalCount"])
+		setOrDelete(c, "logsCountReachedLimit", res["countReachedLimit"])
 		deletedGraph := asMap(res["deletedGraph"])
 		if deletedGraph == nil {
 			deletedGraph = map[string]any{}
 		}
-		s.proc["deletedGraph"] = deletedGraph
+		c["deletedGraph"] = deletedGraph
 		ips := asSlice(res["ips"])
 		if ips == nil {
 			ips = []any{}
 		}
-		s.proc["logIps"] = ips
-		s.proc["fetchLogParams"] = params
+		c["logIps"] = ips
+		c["fetchLogParams"] = params
 	}
 	return res, nil
 }

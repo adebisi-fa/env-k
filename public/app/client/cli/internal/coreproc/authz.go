@@ -409,6 +409,96 @@ func (g Graph) connectedBlockPermissions(blockID, userID, environmentRoleID stri
 	return perms
 }
 
+// EnvParentPermissions mirrors graph.getEnvParentPermissions for user
+// accounts: app → the user's app role permissions; block → the intersection
+// of connected apps' app role permissions
+// (getConnectedAppPermissionsIntersectionForBlock — an app where the user has
+// no role contributes the empty set, emptying the intersection).
+func (g Graph) EnvParentPermissions(envParentID, userID string) map[string]bool {
+	parent, ok := g[envParentID]
+	if !ok {
+		return map[string]bool{}
+	}
+	switch parent.Type {
+	case TypeApp:
+		appRole := g.AppRoleForUser(parent.ID, userID)
+		if appRole == nil {
+			return map[string]bool{}
+		}
+		return g.AppPermissions(appRole.ID)
+	case TypeBlock:
+		perms := map[string]bool{}
+		first := true
+		for _, ab := range g.ordered("appBlock") {
+			if ab.BlockID != parent.ID || ab.DeletedAt != 0 {
+				continue
+			}
+			appPerms := map[string]bool{}
+			if appRole := g.AppRoleForUser(ab.AppID, userID); appRole != nil {
+				appPerms = g.AppPermissions(appRole.ID)
+			}
+			if first {
+				perms = appPerms
+				first = false
+				continue
+			}
+			for p := range perms {
+				if !appPerms[p] {
+					delete(perms, p)
+				}
+			}
+		}
+		return perms
+	}
+	return map[string]bool{}
+}
+
+func (g Graph) userExists(userID string) bool {
+	u, ok := g[userID]
+	return ok && (u.Type == TypeOrgUser || u.Type == TypeCliUser)
+}
+
+// CanReadLocals mirrors authz.canReadLocals.
+func (g Graph) CanReadLocals(currentUserID, envParentID, localsUserID string) bool {
+	if !g.userExists(currentUserID) {
+		return false
+	}
+	parent, ok := g[envParentID]
+	if !ok || (parent.Type != TypeApp && parent.Type != TypeBlock) {
+		return false
+	}
+	orgPerms := g.OrgPermissions(g.userOrgRoleID(currentUserID))
+	canReadOrgBlock := parent.Type == TypeBlock && orgPerms["blocks_read_all"]
+	perms := g.EnvParentPermissions(envParentID, currentUserID)
+	if currentUserID == localsUserID {
+		return canReadOrgBlock || perms["app_read_own_locals"]
+	}
+	return canReadOrgBlock || perms["app_read_user_locals"]
+}
+
+// CanUpdateLocals mirrors authz.canUpdateLocals.
+func (g Graph) CanUpdateLocals(currentUserID, envParentID, localsUserID string) bool {
+	if !g.userExists(currentUserID) {
+		return false
+	}
+	parent, ok := g[envParentID]
+	if !ok || (parent.Type != TypeApp && parent.Type != TypeBlock) {
+		return false
+	}
+	// ensure locals user can read their own locals
+	if !g.CanReadLocals(localsUserID, envParentID, localsUserID) {
+		return false
+	}
+	if currentUserID == localsUserID {
+		return true
+	}
+	orgPerms := g.OrgPermissions(g.userOrgRoleID(currentUserID))
+	if parent.Type == TypeBlock && orgPerms["blocks_write_envs_all"] {
+		return true
+	}
+	return g.EnvParentPermissions(envParentID, currentUserID)["app_write_user_locals"]
+}
+
 // CanReadEnv / CanUpdateEnv / CanReadEnvMeta mirror the authorizers.
 func (g Graph) CanReadEnv(userID, environmentID string) bool {
 	return g.EnvPermissions(userID, environmentID)["read"]

@@ -25,9 +25,11 @@ const (
 )
 
 type actionSpec struct {
-	kind         actionKind
-	loggableType string
-	graphAction  bool
+	kind            actionKind
+	loggableType    string
+	loggableType2   string
+	graphAction     bool
+	unauthenticated bool
 }
 
 // recordedActionSubset is the dispatch table for task 4.2. Anything else gets
@@ -87,6 +89,54 @@ var recordedActionSubset = map[string]actionSpec{
 	"envkey/api/UPDATE_LICENSE":                             {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/UPDATE_ORG_SAML_SETTINGS":                   {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/UPDATE_SCIM_PROVISIONING_PROVIDER":          {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	// Tier B (port-cli-to-go §7.2): apiRequestActions whose only custom
+	// behavior is status/error producers (proxiedActions in
+	// clientactions.go). loggableType/graphAction from the TS registration.
+	"envkey/api/RENAME_ORG":                         {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/UPDATE_ORG_SETTINGS":                {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/SET_ORG_ALLOWED_IPS":                {kind: actionAsync, loggableType: "orgAction", loggableType2: "updateFirewallAction", graphAction: true},
+	"envkey/api/REMOVE_FROM_ORG":                    {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/DELETE_ORG":                         {kind: actionAsync, loggableType: "authAction", loggableType2: "orgAction", graphAction: true},
+	"envkey/api/FETCH_ORG_STATS":                    {kind: actionAsync, loggableType: "authAction"},
+	"envkey/api/CHECK_EMAIL_TOKEN_VALID":            {kind: actionAsync, loggableType: "hostAction"},
+	"envkey/api/CREATE_EMAIL_VERIFICATION":          {kind: actionAsync, loggableType: "hostAction"},
+	"envkey/api/CLOUD_BILLING_CHECK_PROMOTION_CODE": {kind: actionAsync, loggableType: "authAction", loggableType2: "billingAction"},
+	"envkey/api/CLOUD_BILLING_FETCH_INVOICES":       {kind: actionAsync, loggableType: "authAction", loggableType2: "billingAction"},
+	"envkey/api/CLOUD_BILLING_LOAD_PRODUCTS":        {kind: actionAsync, loggableType: "hostAction", unauthenticated: true},
+	"envkey/api/GET_EXTERNAL_AUTH_PROVIDERS":        {kind: actionAsync, loggableType: "authAction"},
+	"envkey/api/CREATE_ORG_SAML_PROVIDER":           {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/CREATE_GROUP":                       {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/UPGRADE_SELF_HOSTED":                {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	actionSignOut:                                   {kind: actionAsync},
+	// Tier B state-only client actions (stateOnlyActions in clientactions.go).
+	"envkey/client/SET_UI_LAST_SELECTED_ACCOUNT_ID":  {kind: actionClient},
+	"envkey/client/SET_DEFAULT_DEVICE_NAME":          {kind: actionClient},
+	"envkey/client/SKIP_SELF_HOSTED_UPGRADE_FOR_NOW": {kind: actionClient},
+	"envkey/client/CLEAR_THROTTLE_ERROR":             {kind: actionClient},
+	"envkey/client/CLEAR_GENERATED_CLI_USERS":        {kind: actionClient},
+	"envkey/client/CLEAR_GENERATED_DEVICE_GRANTS":    {kind: actionClient},
+	"envkey/client/CLEAR_GENERATED_INVITES":          {kind: actionClient},
+	"envkey/client/CLEAR_GENERATED_ENVKEY":           {kind: actionClient},
+	"envkey/client/CLEAR_ALL_GENERATED_ENVKEYS":      {kind: actionClient},
+	"envkey/client/CLEAR_GENERATED_RECOVERY_KEY":     {kind: actionClient},
+	"envkey/client/RESET_INVITE":                     {kind: actionClient},
+	"envkey/client/RESET_DEVICE_GRANT":               {kind: actionClient},
+	"envkey/client/RESET_RECOVERY_KEY":               {kind: actionClient},
+	"envkey/client/RESET_EMAIL_VERIFICATION":         {kind: actionClient},
+	"envkey/client/RESET_EXTERNAL_AUTH":              {kind: actionClient},
+	"envkey/client/RESET_ORG_IMPORT":                 {kind: actionClient},
+	"envkey/client/ADD_PENDING_INVITE":               {kind: actionClient},
+	"envkey/client/EDIT_PENDING_INVITE":              {kind: actionClient},
+	"envkey/client/REMOVE_PENDING_INVITE":            {kind: actionClient},
+	"envkey/client/DISCONNECT_CLIENT":                {kind: actionClient},
+	"envkey/client/RESET_ENVS":                       {kind: actionClient},
+	// Env editor entry + row actions (entryactions.go).
+	"envkey/client/CREATE_ENTRY":     {kind: actionClient},
+	"envkey/client/UPDATE_ENTRY":     {kind: actionClient},
+	"envkey/client/REMOVE_ENTRY":     {kind: actionClient},
+	"envkey/client/CREATE_ENTRY_ROW": {kind: actionClient},
+	"envkey/client/UPDATE_ENTRY_ROW": {kind: actionClient},
+	"envkey/client/REMOVE_ENTRY_ROW": {kind: actionClient},
 }
 
 func decodeRequestBody(raw []byte) (map[string]any, error) {
@@ -181,6 +231,14 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	accountID := asString(ctx["accountIdOrCliKey"])
 	returnFullState, _ := body["returnFullState"].(bool)
 
+	// server.ts:452 OPEN_URL shortcut — runs before the locked check and the
+	// subset gate; opens the URL in the default browser, no state touched.
+	if actionType == actionOpenURL {
+		openExternalURL(asString(payload["url"]))
+		writeJSON(w, http.StatusMovedPermanently, map[string]any{"success": true})
+		return
+	}
+
 	store := s.store
 	if store == nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Error: Redux store is not defined."})
@@ -229,6 +287,10 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	var resultAction map[string]any
 	var successPayload any
 	var actionErr error
+	// failureDiffs marks actions whose producers mutated state on the failure
+	// path; their error maps/spinner clears ship as response diffs (TS pushes
+	// them over the WS; the Go UI only sees state through the response).
+	failureDiffs := false
 
 	switch actionType {
 	case actionSetUIURL:
@@ -240,7 +302,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		}
 		resultAction = action
 	case actionClearLogs:
-		store.clearLogs()
+		store.clearLogs(clientID)
 		resultAction = action
 	case actionRefreshSession:
 		successPayload, actionErr = store.refreshSession(accountID, payload, client, s.api)
@@ -249,23 +311,42 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		successPayload, actionErr = store.fetchEnvs(accountID, payload, client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
 	case actionFetchLogs:
-		successPayload, actionErr = store.fetchLogs(accountID, payload, client, s.api)
+		successPayload, actionErr = store.fetchLogs(accountID, clientID, payload, client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
 	case actionCommitEnvs:
 		actionErr = store.commitEnvs(accountID, payload, client, s.api)
 		resultAction = successAction(actionType, action, nil)
+	case actionSignOut:
+		store.signOut(accountID, clientID, payload, client, s.api)
+		resultAction = successAction(actionType, action, nil)
+	case actionCreateEntry, actionUpdateEntry, actionRemoveEntry:
+		actionErr = store.entryAction(accountID, actionType, payload, now)
+		resultAction = action
+	case actionCreateEntryRow, actionUpdateEntryRow, actionRemoveEntryRow:
+		actionErr = store.rowAction(accountID, actionType, payload, now)
+		resultAction = action
 	default:
-		// Tier A generic API proxy (port-cli-to-go §7.1).
-		if spec.kind != actionAsync {
-			actionErr = errors.New("internal: client action reached the API proxy")
+		if spec.kind == actionClient {
+			fn := stateOnlyActions[actionType]
+			if fn == nil {
+				actionErr = errors.New("internal: client action reached the API proxy")
+				break
+			}
+			fn(store, clientID, accountID, payload, action["payload"])
+			resultAction = action
 			break
 		}
-		successPayload, actionErr = store.proxyGraphAction(accountID, actionType, payload, client, s.api, spec)
+		if _, ok := proxiedActions[actionType]; ok {
+			failureDiffs = true
+			successPayload, actionErr = store.proxiedAction(accountID, clientID, actionType, payload, client, s.api, spec)
+		} else {
+			successPayload, actionErr = store.proxyGraphAction(accountID, actionType, payload, client, s.api, spec)
+		}
 		resultAction = successAction(actionType, action, successPayload)
 	}
 
 	if actionErr != nil {
-		writeJSON(w, http.StatusOK, map[string]any{
+		response := map[string]any{
 			"success": false,
 			"resultAction": map[string]any{
 				"type": actionType + "_FAILURE",
@@ -276,7 +357,11 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 				"payload": clientError(actionErr),
 			},
 			"diffs": []any{},
-		})
+		}
+		if failureDiffs {
+			response["diffs"] = createPatch(before, store.snapshot(clientID, accountID))
+		}
+		writeJSON(w, http.StatusOK, response)
 		return
 	}
 
@@ -349,16 +434,29 @@ func clientError(err error) map[string]any {
 // the pending env-with-meta shape. The recorded session changes one val; the
 // generic diff construction keeps reverse patches for review/reset.
 func (s *stateStore) updateEntryVal(accountID string, payload map[string]any, now int64) error {
+	entryKey := asString(payload["entryKey"])
+	update := payload["update"]
+	if entryKey == "" {
+		return errors.New("invalid UPDATE_ENTRY_VAL payload")
+	}
+	return s.envUpdate(accountID, actionUpdateEntryVal, payload, now, func(variables map[string]any) {
+		variables[entryKey] = update
+	})
+}
+
+// envUpdate is the envUpdateAction pipeline (lib/envs/updates.ts:26): apply
+// updateFn to the pending env's variables, recompute inherits, diff, drop
+// overwritten pending edits, re-diff, and queue {diffs, reverse}. Shared by
+// UPDATE_ENTRY_VAL and CREATE/UPDATE/REMOVE_ENTRY (handlers/envs.ts:60-83).
+func (s *stateStore) envUpdate(accountID, actionType string, payload map[string]any, now int64, apply func(variables map[string]any)) error {
 	acct := s.ensureAccount(accountID)
 	if acct == nil {
 		return errors.New("account state missing")
 	}
 	envID := asString(payload["environmentId"])
 	envParentID := asString(payload["envParentId"])
-	entryKey := asString(payload["entryKey"])
-	update := asMap(payload["update"])
-	if envID == "" || entryKey == "" {
-		return errors.New("invalid UPDATE_ENTRY_VAL payload")
+	if envID == "" {
+		return errors.New("invalid " + actionType + " payload")
 	}
 	if envParentID == "" {
 		if env := asMap(s.graph(accountID)[envID]); env != nil {
@@ -380,7 +478,7 @@ func (s *stateStore) updateEntryVal(accountID string, payload map[string]any, no
 		variables = map[string]any{}
 		updatedMap["variables"] = variables
 	}
-	variables[entryKey] = update
+	apply(variables)
 	updatedMap["inherits"] = inheritsForVariables(variables)
 
 	diffs := createPatch(base, updatedMap)
@@ -430,7 +528,7 @@ func (s *stateStore) updateEntryVal(accountID string, payload map[string]any, no
 			return err
 		}
 		updatedMap, _ = cloned.(map[string]any)
-		asMap(updatedMap["variables"])[entryKey] = update
+		apply(asMap(updatedMap["variables"]))
 		updatedMap["inherits"] = inheritsForVariables(asMap(updatedMap["variables"]))
 		diffs = createPatch(base, updatedMap)
 	}
@@ -448,7 +546,7 @@ func (s *stateStore) updateEntryVal(accountID string, payload map[string]any, no
 		}
 	}
 	pending := map[string]any{
-		"type": actionUpdateEntryVal,
+		"type": actionType,
 		"payload": map[string]any{
 			"diffs":   toAnySlice(diffs),
 			"reverse": toAnySlice(reverse),
@@ -489,6 +587,16 @@ func (s *stateStore) pendingEnvWithMeta(accountID, envID string) (map[string]any
 }
 
 func (s *stateStore) pendingEnvWithMetaFrom(updates []any, accountID, envID string) (map[string]any, error) {
+	base, err := s.envBase(accountID, envID)
+	if err != nil {
+		return nil, err
+	}
+	return applyPendingToEnv(base, pendingForEnvironment(updates, envID))
+}
+
+// envBase is the committed env with meta: {variables, inherits} from state.envs
+// (TS getEnvWithMeta), without pending updates applied.
+func (s *stateStore) envBase(accountID, envID string) (map[string]any, error) {
 	entry := s.envEntry(accountID, envComposite(envID, "env"))
 	variables := map[string]any{}
 	if entry != nil {
@@ -500,15 +608,10 @@ func (s *stateStore) pendingEnvWithMetaFrom(updates []any, accountID, envID stri
 			variables = m
 		}
 	}
-	base := map[string]any{
+	return map[string]any{
 		"variables": variables,
 		"inherits":  inheritsForVariables(variables),
-	}
-	updated, err := applyPendingToEnv(base, pendingForEnvironment(updates, envID))
-	if err != nil {
-		return nil, err
-	}
-	return updated, nil
+	}, nil
 }
 
 func inheritsForVariables(variables map[string]any) map[string]any {

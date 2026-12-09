@@ -42,10 +42,18 @@ func (f *fakeAPI) postAPIAction(store *stateStore, accountID, actionType string,
 		return f.update, nil
 	case "envkey/api/FETCH_LOGS":
 		return f.logs, nil
-	case "envkey/api/RENAME_APP", "envkey/api/UPDATE_APP_SETTINGS", "envkey/api/FORGET_DEVICE", "envkey/api/DELETE_BLOCK":
+	case "envkey/api/RENAME_APP", "envkey/api/UPDATE_APP_SETTINGS", "envkey/api/FORGET_DEVICE", "envkey/api/DELETE_BLOCK",
+		"envkey/api/RENAME_ORG", "envkey/api/UPDATE_ORG_SETTINGS", "envkey/api/DELETE_ORG",
+		"envkey/api/REMOVE_FROM_ORG", "envkey/api/FETCH_ORG_STATS", "envkey/api/CREATE_GROUP",
+		"envkey/api/GET_EXTERNAL_AUTH_PROVIDERS", "envkey/api/CLEAR_TOKEN":
 		return f.proxy, nil
 	}
 	return nil, errUnknownAPI
+}
+
+func (f *fakeAPI) postUnauthAction(store *stateStore, actionType string, payload any, client any, loggableTypes []string) (map[string]any, error) {
+	f.calls = append(f.calls, actionType)
+	return f.proxy, nil
 }
 
 var errUnknownAPI = &apiError{Message: "unexpected API action"}

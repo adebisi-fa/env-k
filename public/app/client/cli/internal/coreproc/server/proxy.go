@@ -31,9 +31,18 @@ func (s *stateStore) proxyGraphAction(accountID, actionType string, payload map[
 	}
 	loggable := []string{}
 	if spec.loggableType != "" {
-		loggable = []string{spec.loggableType}
+		loggable = append(loggable, spec.loggableType)
 	}
-	res, err := api.postAPIAction(s, accountID, actionType, payload, client, loggable, graphUpdatedAt, nil)
+	if spec.loggableType2 != "" {
+		loggable = append(loggable, spec.loggableType2)
+	}
+	var res map[string]any
+	var err error
+	if spec.unauthenticated {
+		res, err = api.postUnauthAction(s, actionType, payload, client, loggable)
+	} else {
+		res, err = api.postAPIAction(s, accountID, actionType, payload, client, loggable, graphUpdatedAt, nil)
+	}
 	if err != nil {
 		return nil, err
 	}
