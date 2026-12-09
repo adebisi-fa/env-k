@@ -25,7 +25,9 @@ const (
 )
 
 type actionSpec struct {
-	kind actionKind
+	kind         actionKind
+	loggableType string
+	graphAction  bool
 }
 
 // recordedActionSubset is the dispatch table for task 4.2. Anything else gets
@@ -38,6 +40,53 @@ var recordedActionSubset = map[string]actionSpec{
 	actionFetchEnvs:      {kind: actionAsync},
 	actionCommitEnvs:     {kind: actionAsync},
 	actionFetchLogs:      {kind: actionAsync},
+	// Tier A (port-cli-to-go §7.1): TS apiRequestActions with NO state
+	// producers and no graphProposer — the action is a straight authenticated
+	// forward, and the response's graph/diffs replaces/merges the account
+	// graph (handler.ts:766-807). loggableType/graphAction extracted from the
+	// TS registration beside the wire name. bulkDispatchOnly actions
+	// (app-user grants, block connect/disconnect) stay 501 — dispatched only
+	// inside BULK_GRAPH_ACTION, which is tier C.
+	"envkey/api/CLOUD_BILLING_CANCEL_SUBSCRIPTION":          {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/CLOUD_BILLING_SUBSCRIBE_PRODUCT":            {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/CLOUD_BILLING_UPDATE_PAYMENT_METHOD":        {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/CLOUD_BILLING_UPDATE_SETTINGS":              {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/CLOUD_BILLING_UPDATE_SUBSCRIPTION_QUANTITY": {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/CREATE_APP":                                 {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/CREATE_BLOCK":                               {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/CREATE_CLI_USER":                            {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/CREATE_LOCAL_KEY":                           {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/CREATE_RECOVERY_KEY":                        {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/CREATE_SCIM_PROVISIONING_PROVIDER":          {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/CREATE_SERVER":                              {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/DELETE_BLOCK":                               {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/DELETE_CLI_USER":                            {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/DELETE_EXTERNAL_AUTH_PROVIDER":              {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/DELETE_LOCAL_KEY":                           {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/DELETE_SERVER":                              {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/FORGET_DEVICE":                              {kind: actionAsync, loggableType: "authAction", graphAction: false},
+	"envkey/api/LIST_INVITABLE_SCIM_USERS":                  {kind: actionAsync, loggableType: "authAction", graphAction: false},
+	"envkey/api/RBAC_CREATE_ENVIRONMENT_ROLE":               {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/RBAC_DELETE_ENVIRONMENT_ROLE":               {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/RBAC_REORDER_ENVIRONMENT_ROLES":             {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/RBAC_UPDATE_ENVIRONMENT_ROLE_SETTINGS":      {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/REENCRYPT_ENVS":                             {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/RENAME_APP":                                 {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/RENAME_BLOCK":                               {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/RENAME_CLI_USER":                            {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/RENAME_USER":                                {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/REORDER_BLOCKS":                             {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/REVOKE_DEVICE":                              {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/REVOKE_DEVICE_GRANT":                        {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/REVOKE_KEY":                                 {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/SET_APP_ALLOWED_IPS":                        {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/UPDATE_APP_SETTINGS":                        {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/UPDATE_BLOCK_SETTINGS":                      {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/UPDATE_ENVIRONMENT_SETTINGS":                {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/UPDATE_ENVS":                                {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/UPDATE_LICENSE":                             {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/UPDATE_ORG_SAML_SETTINGS":                   {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/UPDATE_SCIM_PROVISIONING_PROVIDER":          {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 }
 
 func decodeRequestBody(raw []byte) (map[string]any, error) {
@@ -165,6 +214,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	spec := recordedActionSubset[actionType]
 
 	beforeRaw, err := deepCopyJSON(store.snapshot(clientID, accountID))
 	if err != nil {
@@ -204,6 +254,14 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	case actionCommitEnvs:
 		actionErr = store.commitEnvs(accountID, payload, client, s.api)
 		resultAction = successAction(actionType, action, nil)
+	default:
+		// Tier A generic API proxy (port-cli-to-go §7.1).
+		if spec.kind != actionAsync {
+			actionErr = errors.New("internal: client action reached the API proxy")
+			break
+		}
+		successPayload, actionErr = store.proxyGraphAction(accountID, actionType, payload, client, s.api, spec)
+		resultAction = successAction(actionType, action, successPayload)
 	}
 
 	if actionErr != nil {
