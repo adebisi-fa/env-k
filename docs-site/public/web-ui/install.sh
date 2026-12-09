@@ -1,48 +1,107 @@
 #!/usr/bin/env bash
 
-# Builds a deployable static bundle of the envk web UI into ./web-dist
-# (index.html + index.js + fonts + favicon — any static host can serve it).
+# Downloads the signed, prebuilt static bundle of the envk web UI and extracts
+# it to ./envk-web-ui, ready to deploy to any static host (index.html, one JS
+# file, fonts, SPA rewrites). The bundle talks to the local core process on
+# each operator's machine; nothing here needs git, node, or a build.
 # Canonical copy: served at https://env-k.dev/web-ui/install.sh
 #
-# The web UI has no binary to install: it is a static bundle that talks to the
-# local core process on each operator's machine. This script automates the
-# documented build (git clone + npm ci + scripts/build_web_dist.sh).
-#
 # Overrides:
-#   WEB_UI_OUT   output directory (default: ./web-dist)
-#   WEB_UI_REF   repo ref to build (default: main)
+#   ENVK_WEB_UI_VERSION     pin a version explicitly (skips version resolution)
+#   ENVK_WEB_UI_VERSION_URL URL of a plain-text version string, for mirrors and
+#                           hermetic tests (default: resolve the newest
+#                           web-ui-v* release from the GitHub Releases API)
+#   ENVK_WEB_UI_BASE_URL    release download root, containing web-ui-v<version>/
+#                           (default: the fork's GitHub Releases)
+#   WEB_UI_OUT              extraction directory (default: ./envk-web-ui)
+#
+# Verification is mandatory: the tarball signature is checked with the fork
+# minisign key BEFORE anything is extracted. A missing minisign, a missing
+# signature or a bad signature aborts the install.
 
 set -e
 
-for tool in git node npm; do
+# Fork key: signs every envk release artifact. Keep in sync with
+# minisign-fork.pub at the repository root.
+FORK_MINISIGN_PUBKEY=RWQRY45/0xIMW3fXl1/FMObUEpz52SoCyJp2+bwGEBcsddlnPu12gnpk
+RELEASES_API="https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100"
+DEFAULT_BASE_URL=https://github.com/adebisi-fa/env-k/releases/download
+
+OUT=${WEB_UI_OUT:-$PWD/envk-web-ui}
+
+for tool in curl tar; do
   if ! command -v "$tool" > /dev/null 2>&1; then
-    echo "Error: $tool is required to build the web UI bundle." >&2
+    echo "Error: $tool is required." >&2
     exit 1
   fi
 done
 
-OUT=${WEB_UI_OUT:-$PWD/web-dist}
-REF=${WEB_UI_REF:-main}
-case "$REF" in
-  *[!A-Za-z0-9._/-]*) echo "Error: invalid ref '$REF'." >&2; exit 1 ;;
-esac
-
-TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/envk-web-ui.XXXXXX")
+TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/envk-web-ui-install.XXXXXX")
 cleanup () {
   rm -rf "$TMP_DIR"
 }
 trap cleanup EXIT
 
-echo "Cloning env-k @ $REF and building the web UI bundle (needs a few minutes)..."
-git clone --depth 1 --branch "$REF" https://github.com/adebisi-fa/env-k "$TMP_DIR/env-k"
-(
-  cd "$TMP_DIR/env-k"
-  npm ci
-  bash scripts/build_web_dist.sh
-)
+BASE_URL=${ENVK_WEB_UI_BASE_URL:-$DEFAULT_BASE_URL}
+BASE_URL=${BASE_URL%/}
+
+# The release list is the pointer: newest web-ui-v* tag wins, nothing to
+# regenerate or push. The signature check on the artifact establishes trust.
+if [ -n "${ENVK_WEB_UI_VERSION}" ]; then
+  VERSION=$ENVK_WEB_UI_VERSION
+elif [ -n "${ENVK_WEB_UI_VERSION_URL}" ]; then
+  VERSION=$(curl -fsSL "$ENVK_WEB_UI_VERSION_URL" 2> /dev/null | tr -d '[:space:]')
+else
+  VERSION=$(curl -fsSL "$RELEASES_API" 2> /dev/null |
+    grep -o '"tag_name":[[:space:]]*"web-ui-v[0-9][^"]*"' |
+    head -1 | sed 's/.*"web-ui-v\([^"]*\)".*/\1/')
+fi
+if [ -z "$VERSION" ]; then
+  echo "Error: could not determine the latest version. Pass ENVK_WEB_UI_VERSION=<version>." >&2
+  exit 1
+fi
+case "$VERSION" in
+  ''|*[!0-9A-Za-z.+-]*)
+    echo "Error: invalid version '$VERSION'." >&2
+    exit 1
+    ;;
+esac
+
+ARTIFACT="envk-web-ui_${VERSION}.tar.gz"
+URL="$BASE_URL/web-ui-v$VERSION/$ARTIFACT"
+
+# fail closed: no minisign, no install (checked before any download)
+if ! command -v minisign > /dev/null 2>&1; then
+  echo "Error: minisign is not installed. Refusing to install an unverified artifact -- install minisign and re-run." >&2
+  exit 1
+fi
+
+echo "envk web UI $VERSION"
+echo "Downloading $URL"
+if ! curl -fsSL -o "$TMP_DIR/$ARTIFACT" "$URL"; then
+  echo "Error: failed to download $URL" >&2
+  exit 1
+fi
+if ! curl -fsSL -o "$TMP_DIR/$ARTIFACT.minisig" "$URL.minisig"; then
+  echo "Error: failed to download $URL.minisig -- unsigned artifacts are refused." >&2
+  exit 1
+fi
+if ! minisign -Vm "$TMP_DIR/$ARTIFACT" -P "$FORK_MINISIGN_PUBKEY"; then
+  echo "Error: $ARTIFACT signature invalid. Refusing to install." >&2
+  exit 1
+fi
+echo "$ARTIFACT verified"
+
+mkdir -p "$TMP_DIR/extract"
+tar -xzf "$TMP_DIR/$ARTIFACT" -C "$TMP_DIR/extract"
+if [ ! -f "$TMP_DIR/extract/index.html" ]; then
+  echo "Error: $ARTIFACT does not contain index.html." >&2
+  exit 1
+fi
 
 rm -rf "$OUT"
-cp -r "$TMP_DIR/env-k/web-dist" "$OUT"
+mkdir -p "$OUT"
+cp -r "$TMP_DIR/extract/." "$OUT/"
 
 echo ""
 echo "web UI bundle ready in $OUT — deploy it anywhere static:"

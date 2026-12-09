@@ -13,8 +13,9 @@ Each component releases on its own cadence with a prefixed tag:
 | `server-v<X.Y.Z>` | `envk-server` API server | `server-release.yml` | `envk-server_<ver>_<os>_<arch>.tar.gz` |
 | `desktop-v<X.Y.Z>` | desktop app bundles | `desktop-release.yml` | installer bundles |
 | `source-v<X.Y.Z>` | `envk-source` runtime fetcher | `source-release.yml` | `envk-source_<ver>_<os>_<arch>.tar.gz` |
+| `web-ui-v<X.Y.Z>` | web UI static bundle | `web-ui-release.yml` | `envk-web-ui_<ver>.tar.gz` |
 
-No bare `v*` tags: with four components shipping from one repo, an unprefixed
+No bare `v*` tags: with five components shipping from one repo, an unprefixed
 tag says nothing about what it releases.
 
 Semver is per component and owned by the fork. The CLI's line started at

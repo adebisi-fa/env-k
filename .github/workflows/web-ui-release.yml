@@ -1,0 +1,119 @@
+# web-ui release: build the static bundle once, sign it, publish it.
+#
+# Before this workflow existed, the web UI "installer" cloned the repo and ran
+# the whole webpack build on the operator's machine — minutes of node tooling
+# to produce files that never change per machine. This builds the bundle once
+# in CI, signs it with the fork key, and publishes envk-web-ui_<ver>.tar.gz;
+# the installer downloads, verifies, and extracts. Same rules as every other
+# component: the tag is the only typed version, the release list is the
+# pointer, nothing is pushed back to main.
+#
+# A static bundle has no --version to run, so the tag-vs-artifact proof is the
+# version.txt embedded in the tarball (build_web_ui.sh re-extracts and checks
+# it before signing).
+#
+# Secrets: MINISIGN_SECRET_KEY = the fork minisign secret key file content
+# (public key minisign-fork.pub), same secret cli-release.yml uses.
+name: web-ui-release
+
+on:
+  push:
+    tags:
+      - "web-ui-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: web-ui-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build + sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install minisign
+        run: sudo apt-get update && sudo apt-get install -y minisign
+
+      - name: Build + sign
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MINISIGN_SECRET_KEY:-}" ]; then
+            echo "::error::MINISIGN_SECRET_KEY is not set — refusing to build unsigned artifacts" >&2
+            exit 1
+          fi
+          if [ "${GITHUB_REF_TYPE:-}" = tag ]; then
+            version="${GITHUB_REF_NAME#web-ui-v}"
+          else
+            version="dev"
+          fi
+          case "$version" in
+            ''|*[!0-9A-Za-z.+-]*)
+              echo "::error::invalid version '$version' (from ${GITHUB_REF_NAME})"; exit 1 ;;
+          esac
+          npm ci
+          key="$RUNNER_TEMP/envk-fork.sec"
+          trap 'rm -f "$key"' EXIT
+          (umask 077; printf '%s' "$MINISIGN_SECRET_KEY" > "$key")
+          if [ -n "$(tail -c 1 "$key")" ]; then echo >> "$key"; fi
+          scripts/release/build_web_ui.sh --version "$version" --key "$key" --out dist/web-ui
+          minisign -V -p minisign-fork.pub -m "dist/web-ui/envk-web-ui_${version}.tar.gz"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: envk-web-ui
+          path: dist/web-ui/*
+          if-no-files-found: error
+
+  publish:
+    name: publish GitHub Release
+    needs: build
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'web-ui-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install minisign
+        run: sudo apt-get update && sudo apt-get install -y minisign
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: envk-web-ui
+          path: dist
+
+      - name: Verify and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#web-ui-v}"
+          archive="dist/envk-web-ui_${version}.tar.gz"
+          [ -f "$archive" ] \
+            || { echo "::error::missing $archive — refusing to publish an incomplete release"; exit 1; }
+          [ -f "$archive.minisig" ] \
+            || { echo "::error::missing $archive.minisig — refusing to publish an unsigned release"; exit 1; }
+          minisign -V -p minisign-fork.pub -m "$archive"
+          release="web-ui-v${version}"
+          if gh release view "$release" > /dev/null 2>&1; then
+            echo "::error::release ${release} already exists — refusing to overwrite"; exit 1
+          fi
+          gh release create "$release" "$archive" "$archive.minisig" \
+            --title "envk web UI ${version}" \
+            --notes "Signed prebuilt web UI bundle ${version}. Extract with \`curl -fsSL https://env-k.dev/web-ui/install.sh | bash\` and deploy the folder to any static host. Verify with minisign-fork.pub before deploying."

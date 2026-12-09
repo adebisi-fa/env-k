@@ -11,13 +11,18 @@ fonts — so any static host can serve it. No serverless functions, no proxy:
 the UI never calls the API directly. Device-bound work goes through the
 **local core process** on each operator's machine, paired with a bearer token.
 
-## Build the bundle
+## Get the bundle
 
-One command, from any machine with git + node:
+One command, from any machine with curl + minisign:
 
 ```bash
-curl -fsSL https://env-k.dev/web-ui/install.sh | bash   # leaves a deployable ./web-dist
+curl -fsSL https://env-k.dev/web-ui/install.sh | bash   # verifies and extracts ./envk-web-ui
 ```
+
+The bundle is built once per release (`web-ui-v*` tag), signed with the fork
+key, and published as `envk-web-ui_<version>.tar.gz`; the installer resolves
+the newest release, verifies the signature before extracting, and refuses
+anything unsigned. `ENVK_WEB_UI_VERSION` pins a specific version.
 
 Or build it by hand:
 
@@ -31,12 +36,12 @@ scripts/build_web_dist.sh    # emits web-dist/ with SPA rewrites included
 
 | Host | Command (from the repo root) |
 | --- | --- |
-| [Surge](https://surge.sh) | `npx surge ./web-dist --domain envk.surge.sh` |
-| [Cloudflare Pages](https://pages.cloudflare.com) | `npx wrangler pages deploy ./web-dist` |
-| [Netlify](https://netlify.com) | `npx netlify deploy --dir ./web-dist --prod` |
-| [Vercel](https://vercel.com) | `npx vercel deploy ./web-dist --prod` |
+| [Surge](https://surge.sh) | `npx surge ./envk-web-ui --domain envk.surge.sh` |
+| [Cloudflare Pages](https://pages.cloudflare.com) | `npx wrangler pages deploy ./envk-web-ui` |
+| [Netlify](https://netlify.com) | `npx netlify deploy --dir ./envk-web-ui --prod` |
+| [Vercel](https://vercel.com) | `npx vercel deploy ./envk-web-ui --prod` |
 
-Each host needs the same two things, and `web-dist/` already ships them:
+Each host needs the same two things, and the bundle already ships them:
 
 - **SPA rewrite** — `/* → /index.html` (`_redirects` covers Netlify and
   Cloudflare Pages, `vercel.json` covers Vercel; add the equivalent rule for
