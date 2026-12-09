@@ -45,6 +45,20 @@ environment.
 
 </Aside>
 
+## Prebuilt images
+
+No build at all: the images are published to GHCR with every release, each
+baked from the minisign-verified release artifact.
+
+```bash
+docker pull ghcr.io/adebisi-fa/envk-server:latest   # API + UI at /ui/
+docker pull ghcr.io/adebisi-fa/envk-web:latest      # standalone UI (nginx)
+```
+
+linux/amd64 only (the release artifacts are amd64). Rebuilding an image after
+a Dockerfile fix — without a new artifact — is a `docker-image` workflow
+dispatch away.
+
 ## 1. Compose quickstart (bundled MySQL)
 
 The simplest full stack: MySQL 8.4, one-shot migrations, and the API server

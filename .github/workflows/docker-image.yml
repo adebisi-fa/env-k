@@ -1,0 +1,113 @@
+name: docker-image
+# Container images are thin wrappers around the signed release artifacts:
+# both Dockerfiles fetch the server-v*/web-ui-v* downloads and minisign-verify
+# them inside the build (see deploy/docker/). So an image is published whenever
+# its release is published — and on demand, to rebuild images after a Dockerfile
+# fix that did not change the underlying artifact (the bundle layout fix of
+# 2026-12-09 is exactly that case).
+#
+# Images: ghcr.io/adebisi-fa/envk-server (also serves the UI at /ui/),
+# ghcr.io/adebisi-fa/envk-web. linux/amd64 only — the release artifacts
+# themselves are amd64.
+#
+# Version resolution mirrors the installers: explicit pin > release event >
+# newest matching release from the release list. Nothing is hand-typed here.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      server_version:
+        description: "envk-server version to bake (empty = newest server-v* release)"
+        required: false
+        default: ""
+      web_ui_version:
+        description: "envk-web-ui version to bake (empty = newest web-ui-v* release)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io/adebisi-fa
+
+jobs:
+  server-image:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'server-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: v
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.event.release.tag_name }}
+          INPUT: ${{ inputs.server_version }}
+        run: |
+          set -euo pipefail
+          v="$INPUT"
+          [ -z "$v" ] && [ "$EVENT" = "release" ] && v="${TAG#server-v}"
+          if [ -z "$v" ]; then
+            v=$(curl -fsSL "https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100" \
+              | grep -o '"tag_name":[[:space:]]*"server-v[0-9][^"]*"' | head -1 \
+              | sed 's/.*"server-v\([^"]*\)".*/\1/')
+          fi
+          [ -n "$v" ] || { echo "::error::no server-v* release found; publish one or pass a version"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "baking envk-server $v"
+
+      - name: Build + push
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          v="${{ steps.v.outputs.version }}"
+          docker build -f deploy/docker/Dockerfile.server \
+            --build-arg SERVER_VERSION="$v" \
+            -t "$REGISTRY/envk-server:$v" -t "$REGISTRY/envk-server:latest" .
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$REGISTRY/envk-server:$v"
+          docker push "$REGISTRY/envk-server:latest"
+
+  web-image:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'web-ui-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: v
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.event.release.tag_name }}
+          INPUT: ${{ inputs.web_ui_version }}
+        run: |
+          set -euo pipefail
+          v="$INPUT"
+          [ -z "$v" ] && [ "$EVENT" = "release" ] && v="${TAG#web-ui-v}"
+          if [ -z "$v" ]; then
+            v=$(curl -fsSL "https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100" \
+              | grep -o '"tag_name":[[:space:]]*"web-ui-v[0-9][^"]*"' | head -1 \
+              | sed 's/.*"web-ui-v\([^"]*\)".*/\1/')
+          fi
+          [ -n "$v" ] || { echo "::error::no web-ui-v* release found; publish one or pass a version"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "baking envk-web-ui $v"
+
+      - name: Build + push
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          v="${{ steps.v.outputs.version }}"
+          docker build -f deploy/docker/Dockerfile.web \
+            --build-arg UI_VERSION="$v" \
+            -t "$REGISTRY/envk-web:$v" -t "$REGISTRY/envk-web:latest" .
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$REGISTRY/envk-web:$v"
+          docker push "$REGISTRY/envk-web:latest"
