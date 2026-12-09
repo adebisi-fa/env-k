@@ -55,15 +55,16 @@ func (s *stateStore) entryAction(accountID, actionType string, payload map[strin
 			return errors.New("invalid CREATE_ENTRY payload")
 		}
 		val := payload["val"]
-		return s.envUpdate(accountID, actionType, payload, now, func(v map[string]any) {
-			v[entryKey] = val
+		return s.envUpdate(accountID, actionType, payload, now, func(env map[string]any) {
+			asMap(env["variables"])[entryKey] = val
 		})
 	case actionUpdateEntry:
 		newKey := asString(payload["newEntryKey"])
 		if entryKey == "" || newKey == "" {
 			return errors.New("invalid UPDATE_ENTRY payload")
 		}
-		return s.envUpdate(accountID, actionType, payload, now, func(v map[string]any) {
+		return s.envUpdate(accountID, actionType, payload, now, func(env map[string]any) {
+			v := asMap(env["variables"])
 			if cur, ok := v[entryKey]; ok {
 				v[newKey] = cur
 				delete(v, entryKey)
@@ -73,8 +74,8 @@ func (s *stateStore) entryAction(accountID, actionType string, payload map[strin
 		if entryKey == "" {
 			return errors.New("invalid REMOVE_ENTRY payload")
 		}
-		return s.envUpdate(accountID, actionType, payload, now, func(v map[string]any) {
-			delete(v, entryKey)
+		return s.envUpdate(accountID, actionType, payload, now, func(env map[string]any) {
+			delete(asMap(env["variables"]), entryKey)
 		})
 	}
 	return errors.New("internal: unknown entry action " + actionType)
@@ -116,8 +117,8 @@ func (s *stateStore) rowAction(accountID, actionType string, payload map[string]
 				"entryKey":      entryKey,
 				"val":           val,
 			}
-			if err := s.envUpdate(accountID, actionCreateEntry, p, now, func(v map[string]any) {
-				v[entryKey] = val
+			if err := s.envUpdate(accountID, actionCreateEntry, p, now, func(env map[string]any) {
+				asMap(env["variables"])[entryKey] = val
 			}); err != nil {
 				return err
 			}
@@ -147,7 +148,8 @@ func (s *stateStore) rowAction(accountID, actionType string, payload map[string]
 				"entryKey":      entryKey,
 				"newEntryKey":   newKey,
 			}
-			if err := s.envUpdate(accountID, actionUpdateEntry, p, now, func(v map[string]any) {
+			if err := s.envUpdate(accountID, actionUpdateEntry, p, now, func(env map[string]any) {
+				v := asMap(env["variables"])
 				if cur, ok := v[entryKey]; ok {
 					v[newKey] = cur
 					delete(v, entryKey)
@@ -169,8 +171,8 @@ func (s *stateStore) rowAction(accountID, actionType string, payload map[string]
 				"environmentId": env.ID,
 				"entryKey":      entryKey,
 			}
-			if err := s.envUpdate(accountID, actionRemoveEntry, p, now, func(v map[string]any) {
-				delete(v, entryKey)
+			if err := s.envUpdate(accountID, actionRemoveEntry, p, now, func(env map[string]any) {
+				delete(asMap(env["variables"]), entryKey)
 			}); err != nil {
 				return err
 			}

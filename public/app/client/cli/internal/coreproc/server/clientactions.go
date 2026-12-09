@@ -358,6 +358,14 @@ var proxiedActions = map[string]actionProducers{
 			s.proc["selfHostedUpgradesAvailable"] = map[string]any{}
 		},
 	},
+	"envkey/api/CLOUD_BILLING_CHECK_V1_PENDING_UPGRADE": {
+		status: &statusSpec{statusKey: "isCheckingV1PendingUpgrade", errorKey: "checkV1PendingUpgradeError"},
+		success: func(s *stateStore, _, _ string, _, res map[string]any) {
+			// billing.ts successStateProducer: draft.hasV1PendingUpgrade =
+			// payload.hasPendingUpgrade (proc slice).
+			s.proc["hasV1PendingUpgrade"] = res["hasPendingUpgrade"]
+		},
+	},
 }
 
 func authBool(v any) (bool, bool) {
@@ -513,12 +521,49 @@ var stateOnlyActions = map[string]func(s *stateStore, clientID, accountID string
 		}
 	},
 	"envkey/client/RESET_ORG_IMPORT": func(s *stateStore, _ string, accountID string, _ map[string]any, _ any) {
-		acct := s.ensureAccount(accountID)
-		if acct == nil {
-			return
+		if acct := s.ensureAccount(accountID); acct != nil {
+			for _, k := range []string{"unfilteredOrgArchive", "filteredOrgArchive", "decryptOrgArchiveError", "isDecryptingOrgArchive", "isImportingOrg", "importOrgStatus", "importOrgError"} {
+				delete(acct, k)
+			}
 		}
-		for _, k := range []string{"unfilteredOrgArchive", "filteredOrgArchive", "decryptOrgArchiveError", "isDecryptingOrgArchive", "isImportingOrg", "importOrgStatus", "importOrgError"} {
-			delete(acct, k)
+	},
+	// INTEGRATIONS_VANTA_RESET_EXTERNAL_AUTH: client-slice vanta fields
+	// (handlers/integrations/vanta.ts:258-272).
+	"envkey/client/INTEGRATIONS_VANTA_RESET_EXTERNAL_AUTH": func(s *stateStore, clientID, _ string, _ map[string]any, _ any) {
+		c := s.clientSlice(clientID)
+		for _, k := range []string{
+			"vantaCompletedExternalAuth", "vantaStartingExternalAuthSessionError",
+			"vantaExternalAuthSessionCreationError", "vantaAuthorizingExternallyErrorMessage",
+			"vantaConnectingAccount", "vantaIsAuthorizingExternallyForSessionId",
+			"vantaPendingExternalAuthSession",
+		} {
+			delete(c, k)
+		}
+	},
+	// RESET_V1_UPGRADE (handlers/org_import_export.ts:2239-2278): proc v1
+	// fields, account archive/import fields, and updateImportStatus(undefined)
+	// (SET_IMPORT_ORG_STATUS dispatches inline; the worker socket message has no
+	// Go equivalent).
+	"envkey/client/RESET_V1_UPGRADE": func(s *stateStore, clientID, accountID string, payload map[string]any, _ any) {
+		for _, k := range []string{
+			"v1UpgradeLoaded", "v1IsUpgrading", "v1UpgradeError", "v1UpgradeInviteToken",
+			"v1UpgradeEncryptionToken", "v1UpgradeAccountId", "v1UpgradeStatus",
+			"v1UpgradeAcceptedInvite", "v1ActiveUpgrade", "v1ClientAliveAt",
+			"hasV1PendingUpgrade",
+		} {
+			delete(s.proc, k)
+		}
+		if acct := s.ensureAccount(accountID); acct != nil {
+			for _, k := range []string{
+				"unfilteredOrgArchive", "filteredOrgArchive", "decryptOrgArchiveError",
+				"isDecryptingOrgArchive", "isImportingOrg", "importOrgStatus", "importOrgError",
+			} {
+				delete(acct, k)
+			}
+		}
+		delete(s.clientSlice(clientID), "importStatus")
+		if cancel, _ := payload["cancelUpgrade"].(bool); cancel {
+			s.proc["v1UpgradeStatus"] = "canceled"
 		}
 	},
 	"envkey/client/ADD_PENDING_INVITE": func(s *stateStore, _ string, accountID string, payload map[string]any, _ any) {

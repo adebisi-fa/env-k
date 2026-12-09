@@ -40,6 +40,7 @@ type stateStore struct {
 	accountStates map[string]map[string]any
 
 	deviceKey *state.DeviceKey
+	keyring   state.Keyring
 	configDir string
 }
 
@@ -91,6 +92,7 @@ func newStateStore(configDir string, keyring state.Keyring) (*stateStore, error)
 		clientStates:  map[string]map[string]any{},
 		accountStates: map[string]map[string]any{},
 		configDir:     configDir,
+		keyring:       keyring,
 	}
 
 	dk, err := state.LoadDeviceKey(configDir, keyring)

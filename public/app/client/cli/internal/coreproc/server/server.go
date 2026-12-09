@@ -234,6 +234,7 @@ func (s *Server) Start() error {
 	// reports alive once every listener (including main) is bound.
 	s.mainStarted = true
 	s.persister.start()
+	go s.lockoutLoop()
 	go s.serve(s.mainServer, mainLn, "main")
 	go s.serve(s.wsServer, wsLn, "websocket")
 	go s.serve(s.statusServer, statusLn, "status")

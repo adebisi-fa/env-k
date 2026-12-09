@@ -45,7 +45,8 @@ func (f *fakeAPI) postAPIAction(store *stateStore, accountID, actionType string,
 	case "envkey/api/RENAME_APP", "envkey/api/UPDATE_APP_SETTINGS", "envkey/api/FORGET_DEVICE", "envkey/api/DELETE_BLOCK",
 		"envkey/api/RENAME_ORG", "envkey/api/UPDATE_ORG_SETTINGS", "envkey/api/DELETE_ORG",
 		"envkey/api/REMOVE_FROM_ORG", "envkey/api/FETCH_ORG_STATS", "envkey/api/CREATE_GROUP",
-		"envkey/api/GET_EXTERNAL_AUTH_PROVIDERS", "envkey/api/CLEAR_TOKEN":
+		"envkey/api/GET_EXTERNAL_AUTH_PROVIDERS", "envkey/api/CLEAR_TOKEN", "envkey/api/RENAME_GROUP",
+		"envkey/api/CLOUD_BILLING_CHECK_V1_PENDING_UPGRADE":
 		return f.proxy, nil
 	}
 	return nil, errUnknownAPI

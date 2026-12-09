@@ -206,3 +206,59 @@ func TestIdentitySelectionOrder(t *testing.T) {
 		t.Fatalf("userId match: %+v, %v", id, err)
 	}
 }
+
+// TestSaveDeviceKeyRoundTrip proves the conf fallback write is the inverse of
+// the read path: a key loaded from the TS snapshot can be re-saved and loaded
+// back, including a passphrase-wrapped variant.
+func TestSaveDeviceKeyRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	original, err := LoadDeviceKey(fixtureDir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original.Source = "file"
+	if err := SaveDeviceKey(dir, nil, original); err != nil {
+		t.Fatal(err)
+	}
+
+	reloaded, err := LoadDeviceKey(dir, nil)
+	if err != nil {
+		t.Fatalf("LoadDeviceKey after save: %v", err)
+	}
+	if reloaded.Auth != original.Auth || reloaded.Key != original.Key {
+		t.Fatalf("round trip mismatch: %+v vs %+v", reloaded, original)
+	}
+	if reloaded.Source != "file" {
+		t.Fatalf("source = %q, want file", reloaded.Source)
+	}
+
+	wrapped, err := crypto.EncryptSymmetricWithPassphrase([]byte("abcdefghij012345678901"), "correct horse battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	locked := &DeviceKey{Auth: original.Auth, EncryptedKey: wrapped, Source: "file"}
+	if err := SaveDeviceKey(dir, nil, locked); err != nil {
+		t.Fatal(err)
+	}
+	back, err := LoadDeviceKey(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.Key != "" || back.EncryptedKey == nil {
+		t.Fatalf("locked key round trip = %+v", back)
+	}
+	plain, err := crypto.DecryptSymmetricWithPassphrase(back.EncryptedKey, "correct horse battery")
+	if err != nil || string(plain) != "abcdefghij012345678901" {
+		t.Fatalf("decrypt after round trip: %q, %v", plain, err)
+	}
+
+	// The stored entry stays a single conf store (no duplicate keys).
+	raw, err := os.ReadFile(FallbackPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := decryptConfStore(raw)
+	if err != nil || len(store) != 1 {
+		t.Fatalf("conf store entries = %d, err = %v", len(store), err)
+	}
+}

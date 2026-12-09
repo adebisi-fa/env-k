@@ -3,6 +3,7 @@ package state
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/rand"
 	"crypto/sha512"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,11 @@ type DeviceKey struct {
 	Auth         string                          `json:"auth"`
 	Key          string                          `json:"key,omitempty"`
 	EncryptedKey *crypto.PassphraseEncryptedData `json:"encryptedKey,omitempty"`
+
+	// Source records where LoadDeviceKey found the key ("keyring" or "file")
+	// so SaveDeviceKey writes back to the same store, mirroring key_store.ts's
+	// needsKeytar split. Not serialized.
+	Source string `json:"-"`
 }
 
 // Keyring is the OS credential-store seam. go-keyring supplies the production
@@ -69,7 +75,12 @@ func LoadDeviceKey(dir string, keyringStore Keyring) (*DeviceKey, error) {
 	if keyringStore != nil {
 		raw, err := keyringStore.Get(KeyringService, KeyringAccount)
 		if err == nil && raw != "" {
-			return ParseDeviceKey(raw)
+			dk, err := ParseDeviceKey(raw)
+			if err != nil {
+				return nil, err
+			}
+			dk.Source = "keyring"
+			return dk, nil
 		}
 	}
 
@@ -89,7 +100,82 @@ func LoadDeviceKey(dir string, keyringStore Keyring) (*DeviceKey, error) {
 	if !ok {
 		return nil, fmt.Errorf("no %q entry in %s", KeyringAccount, path)
 	}
-	return ParseDeviceKey(string(entry))
+	dk, err := ParseDeviceKey(string(entry))
+	if err != nil {
+		return nil, err
+	}
+	dk.Source = "file"
+	return dk, nil
+}
+
+// SaveDeviceKey writes the device key back to the store it came from
+// (keytar on darwin/win32, the conf fallback file on Linux — key_store.ts's
+// setKey). The conf file keeps its other entries; the write is atomic.
+func SaveDeviceKey(dir string, keyringStore Keyring, dk *DeviceKey) error {
+	raw, err := json.Marshal(dk)
+	if err != nil {
+		return fmt.Errorf("encoding device key: %w", err)
+	}
+
+	switch dk.Source {
+	case "keyring":
+		setter, ok := keyringStore.(KeyringSetter)
+		if !ok {
+			return errors.New("device key came from a keyring that cannot write")
+		}
+		if err := setter.Set(KeyringService, KeyringAccount, string(raw)); err != nil {
+			return fmt.Errorf("writing device key to keyring: %w", err)
+		}
+		return nil
+	case "":
+		// A freshly created key follows key_store.ts's needsKeytar split:
+		// keyring when the platform has one, otherwise the conf file.
+		if _, ok := keyringStore.(KeyringSetter); ok {
+			dk.Source = "keyring"
+			return SaveDeviceKey(dir, keyringStore, dk)
+		}
+		dk.Source = "file"
+	}
+
+	path := FallbackPath(dir)
+	store := map[string]json.RawMessage{}
+	if existing, err := os.ReadFile(path); err == nil {
+		if decrypted, err := decryptConfStore(existing); err == nil {
+			store = decrypted // keep any other entries; a corrupt file is replaced
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("reading %s: %w", path, err)
+	}
+	store[KeyringAccount] = raw
+
+	out, err := encryptConfStore(store)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("creating %s: %w", dir, err)
+	}
+	tmp, err := os.CreateTemp(dir, "envkey-keystore-fallback.tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if _, err := tmp.Write(out); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return fmt.Errorf("replacing %s: %w", path, err)
+	}
+	return nil
 }
 
 // ParseDeviceKey decodes the DeviceKey JSON stored by the TS CLI.
@@ -154,4 +240,42 @@ func pkcs7Unpad(data []byte) ([]byte, error) {
 		}
 	}
 	return data[:len(data)-padding], nil
+}
+
+// encryptConfStore is the inverse of decryptConfStore: conf 7 writes
+// iv(16) || ':' || AES-256-CBC(PKCS7(JSON)) with the PBKDF2 password derived
+// from the fresh IV.
+func encryptConfStore(store map[string]json.RawMessage) ([]byte, error) {
+	plain, err := json.Marshal(store)
+	if err != nil {
+		return nil, fmt.Errorf("encoding conf store: %w", err)
+	}
+	iv := make([]byte, 16)
+	if _, err := rand.Read(iv); err != nil {
+		return nil, err
+	}
+	password := pbkdf2.Key(
+		[]byte(confFallbackEncryptionKey),
+		utf8Lossy(iv),
+		confKDFIterations,
+		32,
+		sha512.New,
+	)
+	block, err := aes.NewCipher(password)
+	if err != nil {
+		return nil, err
+	}
+	padded := make([]byte, len(plain)+(aes.BlockSize-len(plain)%aes.BlockSize))
+	copy(padded, plain)
+	pad := byte(len(padded) - len(plain))
+	for i := len(plain); i < len(padded); i++ {
+		padded[i] = pad
+	}
+	ciphertext := make([]byte, len(padded))
+	cipher.NewCBCEncrypter(block, iv).CryptBlocks(ciphertext, padded)
+
+	out := make([]byte, 0, len(iv)+1+len(ciphertext))
+	out = append(out, iv...)
+	out = append(out, ':')
+	return append(out, ciphertext...), nil
 }

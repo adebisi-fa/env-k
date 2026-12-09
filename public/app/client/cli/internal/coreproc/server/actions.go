@@ -131,12 +131,33 @@ var recordedActionSubset = map[string]actionSpec{
 	"envkey/client/DISCONNECT_CLIENT":                {kind: actionClient},
 	"envkey/client/RESET_ENVS":                       {kind: actionClient},
 	// Env editor entry + row actions (entryactions.go).
-	"envkey/client/CREATE_ENTRY":     {kind: actionClient},
-	"envkey/client/UPDATE_ENTRY":     {kind: actionClient},
-	"envkey/client/REMOVE_ENTRY":     {kind: actionClient},
-	"envkey/client/CREATE_ENTRY_ROW": {kind: actionClient},
-	"envkey/client/UPDATE_ENTRY_ROW": {kind: actionClient},
-	"envkey/client/REMOVE_ENTRY_ROW": {kind: actionClient},
+	"envkey/client/CREATE_ENTRY":       {kind: actionClient},
+	"envkey/client/UPDATE_ENTRY":       {kind: actionClient},
+	"envkey/client/REMOVE_ENTRY":       {kind: actionClient},
+	"envkey/client/CREATE_ENTRY_ROW":   {kind: actionClient},
+	"envkey/client/UPDATE_ENTRY_ROW":   {kind: actionClient},
+	"envkey/client/REMOVE_ENTRY_ROW":   {kind: actionClient},
+	"envkey/client/IMPORT_ENVIRONMENT": {kind: actionClient},
+	"envkey/client/REVERT_ENVIRONMENT": {kind: actionClient},
+	// Device security (deviceactions.go).
+	"envkey/client/SET_DEVICE_PASSPHRASE":   {kind: actionClient},
+	"envkey/client/CLEAR_DEVICE_PASSPHRASE": {kind: actionClient},
+	"envkey/client/SET_DEVICE_LOCKOUT":      {kind: actionClient},
+	"envkey/client/CLEAR_DEVICE_LOCKOUT":    {kind: actionClient},
+	"envkey/client/UNLOCK_DEVICE":           {kind: actionClient},
+	"envkey/client/LOCK_DEVICE":             {kind: actionClient},
+	"envkey/client/INIT_DEVICE":             {kind: actionClient},
+	"envkey/client/FORGET_DEVICE":           {kind: actionAsync},
+	// Misc offline tier (clientactions.go).
+	"envkey/client/INTEGRATIONS_VANTA_RESET_EXTERNAL_AUTH": {kind: actionClient},
+	"envkey/client/RESET_V1_UPGRADE":                       {kind: actionClient},
+	"envkey/client/DECRYPT_ORG_ARCHIVE":                    {kind: actionClient},
+	// RENAME_GROUP: unregistered in the TS core but a plain graph POST on the
+	// API (api/net.ts:1280); the UI dispatches it, so answer it honestly.
+	"envkey/api/RENAME_GROUP": {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	// CLOUD_BILLING_CHECK_V1_PENDING_UPGRADE: hostAction, unauthenticated
+	// (billing.ts:159-171) with status producers.
+	"envkey/api/CLOUD_BILLING_CHECK_V1_PENDING_UPGRADE": {kind: actionAsync, loggableType: "hostAction", unauthenticated: true},
 }
 
 func decodeRequestBody(raw []byte) (map[string]any, error) {
@@ -258,11 +279,30 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	}()
 	defer store.mu.Unlock()
 
+	unlockedNow := false
 	if locked, _ := store.proc["locked"].(bool); locked {
-		writeJSON(w, http.StatusForbidden, map[string]any{
-			"error": "Error: EnvKey is LOCKED. Can only receive UNLOCK_DEVICE, INIT_DEVICE, or LOAD_RECOVERY_KEY actions.",
-		})
-		return
+		// server.ts:458-500 locked-device special cases: UNLOCK_DEVICE
+		// decrypts the wrapped key; INIT_DEVICE force-reinitializes it
+		// (initReduxStore(true)); everything else stays 403.
+		switch actionType {
+		case actionUnlockDevice:
+			if err := store.unlockDevice(asString(payload["passphrase"])); err != nil {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error()})
+				return
+			}
+			unlockedNow = true
+		case actionInitDevice:
+			if err := store.initDeviceKey(""); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+				return
+			}
+			unlockedNow = true
+		default:
+			writeJSON(w, http.StatusForbidden, map[string]any{
+				"error": "Error: EnvKey is LOCKED. Can only receive UNLOCK_DEVICE, INIT_DEVICE, or LOAD_RECOVERY_KEY actions.",
+			})
+			return
+		}
 	}
 
 	if _, ok := recordedActionSubset[actionType]; !ok {
@@ -274,7 +314,13 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	}
 	spec := recordedActionSubset[actionType]
 
-	beforeRaw, err := deepCopyJSON(store.snapshot(clientID, accountID))
+	// server.ts:529 initialClientState: a device unlocked by this very request
+	// diffs against Client.lockedState, so the UI's locked screen converges to
+	// the full state through the response diffs.
+	beforeRaw, err := deepCopyJSON(lockedSnapshot(store))
+	if !unlockedNow {
+		beforeRaw, err = deepCopyJSON(store.snapshot(clientID, accountID))
+	}
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Error: Redux store is not defined."})
 		return
@@ -319,12 +365,59 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	case actionSignOut:
 		store.signOut(accountID, clientID, payload, client, s.api)
 		resultAction = successAction(actionType, action, nil)
+	case actionSetDevicePassphrase:
+		actionErr = store.setDevicePassphrase(payload, now)
+		resultAction = action
+	case actionClearDevicePassphrase:
+		actionErr = store.clearDevicePassphrase(now)
+		resultAction = action
+	case actionSetDeviceLockout:
+		store.setDeviceLockout(payload)
+		resultAction = action
+	case actionClearDeviceLockout:
+		store.clearDeviceLockout()
+		resultAction = action
+	case actionInitDevice:
+		store.initDeviceProducer(now)
+		resultAction = action
+	case actionUnlockDevice:
+		// Already unlocked (the locked path ran above): producer only.
+		store.proc["unlockedAt"] = now
+		resultAction = action
+	case actionLockDevice:
+		// server.ts:520 LOCK_DEVICE special case: 422 without a passphrase,
+		// then the response is Client.lockedState, not the diff envelope.
+		if requires, _ := store.proc["requiresPassphrase"].(bool); !requires {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+				"error": "Error: Cannot lock device if no passphrase set.",
+			})
+			return
+		}
+		if err := store.lockDeviceLocked(); err != nil {
+			actionErr = err
+			break
+		}
+		s.persister.notify()
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "state": lockedSnapshot(store)})
+		return
+	case actionForgetDevice:
+		store.forgetDevice(accountID, clientID, payload, client, s.api)
+		resultAction = successAction(actionType, action, nil)
 	case actionCreateEntry, actionUpdateEntry, actionRemoveEntry:
 		actionErr = store.entryAction(accountID, actionType, payload, now)
 		resultAction = action
 	case actionCreateEntryRow, actionUpdateEntryRow, actionRemoveEntryRow:
 		actionErr = store.rowAction(accountID, actionType, payload, now)
 		resultAction = action
+	case actionImportEnvironment:
+		actionErr = store.importEnvironment(accountID, payload, now)
+		resultAction = action
+	case actionRevertEnvironment:
+		actionErr = store.revertEnvironment(accountID, payload, now)
+		resultAction = action
+	case actionDecryptOrgArchive:
+		successPayload, actionErr = store.decryptOrgArchive(accountID, payload)
+		resultAction = successAction(actionType, action, successPayload)
 	default:
 		if spec.kind == actionClient {
 			fn := stateOnlyActions[actionType]
@@ -439,8 +532,8 @@ func (s *stateStore) updateEntryVal(accountID string, payload map[string]any, no
 	if entryKey == "" {
 		return errors.New("invalid UPDATE_ENTRY_VAL payload")
 	}
-	return s.envUpdate(accountID, actionUpdateEntryVal, payload, now, func(variables map[string]any) {
-		variables[entryKey] = update
+	return s.envUpdate(accountID, actionUpdateEntryVal, payload, now, func(env map[string]any) {
+		asMap(env["variables"])[entryKey] = update
 	})
 }
 
@@ -448,7 +541,7 @@ func (s *stateStore) updateEntryVal(accountID string, payload map[string]any, no
 // updateFn to the pending env's variables, recompute inherits, diff, drop
 // overwritten pending edits, re-diff, and queue {diffs, reverse}. Shared by
 // UPDATE_ENTRY_VAL and CREATE/UPDATE/REMOVE_ENTRY (handlers/envs.ts:60-83).
-func (s *stateStore) envUpdate(accountID, actionType string, payload map[string]any, now int64, apply func(variables map[string]any)) error {
+func (s *stateStore) envUpdate(accountID, actionType string, payload map[string]any, now int64, update func(env map[string]any)) error {
 	acct := s.ensureAccount(accountID)
 	if acct == nil {
 		return errors.New("account state missing")
@@ -473,13 +566,11 @@ func (s *stateStore) envUpdate(accountID, actionType string, payload map[string]
 		return err
 	}
 	updatedMap := asMap(updated)
-	variables := asMap(updatedMap["variables"])
-	if variables == nil {
-		variables = map[string]any{}
-		updatedMap["variables"] = variables
+	if asMap(updatedMap["variables"]) == nil {
+		updatedMap["variables"] = map[string]any{}
 	}
-	apply(variables)
-	updatedMap["inherits"] = inheritsForVariables(variables)
+	update(updatedMap)
+	updatedMap["inherits"] = inheritsForVariables(asMap(updatedMap["variables"]))
 
 	diffs := createPatch(base, updatedMap)
 	if len(diffs) == 0 {
@@ -528,7 +619,10 @@ func (s *stateStore) envUpdate(accountID, actionType string, payload map[string]
 			return err
 		}
 		updatedMap, _ = cloned.(map[string]any)
-		apply(asMap(updatedMap["variables"]))
+		if asMap(updatedMap["variables"]) == nil {
+			updatedMap["variables"] = map[string]any{}
+		}
+		update(updatedMap)
 		updatedMap["inherits"] = inheritsForVariables(asMap(updatedMap["variables"]))
 		diffs = createPatch(base, updatedMap)
 	}
@@ -557,6 +651,11 @@ func (s *stateStore) envUpdate(accountID, actionType string, payload map[string]
 			"entryKeys":     keys,
 			"pendingAt":     now,
 		},
+	}
+	if actionType == actionRevertEnvironment {
+		// envUpdateAction carries the target version on revert payloads
+		// (updates.ts:105-116); undefined for every other action is dropped.
+		asMap(pending["payload"])["revert"] = payload["version"]
 	}
 	acct["pendingEnvUpdates"] = append(kept, pending)
 	acct["pendingEnvsUpdatedAt"] = now
