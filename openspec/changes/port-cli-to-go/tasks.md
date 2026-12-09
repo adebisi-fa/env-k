@@ -58,7 +58,7 @@ full remaining gap: the UI dispatches 132 action types, the Go core answers 108 
 
 ## Workflow follow-up
 
-- Task count: 28 tasks in this change (19 original + tasks 3.5/3.6/4.4/4.5 from the browser-access amendment + the 5 UI-action-surface tasks from section 7). 22 are complete; 3.6 (core service install) is deferred and unchecked, and section 7 (41 UI actions still answered 501 — graphProposer/crypto/device-security/import-export; 7.1-7.2 done) is recorded follow-up.
+- Task count: 28 tasks in this change (19 original + tasks 3.5/3.6/4.4/4.5 from the browser-access amendment + the 5 UI-action-surface tasks from section 7). 22 are complete; 3.6 (core service install) is deferred and unchecked, and section 7 (35 UI actions still answered 501 — all gated on the key-set engine (7.3a) or browser/server flows; 7.1-7.2 + device/offline/session tiers done) is recorded follow-up.
 - Verify the change (`openspec verify-change port-cli-to-go`) against the specs, then archive after review.
 - If archive-time review wants the static-binary property under `cli-tool-install`, re-slice that requirement from `cli-commands` during archive.
 - Follow-on change `web-access-core` (stacked on this branch after cluster 4): Origin allowlist, Host check, CORS/PNA preflight, WebSocket origin policy, UI de-bridging (file dialogs, log/error bridge), and service install. Browser access ships there, not here.
