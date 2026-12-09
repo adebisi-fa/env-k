@@ -7,10 +7,10 @@
 # Overrides:
 #   ENVKEY_CLI_BASE_URL    release download root, containing cli-v<version>/
 #                          (default: the fork's GitHub Releases)
-#   ENVKEY_CLI_VERSION     pin a version explicitly (skips the pointer fetch)
-#   ENVKEY_CLI_VERSION_URL version-pointer URL (default:
-#                          https://env-k.dev/cli-version.txt, written by the
-#                          release workflow — never hand-edited)
+#   ENVKEY_CLI_VERSION     pin a version explicitly (skips version resolution)
+#   ENVKEY_CLI_VERSION_URL URL of a plain-text version string, for mirrors and
+#                          hermetic tests (default: resolve the newest cli-v*
+#                          release from the GitHub Releases API)
 #
 # Verification is mandatory: the tarball signature is checked with the fork
 # minisign key BEFORE anything is extracted. A missing minisign, a missing
@@ -22,7 +22,7 @@ set -e
 # Fork key: signs every envk release artifact. Keep in sync with
 # minisign-fork.pub at the repository root.
 FORK_MINISIGN_PUBKEY=RWQRY45/0xIMW3fXl1/FMObUEpz52SoCyJp2+bwGEBcsddlnPu12gnpk
-DEFAULT_VERSION_URL=https://env-k.dev/cli-version.txt
+RELEASES_API="https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100"
 DEFAULT_BASE_URL=https://github.com/adebisi-fa/env-k/releases/download
 
 PLATFORM=
@@ -94,19 +94,26 @@ else
   echo "Using custom base URL $BASE_URL"
 fi
 
-# Set Version: an explicit pin wins, otherwise ask the published pointer. The
-# pointer is a plain text file written by the release workflow, so the version
-# is never baked into this script and cannot go stale here. Resolution happens
-# before download; the signature check on the downloaded artifact is what
-# actually establishes trust, so an unauthenticated pointer adds no risk.
+# Set Version: an explicit pin wins, otherwise ask GitHub which cli-v* release
+# is newest — the release list is the pointer, so nothing has to be regenerated
+# or pushed when a release lands. Resolution happens before download; the
+# signature check on the downloaded artifact is what actually establishes
+# trust, so an unauthenticated lookup adds no risk.
 if [ -n "${ENVKEY_CLI_VERSION}" ]; then
   VERSION=$ENVKEY_CLI_VERSION
   echo "Using custom version $VERSION"
 else
-  VERSION_URL=${ENVKEY_CLI_VERSION_URL:-$DEFAULT_VERSION_URL}
-  VERSION=$(curl -fsSL "$VERSION_URL" 2> /dev/null | tr -d '[:space:]')
+  if [ -n "${ENVKEY_CLI_VERSION_URL}" ]; then
+    VERSION=$(curl -fsSL "$ENVKEY_CLI_VERSION_URL" 2> /dev/null | tr -d '[:space:]')
+    SRC=$ENVKEY_CLI_VERSION_URL
+  else
+    VERSION=$(curl -fsSL "$RELEASES_API" 2> /dev/null |
+      grep -o '"tag_name":[[:space:]]*"cli-v[0-9][^"]*"' |
+      head -1 | sed 's/.*"cli-v\([^"]*\)".*/\1/')
+    SRC=the GitHub releases list
+  fi
   if [ -z "$VERSION" ]; then
-    echo "Error: could not determine the latest version from $VERSION_URL." >&2
+    echo "Error: could not determine the latest version from $SRC." >&2
     echo "Pass it explicitly: ENVKEY_CLI_VERSION=<version> bash install.sh" >&2
     exit 1
   fi

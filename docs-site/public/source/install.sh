@@ -8,10 +8,10 @@
 # Overrides:
 #   ENVK_SOURCE_BASE_URL  release download root, containing source-v<version>/
 #                         (default: the fork's GitHub Releases)
-#   ENVK_SOURCE_VERSION     pin a version explicitly (skips the pointer fetch)
-#   ENVK_SOURCE_VERSION_URL version-pointer URL (default:
-#                           https://env-k.dev/source-version.txt, written by the
-#                           release workflow — never hand-edited)
+#   ENVK_SOURCE_VERSION     pin a version explicitly (skips version resolution)
+#   ENVK_SOURCE_VERSION_URL URL of a plain-text version string, for mirrors and
+#                           hermetic tests (default: resolve the newest source-v*
+#                           release from the GitHub Releases API)
 #
 # Verification is mandatory (minisign required, fail closed). Trust policy
 # matches the desktop's download path: the pinned version may be signed by the
@@ -26,7 +26,7 @@ UPSTREAM_MINISIGN_PUBKEY=RWQ5lgVbbidOxaoIEsqZjbI6hHdS5Ri/SrDk9rNFFgiQZ4COuk6Li2H
 # verified with the upstream key. Everything else must carry the fork key.
 # Keep in sync with releases/envkeysource/envkeysource-version.txt.
 PINNED_VERSION=2.4.3
-DEFAULT_VERSION_URL=https://env-k.dev/source-version.txt
+RELEASES_API="https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100"
 DEFAULT_BASE_URL=https://github.com/adebisi-fa/env-k/releases/download
 
 PLATFORM=
@@ -68,7 +68,17 @@ esac
 
 BASE_URL=${ENVK_SOURCE_BASE_URL:-$DEFAULT_BASE_URL}
 BASE_URL=${BASE_URL%/}
-VERSION=${ENVK_SOURCE_VERSION:-$(curl -fsSL "${ENVK_SOURCE_VERSION_URL:-$DEFAULT_VERSION_URL}" 2> /dev/null | tr -d '[:space:]')}
+# The release list is the pointer: newest source-v* tag wins, nothing to
+# regenerate or push. The signature check on the artifact establishes trust.
+if [ -n "${ENVK_SOURCE_VERSION}" ]; then
+  VERSION=$ENVK_SOURCE_VERSION
+elif [ -n "${ENVK_SOURCE_VERSION_URL}" ]; then
+  VERSION=$(curl -fsSL "$ENVK_SOURCE_VERSION_URL" 2> /dev/null | tr -d '[:space:]')
+else
+  VERSION=$(curl -fsSL "$RELEASES_API" 2> /dev/null |
+    grep -o '"tag_name":[[:space:]]*"source-v[0-9][^"]*"' |
+    head -1 | sed 's/.*"source-v\([^"]*\)".*/\1/')
+fi
 if [ -z "$VERSION" ]; then
   echo "Error: could not determine the latest version. Pass ENVK_SOURCE_VERSION=<version>." >&2
   exit 1

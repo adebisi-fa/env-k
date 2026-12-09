@@ -24,7 +24,7 @@ not by the number.
 
 `source-v*` releases the fork's own `envk-source`, built from
 `public/sdks/envkey-source`. It is a normal component now — fork semver, fork
-signing key, pointer file — with one retained exception: the installer still
+signing key, release pipeline — with one retained exception: the installer still
 accepts the **upstream** minisign key for version 2.4.3, the last upstream-built
 artifact, because people already have those bytes installed. Everything else
 must carry the fork key. The crypto corpus in that module is what makes a
@@ -64,22 +64,23 @@ the artifact rather than comparing text files:
 - **Source** — `version.Version` is stamped the same way and `build_source.sh`
   runs the built binary before signing; the crypto corpus runs before the build.
 
-## The two generated pointers
+## Resolving "latest" before any binary runs
 
-Some readers run before a binary exists to ask, so they read a file. Both are
-written by the release workflow and pushed to main — nobody edits them by hand:
+Some readers act before a binary exists to ask, so they cannot call
+`--version`. They resolve the newest `<component>-v*` release from the GitHub
+releases list — the release list is the pointer, so publishing a release is the
+only write and nothing has to be regenerated, committed or pushed afterwards:
 
-| File | Read by | Why it cannot be `--version` |
-| --- | --- | --- |
-| `releases/cli/cli-version.txt` | desktop (`include_str!` in `cli_install.rs`), server upgrade notifications (`stack-constants.ts`) | compilation cannot execute the thing it is compiling |
-| `docs-site/public/cli-version.txt`, `docs-site/public/server-version.txt` | `https://env-k.dev/<artifact>/install.sh` | `curl | bash` runs before any binary is installed |
+| Reader | How it resolves latest |
+| --- | --- |
+| `https://env-k.dev/<artifact>/install.sh` | queries the releases API for the newest matching tag prefix; `ENVKEY_CLI_VERSION` / `ENVK_SERVER_VERSION` / `ENVK_SOURCE_VERSION` still pin explicitly, and `*_VERSION_URL` points the lookup at a mirror for hermetic tests |
+| desktop (`include_str!` of `releases/cli/cli-version.txt` in `cli_install.rs`) | `desktop-release.yml` rewrites that file from the releases list before bundling; the committed copy is a dev fallback only — a desktop release requires a published CLI release |
 
-The installer resolves its default from the pointer
-(`https://env-k.dev/cli-version.txt`); `ENVKEY_CLI_VERSION` /
-`ENVK_SERVER_VERSION` still pin explicitly. The pointer is fetched
-unauthenticated, which adds no risk: the minisign check on the downloaded
-artifact is what establishes trust, and a wrong pointer yields a 404 or a
-rejected signature, never an unverified install.
+The lookup is unauthenticated, which adds no risk: the minisign check on the
+downloaded artifact is what establishes trust, and a wrong answer yields a 404
+or a rejected signature, never an unverified install. (`stack-constants.ts`
+still names version files for upstream's infra tooling; nothing in the fork
+reads them.)
 
 `docs-site/public/source/install.sh` keeps its pinned version inline on purpose
 — that pin is a trust anchor (only the pinned version may be signed by the
@@ -90,5 +91,6 @@ upstream key), not a "latest" pointer.
 1. Add a `var version` (Go) or config field, defaulting to `dev`.
 2. Stamp it in the build script with `-ldflags -X` from the tag.
 3. Add the tag-vs-binary check to the release workflow.
-4. If anything must know the version before the binary runs, have the release
-   workflow write a pointer file — do not add a hand-edited constant.
+4. If anything must know the version before the binary runs, resolve it from
+   the releases list by tag prefix — do not add a hand-edited constant or a
+   pointer file the release has to push back to main.

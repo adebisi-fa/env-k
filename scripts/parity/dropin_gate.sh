@@ -126,7 +126,7 @@ fi
 [ -f "$ARTIFACT_DIR/$ARTIFACT.minisig" ] || die "missing $ARTIFACT_DIR/$ARTIFACT.minisig (unsigned artifacts are refused by the installer)"
 cp "$ARTIFACT_DIR/$ARTIFACT" "$ARTIFACT_DIR/$ARTIFACT.minisig" "$MIRROR/cli-v$VERSION/"
 cp "$REPO/docs-site/public/cli/install.sh" "$MIRROR/install.sh"
-cp "$REPO/docs-site/public/cli-version.txt" "$MIRROR/cli-version.txt"
+printf '%s\n' "$VERSION" > "$MIRROR/cli-version.txt"
 sha256sum "$MIRROR/cli-v$VERSION/$ARTIFACT" "$MIRROR/cli-v$VERSION/$ARTIFACT.minisig" >"$OUT/artifact.sha256"
 
 # The oracle CLI bundle (same build the parity harness uses).

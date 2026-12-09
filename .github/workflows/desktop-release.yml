@@ -113,6 +113,20 @@ jobs:
         with:
           go-version: '1.27.x'
           cache-dependency-path: public/app/client/cli/go.sum
+      # The desktop embeds the CLI version at compile time (include_str! of
+      # releases/cli/cli-version.txt). Refresh it from the releases list — the
+      # committed copy is a dev fallback; a desktop release must bundle a
+      # published CLI, so no match is a hard stop.
+      - name: Resolve embedded CLI version from releases
+        run: |
+          set -euo pipefail
+          v=$(curl -fsSL "https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100" |
+            grep -o '"tag_name":[[:space:]]*"cli-v[0-9][^"]*"' |
+            head -1 | sed 's/.*"cli-v\([^"]*\)".*/\1/')
+          [ -n "$v" ] || { echo "::error::no cli-v* release found — publish the CLI before releasing the desktop"; exit 1; }
+          printf '%s\n' "$v" > releases/cli/cli-version.txt
+          echo "desktop bundles CLI ${v}"
+
       # The CLI sidecar is the Go build (task 5.2): no upstream tarball, no pin.
       - name: Build Go CLI sidecar (CGO-free)
         run: scripts/release/build_sidecar.sh "${{ matrix.target }}"

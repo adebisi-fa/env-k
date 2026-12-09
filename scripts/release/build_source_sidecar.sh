@@ -4,8 +4,8 @@
 #
 # Usage: scripts/release/build_source_sidecar.sh [target-triple] [version]
 #   Default target:  host triple reported by rustc.
-#   Default version: docs-site/public/source-version.txt, the pointer the
-#                    source-release workflow generates.
+#   Default version: the newest source-v* release on GitHub — the release list
+#                    is the pointer, so nothing is committed or pushed.
 #
 # Output: src-tauri/binaries/envk-source-<target-triple>[.exe] (gitignored),
 # the name tauri.conf.json's externalBin `binaries/envk-source` requires.
@@ -35,8 +35,10 @@ esac
 
 command -v go >/dev/null || { echo "build_source_sidecar: go is required" >&2; exit 1; }
 
-VERSION=${2:-$(tr -d '[:space:]' < "$REPO_ROOT/docs-site/public/source-version.txt")}
-[ -n "$VERSION" ] || { echo "build_source_sidecar: no version (pass one or fill the pointer)" >&2; exit 1; }
+VERSION=${2:-$(curl -fsSL "https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100" 2> /dev/null |
+  grep -o '"tag_name":[[:space:]]*"source-v[0-9][^"]*"' |
+  head -1 | sed 's/.*"source-v\([^"]*\)".*/\1/')}
+[ -n "$VERSION" ] || { echo "build_source_sidecar: no source-v* release found; pass a version explicitly" >&2; exit 1; }
 
 OUT="$BIN_DIR/envk-source-$TARGET$EXE"
 mkdir -p "$BIN_DIR"

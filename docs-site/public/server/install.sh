@@ -7,10 +7,10 @@
 # Overrides:
 #   ENVK_SERVER_BASE_URL   release download root, containing server-v<version>/
 #                          (default: the fork's GitHub Releases)
-#   ENVK_SERVER_VERSION    pin a version explicitly (skips the pointer fetch)
-#   ENVK_SERVER_VERSION_URL version-pointer URL (default:
-#                          https://env-k.dev/server-version.txt, written by the
-#                          release workflow — never hand-edited)
+#   ENVK_SERVER_VERSION    pin a version explicitly (skips version resolution)
+#   ENVK_SERVER_VERSION_URL URL of a plain-text version string, for mirrors and
+#                          hermetic tests (default: resolve the newest server-v*
+#                          release from the GitHub Releases API)
 #   INSTALL_DIR            install target directory (default: /opt/envk-server)
 #
 # Verification is mandatory: the tarball signature is checked with the server
@@ -25,7 +25,7 @@ set -e
 # Server key: signs every envk-server release artifact. Keep in sync with
 # minisign-server.pub at the repository root.
 SERVER_MINISIGN_PUBKEY=RWTf9lsdjEYnFf405Af4EEVw7Y1gvbNcyUiM/F3wkWuNwI+VO3IpZ/TU
-DEFAULT_VERSION_URL=https://env-k.dev/server-version.txt
+RELEASES_API="https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100"
 DEFAULT_BASE_URL=https://github.com/adebisi-fa/env-k/releases/download
 
 PLATFORM=
@@ -68,7 +68,17 @@ esac
 
 BASE_URL=${ENVK_SERVER_BASE_URL:-$DEFAULT_BASE_URL}
 BASE_URL=${BASE_URL%/}
-VERSION=${ENVK_SERVER_VERSION:-$(curl -fsSL "${ENVK_SERVER_VERSION_URL:-$DEFAULT_VERSION_URL}" 2> /dev/null | tr -d '[:space:]')}
+# The release list is the pointer: newest server-v* tag wins, nothing to
+# regenerate or push. The signature check on the artifact establishes trust.
+if [ -n "${ENVK_SERVER_VERSION}" ]; then
+  VERSION=$ENVK_SERVER_VERSION
+elif [ -n "${ENVK_SERVER_VERSION_URL}" ]; then
+  VERSION=$(curl -fsSL "$ENVK_SERVER_VERSION_URL" 2> /dev/null | tr -d '[:space:]')
+else
+  VERSION=$(curl -fsSL "$RELEASES_API" 2> /dev/null |
+    grep -o '"tag_name":[[:space:]]*"server-v[0-9][^"]*"' |
+    head -1 | sed 's/.*"server-v\([^"]*\)".*/\1/')
+fi
 if [ -z "$VERSION" ]; then
   echo "Error: could not determine the latest version. Pass ENVK_SERVER_VERSION=<version>." >&2
   exit 1
