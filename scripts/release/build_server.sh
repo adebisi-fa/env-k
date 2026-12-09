@@ -74,7 +74,13 @@ done
 )
 
 (cd "$STAGE" && mv $TARBALLS SHA256SUMS "$OUT_DIR/")
-[ -n "$MINISIGN_SECRET_KEY" ] && (cd "$STAGE" && mv $TARBALLS.minisig "$OUT_DIR/") || true
+# Append .minisig per element — "$TARBALLS.minisig" would suffix only the last
+# word and re-move the already-moved bare tarballs.
+if [ -n "$MINISIGN_SECRET_KEY" ]; then
+  sigs=()
+  for t in $TARBALLS; do sigs+=("$t.minisig"); done
+  (cd "$STAGE" && mv "${sigs[@]}" "$OUT_DIR/")
+fi
 
 if [ -n "$MINISIGN_SECRET_KEY" ]; then
   echo "signed artifacts verified with:"
