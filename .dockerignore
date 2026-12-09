@@ -19,3 +19,6 @@ public/app/client/electron
 **/*.minisig
 **/*.map
 *.pub
+# ...except the verification keys the release-pull Dockerfiles COPY (Dockerfile.server/web).
+!minisign-server.pub
+!minisign-fork.pub
