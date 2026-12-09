@@ -5,9 +5,12 @@
 # Canonical copy: served at https://env-k.dev/cli/install.sh
 #
 # Overrides:
-#   ENVKEY_CLI_BASE_URL  release download root, containing cli-v<version>/
-#                        (default: the fork's GitHub Releases)
-#   ENVKEY_CLI_VERSION   release version (default: 2.5.0, the current fork line)
+#   ENVKEY_CLI_BASE_URL    release download root, containing cli-v<version>/
+#                          (default: the fork's GitHub Releases)
+#   ENVKEY_CLI_VERSION     pin a version explicitly (skips the pointer fetch)
+#   ENVKEY_CLI_VERSION_URL version-pointer URL (default:
+#                          https://env-k.dev/cli-version.txt, written by the
+#                          release workflow — never hand-edited)
 #
 # Verification is mandatory: the tarball signature is checked with the fork
 # minisign key BEFORE anything is extracted. A missing minisign, a missing
@@ -19,8 +22,7 @@ set -e
 # Fork key: signs every envk release artifact. Keep in sync with
 # minisign-fork.pub at the repository root.
 FORK_MINISIGN_PUBKEY=RWQRY45/0xIMW3fXl1/FMObUEpz52SoCyJp2+bwGEBcsddlnPu12gnpk
-# Keep in sync with coreproc.CLIVersion: release tags are cli-v<version>.
-DEFAULT_VERSION=2.5.0
+DEFAULT_VERSION_URL=https://env-k.dev/cli-version.txt
 DEFAULT_BASE_URL=https://github.com/adebisi-fa/env-k/releases/download
 
 PLATFORM=
@@ -92,12 +94,22 @@ else
   echo "Using custom base URL $BASE_URL"
 fi
 
-# Set Version
-if [ -z "${ENVKEY_CLI_VERSION}" ]; then
-  VERSION=$DEFAULT_VERSION
-else
+# Set Version: an explicit pin wins, otherwise ask the published pointer. The
+# pointer is a plain text file written by the release workflow, so the version
+# is never baked into this script and cannot go stale here. Resolution happens
+# before download; the signature check on the downloaded artifact is what
+# actually establishes trust, so an unauthenticated pointer adds no risk.
+if [ -n "${ENVKEY_CLI_VERSION}" ]; then
   VERSION=$ENVKEY_CLI_VERSION
   echo "Using custom version $VERSION"
+else
+  VERSION_URL=${ENVKEY_CLI_VERSION_URL:-$DEFAULT_VERSION_URL}
+  VERSION=$(curl -fsSL "$VERSION_URL" 2> /dev/null | tr -d '[:space:]')
+  if [ -z "$VERSION" ]; then
+    echo "Error: could not determine the latest version from $VERSION_URL." >&2
+    echo "Pass it explicitly: ENVKEY_CLI_VERSION=<version> bash install.sh" >&2
+    exit 1
+  fi
 fi
 case "$VERSION" in
   ''|*[!0-9A-Za-z.+-]*)

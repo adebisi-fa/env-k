@@ -5,10 +5,13 @@
 # Canonical copy: served at https://env-k.dev/server/install.sh
 #
 # Overrides:
-#   ENVK_SERVER_BASE_URL  release download root, containing server-v<version>/
-#                         (default: the fork's GitHub Releases)
-#   ENVK_SERVER_VERSION   release version (default: 2.5.0, the current fork line)
-#   INSTALL_DIR           install target directory (default: /opt/envk-server)
+#   ENVK_SERVER_BASE_URL   release download root, containing server-v<version>/
+#                          (default: the fork's GitHub Releases)
+#   ENVK_SERVER_VERSION    pin a version explicitly (skips the pointer fetch)
+#   ENVK_SERVER_VERSION_URL version-pointer URL (default:
+#                          https://env-k.dev/server-version.txt, written by the
+#                          release workflow — never hand-edited)
+#   INSTALL_DIR            install target directory (default: /opt/envk-server)
 #
 # Verification is mandatory: the tarball signature is checked with the server
 # minisign key BEFORE anything is extracted. A missing minisign, a missing
@@ -22,8 +25,7 @@ set -e
 # Server key: signs every envk-server release artifact. Keep in sync with
 # minisign-server.pub at the repository root.
 SERVER_MINISIGN_PUBKEY=RWTf9lsdjEYnFf405Af4EEVw7Y1gvbNcyUiM/F3wkWuNwI+VO3IpZ/TU
-# Keep in sync with the server-v* release line.
-DEFAULT_VERSION=2.5.0
+DEFAULT_VERSION_URL=https://env-k.dev/server-version.txt
 DEFAULT_BASE_URL=https://github.com/adebisi-fa/env-k/releases/download
 
 PLATFORM=
@@ -66,7 +68,11 @@ esac
 
 BASE_URL=${ENVK_SERVER_BASE_URL:-$DEFAULT_BASE_URL}
 BASE_URL=${BASE_URL%/}
-VERSION=${ENVK_SERVER_VERSION:-$DEFAULT_VERSION}
+VERSION=${ENVK_SERVER_VERSION:-$(curl -fsSL "${ENVK_SERVER_VERSION_URL:-$DEFAULT_VERSION_URL}" 2> /dev/null | tr -d '[:space:]')}
+if [ -z "$VERSION" ]; then
+  echo "Error: could not determine the latest version. Pass ENVK_SERVER_VERSION=<version>." >&2
+  exit 1
+fi
 case "$VERSION" in
   ''|*[!0-9A-Za-z.+-]*)
     echo "Error: invalid version '$VERSION'." >&2

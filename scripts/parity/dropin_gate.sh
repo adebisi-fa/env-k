@@ -126,6 +126,7 @@ fi
 [ -f "$ARTIFACT_DIR/$ARTIFACT.minisig" ] || die "missing $ARTIFACT_DIR/$ARTIFACT.minisig (unsigned artifacts are refused by the installer)"
 cp "$ARTIFACT_DIR/$ARTIFACT" "$ARTIFACT_DIR/$ARTIFACT.minisig" "$MIRROR/cli-v$VERSION/"
 cp "$REPO/docs-site/public/cli/install.sh" "$MIRROR/install.sh"
+cp "$REPO/docs-site/public/cli-version.txt" "$MIRROR/cli-version.txt"
 sha256sum "$MIRROR/cli-v$VERSION/$ARTIFACT" "$MIRROR/cli-v$VERSION/$ARTIFACT.minisig" >"$OUT/artifact.sha256"
 
 # The oracle CLI bundle (same build the parity harness uses).
@@ -288,7 +289,7 @@ for _ in $(seq 1 50); do
   docker exec "$CONTAINER" curl -fsS "$BASE_URL/install.sh" >/dev/null 2>&1 && break
   sleep 0.2
 done
-docker exec "$CONTAINER" sh -c "curl -fsSL $BASE_URL/install.sh | ENVKEY_CLI_BASE_URL=$BASE_URL bash" \
+docker exec "$CONTAINER" sh -c "curl -fsSL $BASE_URL/install.sh | ENVKEY_CLI_BASE_URL=$BASE_URL ENVKEY_CLI_VERSION_URL=$BASE_URL/cli-version.txt bash" \
   >"$OUT/install.log" 2>&1 || { tail -30 "$OUT/install.log" >&2; die "installer failed"; }
 
 echo "dropin_gate: asserting the installed executables"

@@ -44,7 +44,7 @@ for target in $TARGETS; do
   (
     cd "$PKG_DIR"
     CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
-      go build -trimpath -ldflags "-s -w" -o "$build_dir/$bin_name" .
+      go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "$build_dir/$bin_name" .
   )
 
   # Archive from the build dir so the binary sits at the archive root.

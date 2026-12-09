@@ -34,6 +34,12 @@ import (
 	"github.com/envkey/envkey/public/app/server/internal/socket"
 )
 
+// version is the release stamp, injected at build time with
+// -ldflags "-X main.version=<version>" (scripts/release/build_server.sh).
+// Nothing else declares a server version: the tag is the input, the artifact's
+// --version is the proof.
+var version = "dev"
+
 // graphActions are the ported graph actions, reachable both on their own and
 // inside a BULK_GRAPH_ACTION.
 var graphActions = map[string]graphaction.Handler{
@@ -113,6 +119,15 @@ func init() {
 }
 
 func main() {
+	// --version is the release gate's proof: the workflow builds with
+	// -ldflags -X main.version=<tag> and refuses to publish unless the artifact
+	// reports the tag it was cut from. Handled before flag parsing so it works
+	// without a database, like `migrate`.
+	if len(os.Args) > 1 && (os.Args[1] == "-version" || os.Args[1] == "--version") {
+		fmt.Println(version)
+		return
+	}
+
 	if len(os.Args) > 1 && os.Args[1] == "migrate" {
 		pool, err := db.Open()
 		if err != nil {
@@ -156,7 +171,7 @@ func main() {
 	}()
 
 	addr := fmt.Sprintf(":%d", *port)
-	log.Printf("envk-server listening on %s", addr)
+	log.Printf("envk-server %s listening on %s", version, addr)
 	if err := http.ListenAndServe(addr, server.Handler(pool, env, routes)); err != nil {
 		log.Fatal(err)
 	}

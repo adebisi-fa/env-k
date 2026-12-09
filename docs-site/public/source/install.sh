@@ -114,7 +114,6 @@ if [ "$PLATFORM" = 'windows' ]; then
   mkdir -p "$HOME/bin"
   mv -f "$TMP_DIR/extract/$BINARY" "$HOME/bin/"
   cp -f "$HOME/bin/$BINARY" "$HOME/bin/$ALIAS"
-  INSTALL_DIR=$HOME/bin
   echo "envk-source is installed in $HOME/bin (envkey-source.exe is a copy, not a symlink)"
 else
   if sudo -n true 2> /dev/null; then
@@ -124,7 +123,6 @@ else
     mv -f "$TMP_DIR/extract/$BINARY" /usr/local/bin/
     ln -sfn "$BINARY" "/usr/local/bin/$ALIAS"
   fi
-  INSTALL_DIR=/usr/local/bin
   echo "envk-source is installed in /usr/local/bin (envkey-source is a compat symlink)"
 fi
 
