@@ -404,12 +404,13 @@ envk_<ver>_<os>_<arch>.tar.gz
 envk_<ver>_<os>_<arch>.tar.gz.minisig
 ```
 
-**Version.** `<ver>` is `coreproc.CLIVersion` in
-`internal/coreproc/client.go` (2.5.0, frozen for TS-oracle parity; the
-fork-line bump is a separate, deferred decision). That literal is the single
-source: the script parses it and stamps it with
-`-ldflags -X .../internal/coreproc.CLIVersion=<ver>`, and the release workflow
-refuses a `cli-v<ver>` tag that disagrees with it.
+**Version.** `<ver>` comes from the `cli-v<ver>` tag: the workflow passes it as
+`--version`, the script stamps it with
+`-ldflags -X .../internal/coreproc.CLIVersion=<ver>`, and the release fails
+unless the built binary's `--version` prints it. The literal in
+`internal/coreproc/client.go` (2.5.0) is only the default for a manual
+`--print-version` / local build, never the release's source of truth. See
+[docs/versioning.md](../../../../docs/versioning.md).
 
 **Build/sign locally** (fork key at `~/.minisign-envk/envk-fork.sec`, mode
 0600, empty passphrase — never commit or copy it into the repo):

@@ -76,7 +76,7 @@ Once the first `cli-v*` release is published, install with:
 curl -fsSL https://env-k.dev/cli/install.sh | bash
 ```
 
-The installer requires [minisign](https://jedisct1.github.io/minisign/) and verifies the tarball against the fork key (`minisign-fork.pub`, key id `5B0C12D37F8E6311`) before extracting anything. It installs `envk` and creates the `envkey` alias next to it (a symlink, or a copy on git-bash). `ENVKEY_CLI_VERSION` and `ENVKEY_CLI_BASE_URL` override the version and the release download root.
+The installer requires [minisign](https://jedisct1.github.io/minisign/) and verifies the tarball against the fork key (`minisign-fork.pub`, key id `5B0C12D37F8E6311`) before extracting anything. It installs `envk` and creates the `envkey` alias next to it (a symlink, or a copy on git-bash). The version defaults to the published pointer (`https://env-k.dev/cli-version.txt`, written by the release workflow); `ENVKEY_CLI_VERSION` pins explicitly and `ENVKEY_CLI_BASE_URL` overrides the release download root.
 
 > [!WARNING]
 > **TBD fork releases:** no `cli-v*` release has been published yet (no tag has been pushed), so the default URLs 404 today. Until the first release is published, either [build the Go CLI from source](public/app/client/cli/README.md#build--run--test) or use the final upstream release of `envkey-desktop` from [envkey/envkey releases](https://github.com/envkey/envkey/releases) (frozen — upstream is no longer releasing).

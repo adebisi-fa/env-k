@@ -1,0 +1,87 @@
+# Versioning
+
+One version is typed by a human per release: the tag. Everything else is
+derived, and the proof is the built artifact.
+
+## Tags
+
+Each component releases on its own cadence with a prefixed tag:
+
+| Tag | Component | Workflow | Artifact |
+| --- | --- | --- | --- |
+| `cli-v<X.Y.Z>` | `envk` CLI + core process | `cli-release.yml` | `envk_<ver>_<os>_<arch>.tar.gz` |
+| `server-v<X.Y.Z>` | `envk-server` API server | `server-release.yml` | `envk-server_<ver>_<os>_<arch>.tar.gz` |
+| `desktop-v<X.Y.Z>` | desktop app bundles | `desktop-release.yml` | installer bundles |
+| `source-v<X.Y.Z>` | `envk-source` re-host | manual | `envk-source_<ver>_<os>_<arch>.tar.gz` |
+
+No bare `v*` tags: with four components shipping from one repo, an unprefixed
+tag says nothing about what it releases.
+
+Semver is per component and owned by the fork. The CLI's line started at
+upstream's 2.5.0 for continuity; the fork decides what is major, minor or patch
+from here. Wire compatibility is enforced by the protocol and the parity gates,
+not by the number.
+
+`source-v*` is the exception: while the bytes are re-hosted upstream artifacts,
+the tag mirrors the upstream version, because renumbering identical bytes would
+break hash and signature continuity. A fork-built `envk-source` switches to
+fork semver.
+
+## The release flow
+
+```bash
+# code lands through a PR as usual — no version bump needed
+gh pr merge --squash
+
+# the tag is the release command
+git checkout main && git pull
+git tag cli-v2.5.1 && git push origin cli-v2.5.1
+```
+
+The workflow strips the prefix (`cli-v2.5.1` → `2.5.1`), stamps it into the
+binary with `-ldflags -X`, builds, signs, and publishes. Nothing publishes on
+merge to main.
+
+## The gate: the artifact proves its version
+
+A tag can never publish bytes that claim something else, because the check runs
+the artifact rather than comparing text files:
+
+- **CLI** — `scripts/release/build_cli_artifacts.sh` stamps
+  `coreproc.CLIVersion` and runs every built binary; the linux leg of
+  `cli-release.yml` re-runs the packaged artifact and fails unless
+  `envk --version` prints the tag's version.
+- **Server** — `main.version` is injected the same way; `server-release.yml`
+  extracts the linux tarball and fails unless `envk-server --version` matches
+  the tag.
+- **Desktop** — Tauri needs the version before bundling, so the workflow writes
+  the tag into `tauri.conf.json` instead of a source constant.
+
+## The two generated pointers
+
+Some readers run before a binary exists to ask, so they read a file. Both are
+written by the release workflow and pushed to main — nobody edits them by hand:
+
+| File | Read by | Why it cannot be `--version` |
+| --- | --- | --- |
+| `releases/cli/cli-version.txt` | desktop (`include_str!` in `cli_install.rs`), server upgrade notifications (`stack-constants.ts`) | compilation cannot execute the thing it is compiling |
+| `docs-site/public/cli-version.txt`, `docs-site/public/server-version.txt` | `https://env-k.dev/<artifact>/install.sh` | `curl | bash` runs before any binary is installed |
+
+The installer resolves its default from the pointer
+(`https://env-k.dev/cli-version.txt`); `ENVKEY_CLI_VERSION` /
+`ENVK_SERVER_VERSION` still pin explicitly. The pointer is fetched
+unauthenticated, which adds no risk: the minisign check on the downloaded
+artifact is what establishes trust, and a wrong pointer yields a 404 or a
+rejected signature, never an unverified install.
+
+`docs-site/public/source/install.sh` keeps its pinned version inline on purpose
+— that pin is a trust anchor (only the pinned version may be signed by the
+upstream key), not a "latest" pointer.
+
+## Adding a component
+
+1. Add a `var version` (Go) or config field, defaulting to `dev`.
+2. Stamp it in the build script with `-ldflags -X` from the tag.
+3. Add the tag-vs-binary check to the release workflow.
+4. If anything must know the version before the binary runs, have the release
+   workflow write a pointer file — do not add a hand-edited constant.
