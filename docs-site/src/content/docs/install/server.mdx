@@ -55,7 +55,8 @@ with the env as fallback; an explicit flag wins. `SMTP_TRANSPORT_JSON` and
 `DATABASE_CREDENTIALS_JSON` stay one-line JSON in the environment, while the
 CLI exposes their fields flattened (`-smtp-user`, `-database-password`, …).
 Flags that carry secrets are visible in `ps`; prefer the env form on shared
-hosts. `envk-server migrate` accepts the `-database-*` flags.
+hosts. `envk-server migrate` accepts the `-database-*` flags. The full table
+and precedence rules live in the [API server reference](/reference/server/).
 
 <Aside type="note" title="No relay?">
   Without `SMTP_TRANSPORT_JSON` the server boots with email disabled and logs

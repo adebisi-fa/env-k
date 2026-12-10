@@ -1,0 +1,130 @@
+---
+title: API server
+description: Flags, environment variables, JSON settings, and defaults for envk-server.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+`envk-server` is the self-hosted Go API: HTTP, WebSocket, MySQL access, audit
+logs, and optional web UI serving. It never sees plaintext environment values;
+clients decrypt locally.
+
+The environment remains the container/compose contract. The flags exist for
+bare binaries, service units, and one-off overrides. An explicit flag wins over
+the environment; an unset flag inherits it.
+
+## Flags and environment
+
+### Listeners and UI
+
+| Flag | Environment | Default | Description |
+| --- | --- | --- | --- |
+| `-port <n>` | — | `3000` | HTTP listener (`/action`, `/fetch`, `/health`, `/db-health`). |
+| `-socket-port <n>` | `SOCKET_PORT` | `3002` | WebSocket listener. The proxy must forward `Upgrade`/`Connection`. |
+| `-ui-dist <path>` | `ENVK_UI_DIST` | empty | Serve a web UI bundle at `/ui/`. The container image sets `/usr/share/envk-ui`. |
+
+### Runtime
+
+| Flag | Environment | Default | Description |
+| --- | --- | --- | --- |
+| `-node-env <name>` | `NODE_ENV` | `development` | Runtime environment label. |
+| `-community-auth-hash <hash>` | `COMMUNITY_AUTH_HASH` | empty | sha256 of the shared registration phrase; empty disables the gate. |
+| `-deployment-tag <tag>` | `DEPLOYMENT_TAG` | empty | Label echoed in logs and session payloads. |
+| `-email-token-expiration-ms <n>` | `EMAIL_TOKEN_EXPIRATION_MS` | `86400000` | Verification-token lifetime. |
+| `-failover-signing-pubkey <key>` | `FAILOVER_SIGNING_PUBKEY` | empty | Base64 ed25519 key for failover-proxy-signed `/fetch` requests. |
+| `-sender-email <address>` | `SENDER_EMAIL` | empty | `From:` address for transactional email. Required when SMTP is configured. |
+
+### Database
+
+| Flag | Environment | Default | Description |
+| --- | --- | --- | --- |
+| `-database-uri <uri>` | `DATABASE_URI` | empty | `mysql://user:pass@host:port/db`. Conflicts with component flags. |
+| `-database-host <host>` | `DATABASE_HOST` | empty | MySQL host. |
+| `-database-port <port>` | `DATABASE_PORT` | `3306` at dial time | MySQL port. |
+| `-database-name <name>` | `DATABASE_NAME` | empty | Database name. |
+| `-database-user <user>` | `DATABASE_CREDENTIALS_JSON` → `user` | empty | Overrides the JSON user. |
+| `-database-password <pass>` | `DATABASE_CREDENTIALS_JSON` → `password` | empty | Overrides the JSON password. |
+
+`DATABASE_CREDENTIALS_JSON` is the env form:
+`{"user":"envkey","password":"…"}`. Without it, `DATABASE_URI` supplies the
+credentials. `-database-uri` cannot be combined with
+`-database-host`/`-database-port`/`-database-name`; the command exits 1.
+
+Compose's `DATABASE_USER` / `DATABASE_PASSWORD` are compose inputs used to
+build `DATABASE_URI`; the bare server does not read them.
+
+### SMTP
+
+| Flag | Environment | Default | Description |
+| --- | --- | --- | --- |
+| `-smtp-host <host>` | `SMTP_TRANSPORT_JSON` → `host` | empty | SMTP host. |
+| `-smtp-port <n>` | `SMTP_TRANSPORT_JSON` → `port` | `587` | SMTP port. |
+| `-smtp-secure` | `SMTP_TRANSPORT_JSON` → `secure` | `false` | Implicit TLS from connect, typically port 465. |
+| `-smtp-user <user>` | `SMTP_TRANSPORT_JSON` → `auth.user` | empty | SMTP user. |
+| `-smtp-pass <pass>` | `SMTP_TRANSPORT_JSON` → `auth.pass` | empty | SMTP password. |
+| `-smtp-tls-reject-unauthorized` | `SMTP_TRANSPORT_JSON` → `tls.rejectUnauthorized` | `true` | Verify the relay certificate. Use `=false` for self-signed relays. |
+
+`SMTP_TRANSPORT_JSON` stays one line in the environment:
+
+```bash
+SMTP_TRANSPORT_JSON={"host":"smtp.example.com","port":587,"secure":false,"auth":{"user":"envk@example.com","pass":"secret"}}
+SENDER_EMAIL=envk@example.com
+```
+
+Empty SMTP config disables email; in `NODE_ENV=development` the server logs
+messages instead. Invalid JSON, missing `host`, missing `auth.user`, or SMTP
+without `SENDER_EMAIL` fails at startup.
+
+## Precedence
+
+1. Explicit flag (`-database-host`, `-smtp-port`, …).
+2. Environment value (`DATABASE_HOST`, `SMTP_TRANSPORT_JSON`, …).
+3. Built-in default.
+
+Flat SMTP and database flags override only the field they name. A JSON value
+still supplies everything else:
+
+```bash
+# Keep host/user/password from the JSON; change only the port
+envk-server -smtp-port 465 -smtp-secure
+```
+
+## Migrations
+
+The same binary runs migrations:
+
+```bash
+envk-server migrate -database-uri 'mysql://user:pass@db:3306/envkey'
+envk-server migrate -database-host db -database-name envkey \
+  -database-user envkey -database-password secret
+```
+
+Without flags, `migrate` reads the same `DATABASE_*` environment as the server.
+
+## Files and ports
+
+| Item | Default |
+| --- | --- |
+| HTTP | `:3000` |
+| WebSocket | `:3002` |
+| UI directory | `ENVK_UI_DIST`, container image uses `/usr/share/envk-ui` |
+| Database schema | Existing MySQL `objects` schema; migrations are the only DDL path |
+
+<Aside type="caution" title="Secrets in argv">
+  `-database-uri`, `-database-password`, and `-smtp-pass` are visible in `ps`
+  and service definitions. Prefer environment variables or a 0600 environment
+  file on shared hosts. The container and compose path uses env only.
+</Aside>
+
+## Examples
+
+```bash
+envk-server -port 3000 -socket-port 3002 \
+  -database-uri 'mysql://envkey:pass@db:3306/envkey' \
+  -community-auth-hash "$(printf '%s' 'phrase' | sha256sum | cut -d' ' -f1)" \
+  -node-env production
+
+envk-server -database-uri 'mysql://envkey:pass@db:3306/envkey' \
+  -smtp-host smtp.example.com -smtp-user envk@example.com -smtp-pass secret \
+  -sender-email envk@example.com
+```

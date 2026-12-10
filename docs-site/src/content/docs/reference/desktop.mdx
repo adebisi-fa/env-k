@@ -1,0 +1,76 @@
+---
+title: Desktop app
+description: Runtime behavior, developer environment overrides, and paths for the envk desktop app.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+The desktop app is an optional Tauri wrapper around the same UI. It has no
+user-facing CLI flags: launch it, and it starts or adopts the local
+[core process](/reference/core/) and installs the CLI/source tools on first
+launch.
+
+## Core process
+
+The desktop starts the core with:
+
+```bash
+envk core start --auth-mode ua
+```
+
+`ua` is explicit because its webview authenticates with the `EnvKey-Client`
+User-Agent. Browser-hosted sessions use token mode through
+`--allowed-origins`; see [Core process](/reference/core/).
+
+The core is spawned with a cleared environment plus an allowlist. Most shell
+variables are deliberately not inherited.
+
+## Environment
+
+These are developer/test overrides, not a supported operator interface.
+
+| Variable | Used for |
+| --- | --- |
+| `ENVK_UPDATER_FEED_URL` | Override the updater feed endpoint (normally the published `latest.json`). Intended for local feed tests. |
+| `ENVK_UPDATER_CHECK_INTERVAL_SECS` | Shorten the updater check cadence (production default is 10 minutes). |
+| `ENVK_RELEASES_BASE_URL` | Override the release download root used by the desktop's CLI/source installer. |
+| `ENVK_CANDIDATE_DIRS` | Debug builds only: override the CLI candidate search directories. |
+| `ENVK_BRIDGE_SMOKE` | Dev-only dialog smoke trigger. |
+
+## Sidecar environment
+
+The desktop passes this allowlist to the `envk-cli` sidecar:
+
+| Variable | Purpose |
+| --- | --- |
+| `LOG_REQUESTS` | Set to `1` for TS-parity request logging. |
+| `HOME`, `USERPROFILE` | Home resolution; the desktop fails closed if neither is set. |
+| `APPDATA` | Windows config root. |
+| `XDG_CONFIG_HOME`, `XDG_DATA_HOME` | Linux/macOS config and data roots. |
+| `SSL_CERT_FILE`, `SSL_CERT_DIR` | Debug builds only: local parity stack CA. |
+
+## Updates
+
+- The app checks for updates on a 10-minute interval.
+- The feed is the published GitHub Releases `latest.json`
+  (`https://github.com/adebisi-fa/env-k/releases/latest/download/latest.json`).
+- macOS and Windows bundles are unsigned in the current cut; Linux and Windows
+  installers are published alongside the macOS disk image and updater archive.
+- macOS arm64 is not built in this cut; the x86_64 disk image is.
+
+## First launch
+
+The desktop installs `envk` and `envk-source` into `~/bin` (with
+`envkey`/`envkey-source` aliases) when they are missing, then uses the bundled
+sidecars as the fallback. The CLI and source installers verify release
+signatures before installing.
+
+## What is not configurable
+
+- There are no port, config-directory, or data-directory flags.
+- The core port set is fixed except for the `ENVK_CORE_PROC_*` sandbox
+  overrides.
+- The UI does not read build-time environment variables.
+
+For the browser-hosted equivalent, see [Web UI](/reference/web-ui/) and
+[Web UI hosting](/install/web-hosting/).

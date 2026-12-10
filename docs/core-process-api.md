@@ -348,6 +348,8 @@ Both routes go through the one auth middleware. In `ua` mode the User-Agent toke
 
 ### Auth modes (task 4.4)
 
+User-facing flags and env: https://env-k.dev/reference/core/.
+
 Startup configuration selects the request-auth mode via `ENVK_CORE_AUTH_MODE`
 or the `--auth-mode` flag on `core start`/`serve`/`restart`/`install-service`
 (the flag wins); one middleware serves both:

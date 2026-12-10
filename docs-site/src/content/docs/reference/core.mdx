@@ -1,0 +1,120 @@
+---
+title: Core process
+description: Flags, environment variables, auth modes, ports, and service behavior for the local envk core.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+The core process is a local daemon shipped inside the `envk` binary. It holds
+the device key, sessions, graph cache, and client-side crypto, and serves the
+CLI, desktop UI, and browser UI over loopback. It is not a separate download.
+
+The CLI and desktop start it; `envk core ...` manages it.
+
+## Commands and flags
+
+| Command | Flags | Description |
+| --- | --- | --- |
+| `core start` | `--auth-mode`, `--allowed-origins`, `--inline` | Adopt a compatible running core, replace an older one, or spawn `core serve` and wait for `/alive`. |
+| `core restart` | `--auth-mode`, `--allowed-origins` | Stop the running core and spawn a new one with the resolved settings. |
+| `core serve` | `--auth-mode`, `--allowed-origins` | Hidden: the process that owns the listeners. Spawned by `core start`/`restart`. |
+| `core stop` | — | Stop the running core. |
+| `core status` | — | Report whether the core is running. |
+| `core token` | — | Print the keyring-backed pairing token for token-mode clients. |
+| `core rotate-token` | — | Replace the pairing secret; previously issued browser tokens stop working. |
+| `core install-service` | `--auth-mode` | Install a per-user systemd unit or launchd LaunchAgent that runs `core serve` at boot/login. |
+| `core uninstall-service` | — | Remove the service. |
+
+`--auth-mode` is persistent on `envk core`, so it is accepted by the service
+commands too. `--allowed-origins` exists only on `start`, `restart`, and
+`serve`.
+
+## Flags
+
+| Flag | Environment | Default | Description |
+| --- | --- | --- | --- |
+| `--auth-mode <ua\|token>` | `ENVK_CORE_AUTH_MODE` | `token` | Request-auth mode. `token` is the browser seam; `ua` is the desktop/legacy User-Agent contract. |
+| `--allowed-origins <list>` | `ENVK_CORE_ALLOWED_ORIGINS` | empty | Comma-separated browser origins. Values are lowercased, paths and trailing slashes are dropped, and a missing scheme defaults to https. |
+| `--inline` | — | off | `core start` only: run in the current process. |
+
+## Environment
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `ENVK_CORE_AUTH_MODE` | `token` | Auth mode when the flag is absent. |
+| `ENVK_CORE_ALLOWED_ORIGINS` | empty | Browser origin allowlist when the flag is absent. Invalid env entries are dropped; invalid flag values fail startup. |
+| `ENVK_CORE_PROC_MAIN_PORT` | `19047` | Main HTTP listener. |
+| `ENVK_CORE_PROC_WS_PORT` | `19048` | WebSocket listener. |
+| `ENVK_CORE_PROC_STATUS_PORT` | `19049` | Status listener. |
+| `XDG_CONFIG_HOME` / `APPDATA` / `HOME` | OS defaults | Locate the device key and state. |
+| `XDG_RUNTIME_DIR` / `DBUS_SESSION_BUS_ADDRESS` | session defaults | Linux service install checks; an explicitly empty runtime dir is an error. |
+
+The three port overrides are intended for sandboxed tests, not production.
+
+## Auth modes
+
+| Mode | HTTP credential | WebSocket | `/stop` | `/alive` |
+| --- | --- | --- | --- | --- |
+| `token` (default) | `Authorization: Bearer <token>`, or the local `EnvKey-Client` UA token | `?token=` or bearer | authenticated | open |
+| `ua` | `EnvKey-Client\|<tag>\|<token>` on protected routes | UA header | open (TS parity) | open |
+
+In `token` mode browser requests also need an allowlisted `Origin`; the Host,
+CORS/PNA, and token-rate-limit guards apply. The local CLI and desktop present
+the UA token, which skips the origin guard because browsers cannot set
+`User-Agent`.
+
+`--allowed-origins` examples:
+
+```bash
+envk core start --allowed-origins envk.example.com
+# -> https://envk.example.com
+
+envk core start --allowed-origins localhost:5173,http://localhost:8080
+# -> https://localhost:5173, http://localhost:8080
+```
+
+`envk core token` prints the pairing value. The device key itself is never
+printed.
+
+## Files and service
+
+| Path | Description |
+| --- | --- |
+| `$XDG_CONFIG_HOME/envkey` (Linux), `~/Library/Preferences/envkey` (macOS), `%APPDATA%\envkey\Config` (Windows) | Device key and state. |
+| `~/.envkey/logs/core.log` | Core stdout/stderr and UI log batches. |
+| `~/.config/systemd/user/envk-core.service` | Linux service unit from `core install-service`. |
+| `~/Library/LaunchAgents/dev.envk.core.plist` | macOS LaunchAgent from `core install-service`. |
+
+`core install-service` pins the resolved `--auth-mode` in the unit/plist.
+**It does not persist `--allowed-origins` or `ENVK_CORE_ALLOWED_ORIGINS`** — a
+browser-facing service needs that value supplied through the service manager
+(for example a systemd drop-in with `Environment=`), not only the install
+shell.
+
+Linux boot start without a login also needs lingering:
+
+```bash
+sudo loginctl enable-linger "$USER"
+```
+
+## Examples
+
+```bash
+# Default: token mode, browser access needs an allowlisted origin
+envk core start --allowed-origins https://envk.example.com
+
+# Desktop/legacy contract
+envk core start --auth-mode ua
+
+# Print the pairing token for the web UI
+envk core token
+
+# Rotate it; old browser sessions must re-pair
+envk core rotate-token
+```
+
+<Aside type="note" title="One core, one mode">
+  All clients share one core per user and port set. Start it in the mode the
+  primary surface needs. The desktop starts it with `ua`; the browser path uses
+  `token`.
+</Aside>

@@ -154,7 +154,8 @@ All three listeners bind **127.0.0.1 only** (ledger ruling; deliberate
 fail-closed improvement over the TS server, which binds all interfaces and
 leaves `/alive`/`/stop` exposed).
 
-**Auth modes (task 4.4).** `ENVK_CORE_AUTH_MODE` or `--auth-mode` on
+**Auth modes (task 4.4).** The user-facing flag/env reference is at
+https://env-k.dev/reference/cli/ and https://env-k.dev/reference/core/. `ENVK_CORE_AUTH_MODE` or `--auth-mode` on
 `core start`/`serve`/`restart`/`install-service` selects `token` (default,
 the browser seam) or `ua` (the desktop/2.5.0 `EnvKey-Client|envk|<token>`
 User-Agent contract, exact parity). One middleware serves both: in `ua` mode

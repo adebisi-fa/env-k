@@ -1,0 +1,98 @@
+---
+title: Configuration overview
+description: Flags, environment variables, defaults, and files for every envk component.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Every envk component has a narrow job and a small configuration surface. This
+section is the canonical list of what each one accepts; install and quickstart
+pages link here instead of repeating the tables.
+
+## Resolution order
+
+For the CLI, core process, and `envk-source`, an explicit flag wins over the
+environment, which wins over a file or built-in default.
+
+The API server follows the same rule with one addition: the two structured
+settings stay single JSON values in the environment
+(`SMTP_TRANSPORT_JSON`, `DATABASE_CREDENTIALS_JSON`), while the server CLI
+exposes the same fields flattened (`-smtp-host`, `-database-user`, …). A flat
+flag overrides the matching JSON field; unset flags inherit the JSON.
+
+## Components at a glance
+
+| Component | Entry point | Release tag | Flags | Environment |
+| --- | --- | --- | --- | --- |
+| CLI | `envk` | `cli-v*` | Global + per-command | Core, config-home, output mode |
+| Core process | `envk core serve` | `cli-v*` | Auth mode, allowed origins | Auth mode, origins, three ports |
+| API server | `envk-server` | `server-v*` | Full flag set | Full env set + two JSON values |
+| Runtime fetcher | `envk-source` | `source-v*` | Full flag set | `ENVKEY` + shell bookkeeping |
+| Desktop app | native app | `desktop-v*` | None | Updater/install overrides (mostly dev) |
+| Web UI | static bundle | `web-ui-v*` | None | None |
+
+## Shared ports
+
+| Listener | Default | Override |
+| --- | --- | --- |
+| Core HTTP | `19047` | `ENVK_CORE_PROC_MAIN_PORT` |
+| Core WebSocket | `19048` | `ENVK_CORE_PROC_WS_PORT` |
+| Core status | `19049` | `ENVK_CORE_PROC_STATUS_PORT` |
+| API HTTP | `3000` | `-port` (no env) |
+| API WebSocket | `3002` | `-socket-port` / `SOCKET_PORT` |
+
+All core listeners bind `127.0.0.1` only. The API server binds `:3000` and
+`:3002` unless a reverse proxy or container mapping puts it behind loopback.
+
+## Shared paths
+
+| Path | Used by |
+| --- | --- |
+| `$XDG_CONFIG_HOME/envkey` (Linux), `~/Library/Preferences/envkey` (macOS), `%APPDATA%\envkey\Config` (Windows) | CLI/core device key and state |
+| `~/.envkey/logs/core.log` | Core process log |
+| `~/.envkey/cache` | `envk-source` disk cache default |
+| `~/.envkey/apps/<appId>.env` | `envk-source` local-key config |
+| `~/.config/systemd/user/envk-core.service` | `core install-service` (Linux) |
+| `~/Library/LaunchAgents/dev.envk.core.plist` | `core install-service` (macOS) |
+
+## Installer environment
+
+The install scripts take the same shape: a base URL, an explicit version, and a
+plain-text version URL for mirrors.
+
+| Installer | Base URL | Pin | Version URL |
+| --- | --- | --- | --- |
+| CLI | `ENVKEY_CLI_BASE_URL` | `ENVKEY_CLI_VERSION` | `ENVKEY_CLI_VERSION_URL` |
+| Server | `ENVK_SERVER_BASE_URL` | `ENVK_SERVER_VERSION` | `ENVK_SERVER_VERSION_URL` |
+| Source | `ENVK_SOURCE_BASE_URL` | `ENVK_SOURCE_VERSION` | `ENVK_SOURCE_VERSION_URL` |
+| Web UI | `ENVK_WEB_UI_BASE_URL` | `ENVK_WEB_UI_VERSION` | `ENVK_WEB_UI_VERSION_URL` |
+
+The desktop app has no installer script; its updater and install overrides are
+covered in [Desktop](/reference/desktop/).
+
+## What is not configurable
+
+- The web UI has no flags or environment variables. It pairs at runtime with a
+  core process; the core owns the allowlist and token.
+- The desktop app exposes no user-facing CLI flags. Its environment overrides
+  exist for development and tests.
+- MySQL has no separate component config. The API server's `DATABASE_*`
+  settings are the only connection surface.
+- The TypeScript parity oracle is a development fixture. It is not part of a
+  deployment.
+
+## Component pages
+
+- [CLI (`envk`)](/reference/cli/)
+- [Core process](/reference/core/)
+- [API server (`envk-server`)](/reference/server/)
+- [Runtime fetcher (`envk-source`)](/reference/source/)
+- [Desktop app](/reference/desktop/)
+- [Web UI](/reference/web-ui/)
+
+<Aside type="note" title="Source of truth">
+  Flags are checked against the binaries by
+  `scripts/reference_check.sh`. Environment names are read from the same
+  source trees; update this section when adding a setting, not only the
+  quickstart page.
+</Aside>

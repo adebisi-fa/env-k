@@ -1,0 +1,126 @@
+---
+title: Runtime fetcher
+description: Flags, ENVKEY discovery, output formats, and cache behavior for envk-source.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+`envk-source` is the runtime/CI fetcher. It reads an envkey, calls the API's
+`/fetch`, decrypts locally, and prints or injects environment variables. It
+does not use the core process. The `envkey-source` name remains as a
+compatibility alias, and the language SDKs wrap the same fetch/decrypt path.
+
+## Flags
+
+### Output
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--json` | off | Print JSON. |
+| `--yaml` | off | Print YAML. |
+| `--dot-env` | off | Print `.env` format. |
+| `--pam` | off | Print `/etc/environment`-compatible lines for PAM. |
+| `--resolve-envkey` | off | Hidden: print the resolved envkey value. |
+| `--version`, `-v` | — | Print the version. |
+| `--help`, `-h` | — | Help. |
+
+### Source and watch
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--watch`, `-w` | off | Re-run the command when the environment changes. |
+| `--on-reload <cmd>`, `-r` | — | Command to run on reload. |
+| `--only <list>` | — | With `-w`/`-r`, reload only when these variables change. |
+| `--throttle <ms>` | `5000` | Minimum delay between reloads. |
+| `--rolling` | off | Rolling reloads across connected processes with `-w`/`-r`. |
+| `--rolling-pct <pct>` | `25` | Minimum percentage reloaded per rolling batch. |
+| `--env-file <path>` | — | Explicit path to an `ENVKEY`-containing `.env` file. |
+
+### Shell integration
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--hook <shell>` | — | Print the shell hook that syncs on directory change. |
+| `--unset` | off | Print the commands that unset EnvKey variables. |
+| `--force`, `-f` | off | Overwrite existing variables / `.env` entries. |
+| `--ignore-missing` | off | Exit 0 when no `ENVKEY` or `.envkey` is found. |
+
+### Cache and daemon
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--cache`, `-c` | off | Keep an encrypted disk cache for offline use. |
+| `--cache-dir <path>` | `$HOME/.envkey/cache` | Cache directory. |
+| `--mem-cache`, `-m` | off | Keep the in-memory cache current for zero-latency reads. |
+| `--kill` | off | Stop the watcher daemon. |
+| `--daemon` | off | Hidden: internal daemon mode. |
+| `--dev` | off | Hidden: use the local development host. |
+
+### Diagnostics
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--verbose` | off | Verbose output. |
+| `--timeout <seconds>` | `20` | HTTP request timeout. |
+| `--retries <n>` | `3` | Request retries. |
+| `--retry-backoff <factor>` | `1` | Backoff factor: `factor * 2^(retries-1)`. |
+| `--client-name <name>` | `envkey-source` | Client name recorded by the API. |
+| `--client-version <ver>` | binary version | Client version recorded by the API. |
+
+Any positional arguments after the flags are the command to execute:
+
+```bash
+envk-source -- node server.js
+```
+
+## Environment and discovery
+
+| Variable | Description |
+| --- | --- |
+| `ENVKEY` | The envkey to fetch. Highest precedence. |
+| `__ENVKEY_LOADED` | Shell bookkeeping: variables already loaded. |
+| `__ENVKEY_UPDATED` | Shell bookkeeping: variables updated by a reload. |
+| `HOME` | Base for the default cache and log paths. |
+
+Lookup order for the envkey:
+
+1. The `ENVKEY` environment variable.
+2. `--env-file <path>`.
+3. A `.env` file in the current or a parent directory.
+4. A `.envkey` app config in the current or a parent directory, plus
+   `~/.envkey/apps/<appId>.env` for local keys.
+5. `~/.env`.
+
+The closest file wins; a `.env` found at the same depth as a `.envkey` takes
+precedence.
+
+## Cache and logs
+
+- Disk cache: `$HOME/.envkey/cache` unless `--cache-dir` is set.
+- Client logs: `~/.envkey/logs`.
+- Cache files are encrypted; `--cache` is opt-in.
+
+## Examples
+
+```bash
+# Load into the current shell
+eval "$(envk-source)"
+
+# Machine output
+envk-source --json | jq -r 'to_entries[] | "\(.key)=\(.value)"'
+
+# Run a child process with the variables
+envk-source -- node server.js
+
+# Reload a service when the environment changes
+envk-source --watch --on-reload 'systemctl reload my-app'
+
+# Print the shell hook (add to .zshrc/.bashrc)
+envk-source --hook zsh
+```
+
+<Aside type="note" title="Aliases and SDKs">
+  The installed `envkey-source` alias behaves identically. Node, Python, Go,
+  Ruby, and PHP SDKs call the same API and decrypt locally; they do not add
+  their own flags or environment variables.
+</Aside>

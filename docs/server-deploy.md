@@ -22,6 +22,8 @@ sha256sum -c SHA256SUMS --ignore-missing
 
 ## Environment
 
+Canonical flag/env reference: https://env-k.dev/reference/server/.
+
 Identical to the TS server: `NODE_ENV`, `COMMUNITY_AUTH_HASH`,
 `DATABASE_HOST/PORT/NAME/CREDENTIALS_JSON` (or a `mysql://user:pass@host:port/db`
 `DATABASE_URI`), `DEPLOYMENT_TAG`, `EMAIL_TOKEN_EXPIRATION_MS`, `SOCKET_PORT`.

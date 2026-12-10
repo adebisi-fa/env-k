@@ -36,7 +36,8 @@ The GHCR images are built in CI from the `server-v*` / `web-ui-v*` release
 artifacts, minisign-verified during the image build — pulling an image is
 trusting a signature, not a build. Pin with `SERVER_VERSION=2.5.0` /
 `UI_VERSION=1.0.0` in `.env` (they set both the image tag and the build arg);
-`.env.example` ships those keys defaulted to `latest`.
+`.env.example` ships those keys defaulted to `latest`. The full component
+surface is in the [Configuration reference](/reference/).
 `--build` rebuilds locally from the same verified artifacts when you cannot
 or do not want to pull.
 

@@ -1,0 +1,59 @@
+---
+title: Web UI
+description: Runtime pairing, storage, and hosting facts for the envk web UI.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+The web UI is a static bundle (HTML + JS + fonts). It has **no flags and no
+environment variables**. Everything it needs at runtime is entered in the
+pairing form or held by the local core process.
+
+## Pairing
+
+The UI runs in browser mode when it is not inside the desktop shell. Each
+operator pairs once per browser session:
+
+1. Start the core in token mode (the default) with the UI's exact origin
+   allowlisted:
+
+   ```bash
+   envk core start --allowed-origins envk.example.com
+   # or: ENVK_CORE_ALLOWED_ORIGINS=envk.example.com envk core start
+   ```
+
+2. Print the pairing token:
+
+   ```bash
+   envk core token
+   ```
+
+3. Paste it into the pairing form.
+
+The core is the security boundary: it accepts the token only from an
+allowlisted origin, pins the Host, answers CORS/PNA preflight for those
+origins, and rate-limits bad tokens. See [Core process](/reference/core/) for
+the mode and allowlist details.
+
+## Storage
+
+| Key | Storage | Contents |
+| --- | --- | --- |
+| `envk-core-pairing-token` | `sessionStorage` | Core bearer token; cleared when the browser session ends. |
+| `localUiState` | `localStorage` | Local UI preferences/state, not secrets. |
+
+The token is never written to `localStorage`. Rotating it on the core
+(`envk core rotate-token`) invalidates old sessions; re-pair to continue.
+
+## Hosting
+
+- Any static host works; the bundle ships SPA rewrites and cache headers.
+- The server image can also serve the same bundle at `/ui/`, one origin for API
+  and UI.
+- Build/deploy details are in [Web UI hosting](/install/web-hosting/) and
+  [Docker](/install/docker/).
+
+<Aside type="note" title="No desktop required">
+  The browser path is the primary management surface. The desktop app is an
+  optional wrapper around the same UI and core.
+</Aside>

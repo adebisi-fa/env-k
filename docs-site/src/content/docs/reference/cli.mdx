@@ -1,0 +1,218 @@
+---
+title: CLI
+description: Global flags, core flags, command flags, environment variables, and paths for the envk CLI.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+`envk` is the Go CLI. It drives the local [core process](/reference/core/) for
+signed-in work and also hosts that core. Global flags apply to every command;
+command flags follow the subcommand. `envk <command> --help` is authoritative
+at runtime.
+
+## Global flags
+
+| Flag | Environment | Default | Description |
+| --- | --- | --- | --- |
+| `--json` | — | off | Output JSON on success and disable interactive prompts. |
+| `--json-pretty` | — | off | Same as `--json`, indented for readability. |
+| `--json-path <path>` | — | — | Filter `--json` output, e.g. `apps[0].name`. Does not enable auto mode by itself. |
+| `--account <email>` | — | device default | Select the account by email. |
+| `--org <name>` | — | — | Select the organization when the account belongs to more than one. |
+| `--cli-envkey <key>` | `CLI_ENVKEY` | — | **Unsupported in this build.** Setting it errors before any command runs. |
+| `--version`, `-v` | — | — | Print the bare CLI version. The desktop shell parses this line. |
+| `--help`, `-h` | — | — | Help for the command. |
+
+Auto mode (machine output) is enabled by `--json`, `--json-pretty`,
+`--cli-envkey`, or `CLI_ENVKEY`. A bare `--json-path` does not enable it.
+
+## Core flags
+
+`--auth-mode` is persistent on `envk core`; `--allowed-origins` is available on
+the commands that start the core.
+
+| Flag | Environment | Default | Description |
+| --- | --- | --- | --- |
+| `--auth-mode <ua\|token>` | `ENVK_CORE_AUTH_MODE` | `token` | Request-auth mode for the core. `ua` is the desktop/legacy User-Agent contract. |
+| `--allowed-origins <list>` | `ENVK_CORE_ALLOWED_ORIGINS` | empty | Comma-separated browser origins. Scheme optional; missing scheme defaults to https. |
+| `--inline` | — | off | `core start` only: run the core in the current process instead of spawning a detached child. |
+
+See [Core process](/reference/core/) for mode semantics, ports, and service
+installation.
+
+## Environment
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `CLI_ENVKEY` | — | CLI-key auth from the TS era. **Unsupported**: errors before any command. |
+| `ENVK_CORE_AUTH_MODE` | `token` | Core auth mode when `--auth-mode` is absent. |
+| `ENVK_CORE_ALLOWED_ORIGINS` | empty | Browser origin allowlist when `--allowed-origins` is absent. |
+| `ENVK_CORE_PROC_MAIN_PORT` | `19047` | Core HTTP port. |
+| `ENVK_CORE_PROC_WS_PORT` | `19048` | Core WebSocket port. |
+| `ENVK_CORE_PROC_STATUS_PORT` | `19049` | Core status port. |
+| `XDG_CONFIG_HOME` | `~/.config` | Base for the config dir on Linux. |
+| `APPDATA` | `~/AppData/Roaming` | Base for the config dir on Windows. |
+| `HOME` | account home | Base for config and log paths; the desktop sidecar fails closed without it or `USERPROFILE`. |
+| `SHELL` | — | Shell detection for `envk completion` when `--shell` is omitted. |
+
+The three `ENVK_CORE_PROC_*` overrides exist mainly for sandboxed test runs so
+a real daemon on the default ports is never touched.
+
+## Files
+
+| Platform | Config directory |
+| --- | --- |
+| Linux | `$XDG_CONFIG_HOME/envkey`, falling back to `~/.config/envkey` |
+| macOS | `~/Library/Preferences/envkey` |
+| Windows | `%APPDATA%\envkey\Config` |
+
+Core logs go to `~/.envkey/logs/core.log`. Service files and state paths are on
+the [Core process](/reference/core/) page.
+
+## Command flags
+
+Every command also accepts the global flags and `--help`. Commands not listed
+below have no flags beyond those; aliases mirror their `envs` command
+(`commit`, `export`, `import`, `set`, `show`).
+
+### `apps create`
+
+| Flag | Description |
+| --- | --- |
+| `--dir <path>` | Root directory of the app; writes the `.envkey` file there. |
+
+### `blocks list`
+
+| Flag | Description |
+| --- | --- |
+| `--connected` | Show blocks connected to an app. |
+| `--unconnected` | Show blocks not connected to an app. |
+| `--all` | Show all permitted blocks in the org. |
+
+### `commit` and `envs commit`
+
+| Flag | Description |
+| --- | --- |
+| `--message <text>`, `-m` | Add a commit message. |
+| `--local-override`, `-l` | Commit local overrides for the current user. |
+| `--local-overrides` | Alias for `--local-override`. |
+| `--override-for-user <user>`, `-u` | Commit local overrides for another user. |
+| `--overrides-for-user` | Alias for `--override-for-user`. |
+
+### `completion`
+
+| Flag | Description |
+| --- | --- |
+| `--shell <name>` | Shell type; auto-detected when omitted. |
+| `--profile <path>` | Profile file to install into; auto-detected when omitted. |
+
+### `devices list`
+
+| Flag | Description |
+| --- | --- |
+| `--mine` | Show only your own authorized devices. |
+
+### `envs export` and `export`
+
+| Flag | Description |
+| --- | --- |
+| `--format <format>` | Export file format, default `json`. |
+
+### `envs set` and `set`
+
+| Flag | Description |
+| --- | --- |
+| `--branch <name>`, `-b` | Branch name. |
+| `--commit`, `-c` | Commit the change immediately. |
+| `--message <text>`, `-m` | Commit message. |
+| `--empty <key>` | Set a variable to empty. |
+| `--remove <key>` | Delete a variable. |
+| `--local-override`, `-l` | Set the key as a local override for the current user. |
+| `--local-overrides` | Alias for `--local-override`. |
+| `--override-user <user>`, `-u` | Set the key as a local override for another user. |
+| `--override-for-user` | Alias for `--override-user`. |
+| `--overrides-for-user` | Alias for `--override-user`. |
+
+### `envs show` and `show`
+
+| Flag | Description |
+| --- | --- |
+| `--branches <list>`, `-b` | Branches to show. |
+| `--vars <list>`, `-k` | Variables to show. |
+| `--local-override`, `-l` | Show local overrides for the current user. |
+| `--local-overrides` | Alias for `--local-override` on the `show` alias. |
+| `--override-for-user <user>`, `-u` | Show local overrides for another user. |
+| `--overrides-for-user` | Alias for `--override-for-user` on the `show` alias. |
+
+### `local-keys create`
+
+| Flag | Description |
+| --- | --- |
+| `--branch <name>`, `-b` | Branch when the environment is a parent. |
+
+### `logs`
+
+| Flag | Description |
+| --- | --- |
+| `--host` | All logs for all orgs on the host (self-hosted only). |
+| `--auth` | Authentication/authorization actions. |
+| `--updates` | Organization changes. |
+| `--env-updates` | Environment config changes. |
+| `--access` | Any fetch actions. |
+| `--envkey-access` | Envkey fetches. |
+| `--client-access` | User fetches. |
+| `--server-access` | Server envkey fetches. |
+| `--local-access` | Local key fetches. |
+| `--local-overrides` | Local override logs for a user. |
+| `--errors` | Actions that resulted in errors. |
+| `--no-errors` | Actions that did not result in errors. |
+| `--desc`, `--descending` | Newest first (default). |
+| `--asc`, `--ascending` | Oldest first. |
+| `--page <n>`, `-p` | Page number. |
+| `--person <user>`, `-u` | Actions done by, or done to, a person. |
+| `--app <name>` | Logs for an app. |
+| `--block <name>` | Logs for a block. |
+| `--environment <name>`, `-e` | Logs for an environment. |
+| `--envkey-short <key>` | Logs for a generated envkey by short key. |
+| `--ips <list>` | Logs for comma-separated IP addresses. |
+| `--from <datetime>` | Logs starting from a date-time. |
+| `--until <datetime>` | Logs up to a date-time. |
+
+### `servers create`
+
+| Flag | Description |
+| --- | --- |
+| `--branch <name>`, `-b` | Branch when the environment is a parent. |
+
+### `versions list`
+
+| Flag | Description |
+| --- | --- |
+| `--branch <name>`, `-b` | Branch when the environment is a parent. |
+| `--keys <list>` | Versions for a specific variable or variables. |
+| `--vars <list>` | Alias for `--keys` on the `versions list` path. |
+| `--local-override`, `-l` | Versions for the current user's local overrides. |
+| `--local-overrides` | Alias for `--local-override`. |
+| `--override-user <user>` | Versions for another user's local overrides. |
+| `--overrides-for-user` | Alias for `--override-user`. |
+
+## Examples
+
+```bash
+# One-line Web UI core start
+envk core start --allowed-origins envk.example.com
+
+# Machine-readable lookup
+envk --json apps list --json-path 'apps[0].name'
+
+# Set and commit one variable
+envk set API_URL https://api.example.com --commit -m "point at production"
+
+# Install shell completion
+envk completion --shell zsh
+```
+
+<Aside type="note" title="Aliases">
+  The top-level `commit`, `export`, `import`, `set`, and `show` commands are
+  aliases for their `envs` counterparts. Their flags are identical.
+</Aside>

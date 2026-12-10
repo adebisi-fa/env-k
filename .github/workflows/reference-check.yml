@@ -1,0 +1,52 @@
+name: reference-check
+
+# The configuration reference is generated knowledge, but it is not generated
+# automatically: this job proves every flag the binaries print is documented and
+# every environment name on a page exists in its component source.
+on:
+  pull_request:
+    paths:
+      - "docs-site/src/content/docs/reference/**"
+      - "public/app/client/cli/**"
+      - "public/app/server/**"
+      - "public/sdks/envkey-source/**"
+      - "scripts/reference_check.sh"
+      - "scripts/reference_check.py"
+      - ".github/workflows/reference-check.yml"
+  push:
+    branches: [main]
+    paths:
+      - "docs-site/src/content/docs/reference/**"
+      - "public/app/client/cli/**"
+      - "public/app/server/**"
+      - "public/sdks/envkey-source/**"
+      - "scripts/reference_check.sh"
+      - "scripts/reference_check.py"
+      - ".github/workflows/reference-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reference-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: flags and environment match the source
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.x"
+          cache-dependency-path: |
+            public/app/client/cli/go.sum
+            public/app/server/go.sum
+            public/sdks/envkey-source/go.sum
+
+      - name: Check reference
+        run: scripts/reference_check.sh
