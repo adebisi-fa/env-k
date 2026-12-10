@@ -16,7 +16,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXkgNUIwQzEyRDM3RjhFNjMxMQpSV1FSWTQ1LzB4SU1XM2ZYbDEvRk1PYlVFcHo1MlNvQ3lKcDIrYndHRUJjc2RkbG5QdTEyZ25wawo=",
       "endpoints": [
-        "https://envk-releases.s3.amazonaws.com/desktop/latest.json"
+        "https://github.com/adebisi-fa/env-k/releases/latest/download/latest.json"
       ]
     }
   },
