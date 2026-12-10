@@ -13,7 +13,9 @@
 #                          release from the GitHub Releases API)
 #
 # Verification is mandatory: the tarball signature is checked with the fork
-# minisign key BEFORE anything is extracted. A missing minisign, a missing
+# minisign key BEFORE anything is extracted. On Linux a missing minisign is
+# bootstrapped from the pinned official static release (SHA-256 checked, used
+# for this run only); a failed check or a missing
 # signature or a bad signature aborts the install. Upstream-signed artifacts
 # are NOT accepted.
 
@@ -22,6 +24,13 @@ set -e
 # Fork key: signs every envk release artifact. Keep in sync with
 # minisign-fork.pub at the repository root.
 FORK_MINISIGN_PUBKEY=RWQRY45/0xIMW3fXl1/FMObUEpz52SoCyJp2+bwGEBcsddlnPu12gnpk
+
+# Bootstrap fallback for distros without a minisign package (Ubuntu 22.04).
+# Pinned release + SHA-256, official GitHub asset, extracted into TMP_DIR and
+# used for this run only (nothing system-wide is installed).
+MINISIGN_VERSION=2.0.1
+MINISIGN_LINUX_URL="https://github.com/jedisct1/minisign/releases/download/${MINISIGN_VERSION}/minisign-${MINISIGN_VERSION}-linux.tar.gz"
+MINISIGN_LINUX_SHA256=a6e6f0eb5affcd13b730fcd04acc0537c9260ef03eee0b510af2c35255c4273d
 RELEASES_API="https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100"
 DEFAULT_BASE_URL=https://github.com/adebisi-fa/env-k/releases/download
 
@@ -134,6 +143,45 @@ fi
 ARTIFACT="envk_${VERSION}_${PLATFORM}_${ARCH}.tar.gz"
 URL="$BASE_URL/cli-v$VERSION/$ARTIFACT"
 
+# resolve_minisign sets MINISIGN_BIN. Existing installations win; on Linux
+# without the package, fetch the pinned static binary and verify its checksum.
+resolve_minisign () {
+  if command -v minisign > /dev/null 2>&1; then
+    MINISIGN_BIN=$(command -v minisign)
+    return 0
+  fi
+  if [ "$PLATFORM" != 'linux' ]; then
+    echo "Error: minisign is not installed. Refusing to install an unverified artifact -- install minisign and re-run." >&2
+    [ "$PLATFORM" = 'darwin' ] && echo "Try: brew install minisign" >&2
+    exit 1
+  fi
+  case "$ARCH" in
+    amd64) MINISIGN_ARCH=x86_64 ;;
+    arm64) MINISIGN_ARCH=aarch64 ;;
+    *) echo "Error: no pinned minisign binary for linux/$ARCH." >&2; exit 1 ;;
+  esac
+  echo "minisign not found; fetching the pinned static binary ${MINISIGN_VERSION}"
+  if ! curl -fsSL -o "$TMP_DIR/minisign-linux.tar.gz" "$MINISIGN_LINUX_URL"; then
+    echo "Error: failed to download $MINISIGN_LINUX_URL" >&2
+    exit 1
+  fi
+  if ! command -v sha256sum > /dev/null 2>&1; then
+    echo "Error: sha256sum is required to verify the minisign bootstrap binary." >&2
+    exit 1
+  fi
+  if ! printf '%s  %s\n' "$MINISIGN_LINUX_SHA256" "$TMP_DIR/minisign-linux.tar.gz" | sha256sum -c - > /dev/null; then
+    echo "Error: minisign bootstrap checksum mismatch -- refusing to continue." >&2
+    exit 1
+  fi
+  tar -xzf "$TMP_DIR/minisign-linux.tar.gz" -C "$TMP_DIR"
+  MINISIGN_BIN="$TMP_DIR/minisign-linux/$MINISIGN_ARCH/minisign"
+  chmod 0755 "$MINISIGN_BIN"
+  if ! "$MINISIGN_BIN" -v > /dev/null 2>&1; then
+    echo "Error: the downloaded minisign binary does not run." >&2
+    exit 1
+  fi
+}
+
 welcome_envkey () {
   echo "envk CLI $VERSION Quick Install"
   echo "Copyright (c) 2022 Envkey Inc. - MIT License"
@@ -141,17 +189,13 @@ welcome_envkey () {
 }
 
 download_envkey () {
-  # fail closed: no minisign, no install (checked before any download)
-  if ! command -v minisign > /dev/null 2>&1; then
-    echo "Error: minisign is not installed. Refusing to install an unverified artifact -- install minisign and re-run." >&2
-    echo "Ubuntu 22.04 has no minisign package: use the static binary from https://github.com/jedisct1/minisign/releases (or build it from source)." >&2
-    exit 1
-  fi
+  # fail closed: no minisign, no install (resolved before any envk download)
+  resolve_minisign
 
   echo "Downloading envk CLI binary for ${PLATFORM}-${ARCH}"
   echo "Downloading CLI tarball from ${URL}"
 
-  echo "minisign is installed--verifying artifact signature"
+  echo "verifying artifact signature with $MINISIGN_BIN"
 
   if ! curl -fsSL -o "$TMP_DIR/$ARTIFACT" "$URL"; then
     echo "Error: failed to download $URL" >&2
@@ -163,7 +207,7 @@ download_envkey () {
   fi
 
   # Fork key only. There is no upstream-key fallback.
-  if ! minisign -Vm "$TMP_DIR/$ARTIFACT" -P "$FORK_MINISIGN_PUBKEY"; then
+  if ! "$MINISIGN_BIN" -Vm "$TMP_DIR/$ARTIFACT" -P "$FORK_MINISIGN_PUBKEY"; then
     echo "Error: $ARTIFACT signature invalid. Refusing to install." >&2
     exit 1
   fi
