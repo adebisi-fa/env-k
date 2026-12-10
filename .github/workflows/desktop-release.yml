@@ -361,5 +361,6 @@ jobs:
             echo "::error::release ${GITHUB_REF_NAME} already exists — refusing to overwrite"; exit 1
           fi
           gh release create "$GITHUB_REF_NAME" flat/* \
+            --latest \
             --title "envk desktop ${GITHUB_REF_NAME#desktop-v}" \
             --notes "Desktop bundles for ${GITHUB_REF_NAME#desktop-v}. macOS/Windows installers are unsigned unless the Apple secrets are configured. The updater feed (latest.json) is attached when TAURI_SIGNING_PRIVATE_KEY is present."

@@ -287,5 +287,6 @@ jobs:
           fi
           mapfile -t assets < "$RUNNER_TEMP/assets.txt"
           gh release create "$release" "${assets[@]}" \
+            --latest=false \
             --title "envk CLI ${version}" \
             --notes "Signed envk CLI release ${version}. Verify downloads with minisign-fork.pub (key id 5B0C12D37F8E6311) before running them."
