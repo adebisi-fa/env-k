@@ -144,6 +144,7 @@ download_envkey () {
   # fail closed: no minisign, no install (checked before any download)
   if ! command -v minisign > /dev/null 2>&1; then
     echo "Error: minisign is not installed. Refusing to install an unverified artifact -- install minisign and re-run." >&2
+    echo "Ubuntu 22.04 has no minisign package: use the static binary from https://github.com/jedisct1/minisign/releases (or build it from source)." >&2
     exit 1
   fi
 

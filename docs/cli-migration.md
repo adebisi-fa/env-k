@@ -115,7 +115,10 @@ Until then, build the CLI from source; see
 [Build / run / test](../public/app/client/cli/README.md#build--run--test).
 
 The installer requires [minisign](https://jedisct1.github.io/minisign/) and
-verifies the tarball before extracting anything. The fork public key is
+verifies the tarball before extracting anything. Ubuntu 24.04+/Debian 12+ have
+the package; on Ubuntu 22.04 install the static release binary from
+<https://github.com/jedisct1/minisign/releases> instead (the Linux tarball
+carries both x86_64 and aarch64). The fork public key is
 `minisign-fork.pub` (key id `5B0C12D37F8E6311`). To verify a manual download:
 
 ```bash
