@@ -279,6 +279,7 @@ jobs:
             --version "$(jq -r .version src-tauri/tauri.conf.json)" \
             --bundles-dir "src-tauri/target/${{ matrix.target }}/release/bundle" \
             --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}" \
+            --target-triple "${{ matrix.target }}" \
             --key "$key"
 
       - name: Updater signing skipped (signer secret absent)

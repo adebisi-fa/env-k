@@ -7,7 +7,7 @@
 #
 # Usage:
 #   scripts/release/make_update_feed.sh --version X --bundles-dir DIR \
-#       --base-url URL --key PATH [--notes TEXT]
+#       --base-url URL --key PATH [--target-triple TRIPLE] [--notes TEXT]
 #
 #   --version      release version announced in the feed (also bound into each
 #                  signature's trusted comment via `--app-version`, matching the
@@ -19,6 +19,10 @@
 #   --base-url     public download base; each feed url = BASE_URL/<basename>
 #                  (the CI publish job uploads bundles FLAT to that directory;
 #                  a trailing slash is tolerated).
+#   --target-triple  rust target triple of this bundle dir. macOS tauri names
+#                  the updater artifact envk.app.tar.gz (no arch token), so the
+#                  platform arch is taken from the triple when the filename
+#                  does not carry one.
 #   --key          path to the fork minisign secret key (e.g.
 #                  ~/.minisign-envk/envk-fork.sec). The key is base64-encoded
 #                  into TAURI_SIGNING_PRIVATE_KEY for the signer call and is
@@ -46,7 +50,7 @@ set -euo pipefail
 
 REPO_ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 
-VERSION="" BUNDLES_DIR="" BASE_URL="" KEY="" NOTES=""
+VERSION="" BUNDLES_DIR="" BASE_URL="" KEY="" NOTES="" TARGET_TRIPLE="" DEFAULT_ARCH=""
 
 die() { echo "make_update_feed: $*" >&2; exit 1; }
 usage() { sed -n '2,/^set -eu/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
@@ -58,6 +62,7 @@ while [ $# -gt 0 ]; do
     --base-url)   BASE_URL="${2:?--base-url needs a value}"; shift 2 ;;
     --key)        KEY="${2:?--key needs a value}"; shift 2 ;;
     --notes)      NOTES="${2:?--notes needs a value}"; shift 2 ;;
+    --target-triple) TARGET_TRIPLE="${2:?--target-triple needs a value}"; shift 2 ;;
     -h|--help)    usage ;;
     *) die "unknown argument: $1 (see --help)" ;;
   esac
@@ -69,6 +74,14 @@ done
 [ -n "$KEY" ]         || { echo "make_update_feed: --key is required" >&2; usage; }
 [ -d "$BUNDLES_DIR" ] || die "bundles-dir not a directory: $BUNDLES_DIR"
 [ -f "$KEY" ]         || die "key file not found: $KEY"
+case "$TARGET_TRIPLE" in
+  "") ;;
+  aarch64-*|arm64-*) DEFAULT_ARCH=aarch64 ;;
+  x86_64-*|amd64-*)  DEFAULT_ARCH=x86_64 ;;
+  armv7-*)           DEFAULT_ARCH=armv7 ;;
+  i686-*|i386-*)     DEFAULT_ARCH=i686 ;;
+  *) die "unsupported --target-triple: $TARGET_TRIPLE" ;;
+esac
 command -v jq >/dev/null || die "jq is required"
 command -v openssl >/dev/null || die "openssl is required"
 
@@ -93,7 +106,7 @@ platform_for_file() {
     *x86_64*|*amd64*|*x64*) arch=x86_64 ;;
     *armv7*|*armhf*) arch=armv7 ;;
     *i686*|*i386*|*x86*) arch=i686 ;;
-    *) return 1 ;;
+    *) [ -n "$DEFAULT_ARCH" ] && arch="$DEFAULT_ARCH" || return 1 ;;
   esac
   printf '%s-%s' "$os" "$arch"
 }
