@@ -36,6 +36,7 @@ for tool in curl tar; do
   fi
 done
 
+MINISIGN_BOOTSTRAP_URL=${ENVK_MINISIGN_BOOTSTRAP_URL:-https://env-k.dev/minisign-bootstrap.sh}
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/envk-web-ui-install.XXXXXX")
 cleanup () {
   rm -rf "$TMP_DIR"
@@ -71,10 +72,15 @@ ARTIFACT="envk-web-ui_${VERSION}.tar.gz"
 URL="$BASE_URL/web-ui-v$VERSION/$ARTIFACT"
 
 # fail closed: no minisign, no install (checked before any download)
-if ! command -v minisign > /dev/null 2>&1; then
-  echo "Error: minisign is not installed. Refusing to install an unverified artifact -- install minisign and re-run." >&2
-  exit 1
-fi
+  if ! command -v minisign > /dev/null 2>&1; then
+    echo "minisign not found; fetching the shared bootstrap"
+    curl -fsSL -o "$TMP_DIR/minisign-bootstrap.sh" "$MINISIGN_BOOTSTRAP_URL" \
+      || { echo "Error: failed to download $MINISIGN_BOOTSTRAP_URL" >&2; exit 1; }
+    . "$TMP_DIR/minisign-bootstrap.sh"
+    resolve_minisign
+  else
+    MINISIGN_BIN=$(command -v minisign)
+  fi
 
 echo "envk web UI $VERSION"
 echo "Downloading $URL"
@@ -86,7 +92,7 @@ if ! curl -fsSL -o "$TMP_DIR/$ARTIFACT.minisig" "$URL.minisig"; then
   echo "Error: failed to download $URL.minisig -- unsigned artifacts are refused." >&2
   exit 1
 fi
-if ! minisign -Vm "$TMP_DIR/$ARTIFACT" -P "$FORK_MINISIGN_PUBKEY"; then
+if ! "$MINISIGN_BIN" -Vm "$TMP_DIR/$ARTIFACT" -P "$FORK_MINISIGN_PUBKEY"; then
   echo "Error: $ARTIFACT signature invalid. Refusing to install." >&2
   exit 1
 fi

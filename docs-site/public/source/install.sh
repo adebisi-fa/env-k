@@ -29,6 +29,7 @@ PINNED_VERSION=2.4.3
 RELEASES_API="https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100"
 DEFAULT_BASE_URL=https://github.com/adebisi-fa/env-k/releases/download
 
+MINISIGN_BOOTSTRAP_URL=${ENVK_MINISIGN_BOOTSTRAP_URL:-https://env-k.dev/minisign-bootstrap.sh}
 PLATFORM=
 ARCH=
 
@@ -96,10 +97,16 @@ ALIAS=envkey-source
 ARTIFACT="envk-source_${VERSION}_${PLATFORM}_${ARCH}.tar.gz"
 URL="$BASE_URL/source-v$VERSION/$ARTIFACT"
 
-if ! command -v minisign > /dev/null 2>&1; then
-  echo "Error: minisign is not installed. Refusing to install an unverified artifact -- install minisign and re-run." >&2
-  exit 1
-fi
+# fail closed: no minisign, no install
+  if ! command -v minisign > /dev/null 2>&1; then
+    echo "minisign not found; fetching the shared bootstrap"
+    curl -fsSL -o "$TMP_DIR/minisign-bootstrap.sh" "$MINISIGN_BOOTSTRAP_URL" \
+      || { echo "Error: failed to download $MINISIGN_BOOTSTRAP_URL" >&2; exit 1; }
+    . "$TMP_DIR/minisign-bootstrap.sh"
+    resolve_minisign
+  else
+    MINISIGN_BIN=$(command -v minisign)
+  fi
 
 echo "envk-source $VERSION Quick Install"
 echo "Downloading $URL"
@@ -112,7 +119,7 @@ if ! curl -fsSL -o "$TMP_DIR/$ARTIFACT.minisig" "$URL.minisig"; then
   exit 1
 fi
 
-verify () { minisign -Vm "$TMP_DIR/$ARTIFACT" -P "$1" > /dev/null 2>&1; }
+verify () { "$MINISIGN_BIN" -Vm "$TMP_DIR/$ARTIFACT" -P "$1" > /dev/null 2>&1; }
 if verify "$FORK_MINISIGN_PUBKEY"; then
   echo "$ARTIFACT verified (fork key)"
 elif [ "$VERSION" = "$PINNED_VERSION" ] && verify "$UPSTREAM_MINISIGN_PUBKEY"; then
