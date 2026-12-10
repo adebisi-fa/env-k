@@ -16,7 +16,8 @@ import (
 )
 
 type coreOptions struct {
-	inline bool
+	inline   bool
+	authMode string
 }
 
 func (a *app) coreCommand() *cobra.Command {
@@ -28,11 +29,15 @@ func (a *app) coreCommand() *cobra.Command {
 		// status check.
 		RunE: func(*cobra.Command, []string) error { return a.runCoreStatus() },
 	}
+	// Flag form of ENVK_CORE_AUTH_MODE (flag wins). Applies to the commands
+	// that start a core: start, restart, serve and install-service.
+	cmd.PersistentFlags().StringVar(&opts.authMode, "auth-mode", "",
+		"core auth mode: ua (default) or token")
 
 	start := &cobra.Command{
 		Use:   "start",
 		Short: "Start the EnvKey core process.",
-		RunE:  func(*cobra.Command, []string) error { return a.runCoreStart(opts.inline) },
+		RunE:  func(*cobra.Command, []string) error { return a.runCoreStart(opts.inline, opts.authMode) },
 	}
 	start.Flags().BoolVar(&opts.inline, "inline", false, "start the EnvKey core process within the current process")
 	cmd.AddCommand(start, &cobra.Command{
@@ -46,7 +51,7 @@ func (a *app) coreCommand() *cobra.Command {
 	}, &cobra.Command{
 		Use:   "restart",
 		Short: "Restart the EnvKey core process.",
-		RunE:  func(*cobra.Command, []string) error { return a.runCoreRestart() },
+		RunE:  func(*cobra.Command, []string) error { return a.runCoreRestart(opts.authMode) },
 	}, &cobra.Command{
 		// Fork addition (no TS counterpart): the pairing token a token-mode
 		// client presents as Authorization: Bearer. Derived from the device
@@ -67,7 +72,7 @@ func (a *app) coreCommand() *cobra.Command {
 		// without the desktop shell (systemd user unit / launchd LaunchAgent).
 		Use:   "install-service",
 		Short: "Install a per-user service that runs the core at boot/login",
-		RunE:  func(*cobra.Command, []string) error { return a.runCoreInstallService() },
+		RunE:  func(*cobra.Command, []string) error { return a.runCoreInstallService(opts.authMode) },
 	}, &cobra.Command{
 		Use:   "uninstall-service",
 		Short: "Remove the per-user core service",
@@ -78,7 +83,7 @@ func (a *app) coreCommand() *cobra.Command {
 		// yargs-parity surface clean).
 		Use:    "serve",
 		Hidden: true,
-		RunE:   func(*cobra.Command, []string) error { return a.runCoreServe() },
+		RunE:   func(*cobra.Command, []string) error { return a.runCoreServe(opts.authMode) },
 	})
 	return cmd
 }
@@ -137,10 +142,34 @@ func (a *app) runCoreRotateToken() error {
 	return nil
 }
 
+// resolveAuthMode applies flag > ENVK_CORE_AUTH_MODE > ua and validates.
+func resolveAuthMode(flagValue, envValue string) (string, error) {
+	mode := flagValue
+	if mode == "" {
+		mode = envValue
+	}
+	switch mode {
+	case "":
+		return server.AuthModeUA, nil
+	case server.AuthModeUA, server.AuthModeToken:
+		return mode, nil
+	default:
+		return "", fmt.Errorf("invalid auth mode %q (want %q or %q)", mode, server.AuthModeUA, server.AuthModeToken)
+	}
+}
+
+func (a *app) resolveAuthMode(flagValue string) (string, error) {
+	return resolveAuthMode(flagValue, os.Getenv(server.AuthModeEnv))
+}
+
 // runCoreStart mirrors lib/core.ts startCore: adopt a compatible running core
 // process, replace one that reports an older version, otherwise spawn a
 // detached `core serve` and poll /alive every 200 ms.
-func (a *app) runCoreStart(inline bool) error {
+func (a *app) runCoreStart(inline bool, authMode string) error {
+	mode, err := a.resolveAuthMode(authMode)
+	if err != nil {
+		return err
+	}
 	if inline {
 		// TS startCore(inline) still adopts a compatible running core first.
 		if version, alive := coreproc.IsAlive(); alive {
@@ -152,9 +181,9 @@ func (a *app) runCoreStart(inline bool) error {
 				return errors.New("Couldn't stop EnvKey core process that is running an outdated version.")
 			}
 		}
-		return a.runCoreServe()
+		return a.runCoreServe(mode)
 	}
-	started, err := a.ensureCoreStarted()
+	started, err := a.ensureCoreStarted(mode)
 	if err != nil {
 		return err
 	}
@@ -171,7 +200,7 @@ func (a *app) runCoreStart(inline bool) error {
 // spawn `core serve`. It stays silent when it adopts (startCore returns false)
 // and logs "Starting EnvKey core process..." only when it spawns, mirroring the
 // TS console.log in the spawn branch. The bool reports whether it spawned.
-func (a *app) ensureCoreStarted() (bool, error) {
+func (a *app) ensureCoreStarted(authMode string) (bool, error) {
 	if version, alive := coreproc.IsAlive(); alive {
 		if !coreproc.VersionIsOlder(version, coreproc.CLIVersion) {
 			return false, nil
@@ -182,7 +211,7 @@ func (a *app) ensureCoreStarted() (bool, error) {
 	}
 
 	a.line("Starting EnvKey core process...")
-	if err := a.spawnCoreServe(); err != nil {
+	if err := a.spawnCoreServe(authMode); err != nil {
 		return false, err
 	}
 	if _, ok := coreproc.WaitForAlive(coreproc.StartTimeout); !ok {
@@ -202,7 +231,11 @@ func (a *app) runCoreStop() error {
 	return a.succeed()
 }
 
-func (a *app) runCoreRestart() error {
+func (a *app) runCoreRestart(authMode string) error {
+	mode, err := a.resolveAuthMode(authMode)
+	if err != nil {
+		return err
+	}
 	if _, alive := coreproc.IsAlive(); !alive {
 		a.errLine("EnvKey core process isn't running.")
 		return a.succeed()
@@ -214,7 +247,7 @@ func (a *app) runCoreRestart() error {
 	a.errLine("Core process stopped.\n")
 
 	a.line("Starting EnvKey core process...")
-	if err := a.spawnCoreServe(); err != nil {
+	if err := a.spawnCoreServe(mode); err != nil {
 		return err
 	}
 	if _, ok := coreproc.WaitForAlive(coreproc.StartTimeout); !ok {
@@ -235,7 +268,11 @@ func (a *app) runCoreStatus() error {
 
 // runCoreServe is the process that owns the listeners: main HTTP, status HTTP
 // and the local WebSocket. It blocks until /stop or a termination signal.
-func (a *app) runCoreServe() error {
+func (a *app) runCoreServe(authMode string) error {
+	mode, err := a.resolveAuthMode(authMode)
+	if err != nil {
+		return err
+	}
 	dir, err := state.Dir(a.opts.ConfigDir)
 	if err != nil {
 		return err
@@ -246,6 +283,7 @@ func (a *app) runCoreServe() error {
 	}
 
 	cfg := server.DefaultConfig()
+	cfg.AuthMode = mode
 	cfg.ConfigDir = dir
 	cfg.Keyring = kr
 	cfg.Version = coreproc.CLIVersion
@@ -263,7 +301,7 @@ func (a *app) runCoreServe() error {
 
 // spawnCoreServe starts a detached copy of this binary as `core serve`,
 // logging to ~/.envkey/logs/core.log (the TS logger's directory).
-func (a *app) spawnCoreServe() error {
+func (a *app) spawnCoreServe(authMode string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("resolving the envk executable: %w", err)
@@ -282,7 +320,11 @@ func (a *app) spawnCoreServe() error {
 	}
 	defer logFile.Close()
 
-	cmd := exec.Command(exe, "core", "serve")
+	args := []string{"core", "serve"}
+	if authMode != "" {
+		args = append(args, "--auth-mode", authMode)
+	}
+	cmd := exec.Command(exe, args...)
 	cmd.Stdin = nil
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile

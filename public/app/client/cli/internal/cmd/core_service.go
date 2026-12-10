@@ -34,7 +34,7 @@ type serviceSpec struct {
 	uninstall [][]string
 }
 
-func coreServiceSpecFor(goos, home, configHome, exe string) (serviceSpec, error) {
+func coreServiceSpecFor(goos, home, configHome, exe, authMode string) (serviceSpec, error) {
 	logPath := filepath.Join(home, ".envkey", "logs", "core.log")
 	exe, err := filepath.Abs(exe)
 	if err != nil {
@@ -46,6 +46,9 @@ func coreServiceSpecFor(goos, home, configHome, exe string) (serviceSpec, error)
 			configHome = filepath.Join(home, ".config")
 		}
 		path := filepath.Join(configHome, "systemd", "user", coreServiceName+".service")
+		if authMode == "" {
+			authMode = "ua"
+		}
 		content := fmt.Sprintf(`[Unit]
 Description=EnvKey core process
 After=network-online.target
@@ -53,7 +56,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=%s core serve
+ExecStart=%s core serve --auth-mode %s
 Restart=on-failure
 RestartSec=2
 StandardOutput=append:%s
@@ -61,7 +64,7 @@ StandardError=append:%s
 
 [Install]
 WantedBy=default.target
-`, systemdArg(exe), logPath, logPath)
+`, systemdArg(exe), authMode, logPath, logPath)
 		return serviceSpec{
 			path:    path,
 			content: content,
@@ -76,6 +79,9 @@ WantedBy=default.target
 		}, nil
 	case "darwin":
 		path := filepath.Join(home, "Library", "LaunchAgents", coreServiceLabel+".plist")
+		if authMode == "" {
+			authMode = "ua"
+		}
 		content := `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -87,6 +93,8 @@ WantedBy=default.target
 		<string>` + xmlEscape(exe) + `</string>
 		<string>core</string>
 		<string>serve</string>
+		<string>--auth-mode</string>
+		<string>` + authMode + `</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
@@ -115,7 +123,7 @@ WantedBy=default.target
 	}
 }
 
-func (a *app) coreServiceSpec() (serviceSpec, error) {
+func (a *app) coreServiceSpec(authMode string) (serviceSpec, error) {
 	home, err := state.HomeDir()
 	if err != nil {
 		return serviceSpec{}, err
@@ -127,11 +135,15 @@ func (a *app) coreServiceSpec() (serviceSpec, error) {
 	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = resolved
 	}
-	return coreServiceSpecFor(runtime.GOOS, home, os.Getenv("XDG_CONFIG_HOME"), exe)
+	return coreServiceSpecFor(runtime.GOOS, home, os.Getenv("XDG_CONFIG_HOME"), exe, authMode)
 }
 
-func (a *app) runCoreInstallService() error {
-	spec, err := a.coreServiceSpec()
+func (a *app) runCoreInstallService(authMode string) error {
+	mode, err := a.resolveAuthMode(authMode)
+	if err != nil {
+		return err
+	}
+	spec, err := a.coreServiceSpec(mode)
 	if err != nil {
 		return err
 	}
@@ -153,7 +165,8 @@ func (a *app) runCoreInstallService() error {
 }
 
 func (a *app) runCoreUninstallService() error {
-	spec, err := a.coreServiceSpec()
+	// The mode only affects the generated unit, not removal.
+	spec, err := a.coreServiceSpec("")
 	if err != nil {
 		return err
 	}

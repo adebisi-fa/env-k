@@ -29,7 +29,11 @@ type session struct {
 // that inject CoreURL or ConfigDir own their core server, so they never spawn.
 func (a *app) initCore(requireAuth bool) (*session, error) {
 	if a.opts.CoreURL == "" && a.opts.ConfigDir == "" {
-		if _, err := a.ensureCoreStarted(); err != nil {
+		mode, err := a.resolveAuthMode("")
+		if err != nil {
+			return nil, err
+		}
+		if _, err := a.ensureCoreStarted(mode); err != nil {
 			return nil, err
 		}
 	}

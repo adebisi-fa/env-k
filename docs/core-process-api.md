@@ -348,7 +348,9 @@ Both routes go through the one auth middleware. In `ua` mode the User-Agent toke
 
 ### Auth modes (task 4.4)
 
-Startup configuration (`ENVK_CORE_AUTH_MODE`) selects the request-auth mode; one middleware serves both:
+Startup configuration selects the request-auth mode via `ENVK_CORE_AUTH_MODE`
+or the `--auth-mode` flag on `core start`/`serve`/`restart`/`install-service`
+(the flag wins); one middleware serves both:
 
 | Mode | HTTP | WebSocket | `/stop` | `/alive` |
 | --- | --- | --- | --- | --- |

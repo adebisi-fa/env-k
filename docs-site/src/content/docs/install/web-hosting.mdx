@@ -73,9 +73,9 @@ pairs their own machine once per browsing session:
    UI's origin:
 
    ```bash
-   export ENVK_CORE_AUTH_MODE=token
    export ENVK_CORE_ALLOWED_ORIGINS=https://envk.surge.sh   # the UI's exact origin
-   envk core start
+   envk core start --auth-mode token
+   # or: export ENVK_CORE_AUTH_MODE=token
    ```
 
 2. Print the pairing token and paste it into the form:

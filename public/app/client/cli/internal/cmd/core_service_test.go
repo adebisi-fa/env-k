@@ -8,7 +8,7 @@ import (
 )
 
 func TestCoreServiceSpecLinux(t *testing.T) {
-	spec, err := coreServiceSpecFor("linux", "/home/u", "/home/u/.config", "/opt/env k/envk")
+	spec, err := coreServiceSpecFor("linux", "/home/u", "/home/u/.config", "/opt/env k/envk", "token")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -16,7 +16,7 @@ func TestCoreServiceSpecLinux(t *testing.T) {
 		t.Fatalf("path = %q, want %q", spec.path, want)
 	}
 	for _, want := range []string{
-		`ExecStart="/opt/env k/envk" core serve`,
+		`ExecStart="/opt/env k/envk" core serve --auth-mode token`,
 		"WantedBy=default.target",
 		"StandardOutput=append:/home/u/.envkey/logs/core.log",
 		"Restart=on-failure",
@@ -31,7 +31,7 @@ func TestCoreServiceSpecLinux(t *testing.T) {
 }
 
 func TestCoreServiceSpecDarwin(t *testing.T) {
-	spec, err := coreServiceSpecFor("darwin", "/Users/u", "", "/Applications/Env&Key/envk")
+	spec, err := coreServiceSpecFor("darwin", "/Users/u", "", "/Applications/Env&Key/envk", "token")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,6 +42,8 @@ func TestCoreServiceSpecDarwin(t *testing.T) {
 		"<string>/Applications/Env&amp;Key/envk</string>",
 		"<string>core</string>",
 		"<string>serve</string>",
+		"<string>--auth-mode</string>",
+		"<string>token</string>",
 		"<key>RunAtLoad</key>",
 		"<key>KeepAlive</key>",
 		"<string>/Users/u/.envkey/logs/core.log</string>",
@@ -52,15 +54,47 @@ func TestCoreServiceSpecDarwin(t *testing.T) {
 	}
 }
 
+func TestCoreServiceSpecDefaultAuthMode(t *testing.T) {
+	spec, err := coreServiceSpecFor("linux", "/home/u", "/home/u/.config", "/usr/bin/envk", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(spec.content, "core serve --auth-mode ua") {
+		t.Fatalf("default unit must pin ua:\n%s", spec.content)
+	}
+}
+
+func TestResolveAuthMode(t *testing.T) {
+	for _, tc := range []struct {
+		flag, env, want string
+		wantErr         bool
+	}{
+		{"", "", "ua", false},
+		{"", "token", "token", false},
+		{"token", "ua", "token", false},
+		{"ua", "token", "ua", false},
+		{"nope", "", "", true},
+		{"", "nope", "", true},
+	} {
+		got, err := resolveAuthMode(tc.flag, tc.env)
+		if (err != nil) != tc.wantErr {
+			t.Fatalf("resolveAuthMode(%q,%q) err = %v", tc.flag, tc.env, err)
+		}
+		if !tc.wantErr && got != tc.want {
+			t.Fatalf("resolveAuthMode(%q,%q) = %q, want %q", tc.flag, tc.env, got, tc.want)
+		}
+	}
+}
+
 func TestCoreServiceSpecUnsupported(t *testing.T) {
-	if _, err := coreServiceSpecFor("windows", "C:/Users/u", "", "envk.exe"); err == nil {
+	if _, err := coreServiceSpecFor("windows", "C:/Users/u", "", "envk.exe", "ua"); err == nil {
 		t.Fatal("expected unsupported-OS error")
 	}
 }
 
 func TestInstallUninstallService(t *testing.T) {
 	dir := t.TempDir()
-	spec, err := coreServiceSpecFor("linux", dir, filepath.Join(dir, "config"), "/usr/local/bin/envk")
+	spec, err := coreServiceSpecFor("linux", dir, filepath.Join(dir, "config"), "/usr/local/bin/envk", "ua")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,11 +137,11 @@ func TestInstallUninstallService(t *testing.T) {
 }
 
 func TestServiceLogPath(t *testing.T) {
-	linux, _ := coreServiceSpecFor("linux", "/home/u", "/home/u/.config", "/usr/bin/envk")
+	linux, _ := coreServiceSpecFor("linux", "/home/u", "/home/u/.config", "/usr/bin/envk", "ua")
 	if got := serviceLogPath(linux); got != "/home/u/.envkey/logs/core.log" {
 		t.Fatalf("linux log path = %q", got)
 	}
-	darwin, _ := coreServiceSpecFor("darwin", "/Users/u", "", "/usr/bin/envk")
+	darwin, _ := coreServiceSpecFor("darwin", "/Users/u", "", "/usr/bin/envk", "ua")
 	if got := serviceLogPath(darwin); got != "/Users/u/.envkey/logs/core.log" {
 		t.Fatalf("darwin log path = %q", got)
 	}
