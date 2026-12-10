@@ -14,9 +14,15 @@
 name: envk
 
 x-server-env: &server-env
-  NODE_ENV: production
+  NODE_ENV: ${NODE_ENV:-production}
   DATABASE_URI: mysql://${DATABASE_USER}:${DATABASE_PASSWORD}@mysql:3306/${DATABASE_NAME}
   COMMUNITY_AUTH_HASH: ${COMMUNITY_AUTH_HASH}
+  # Optional server identity and behavior; empty values fall back to the
+  # server's documented defaults.
+  DEPLOYMENT_TAG: ${DEPLOYMENT_TAG:-}
+  EMAIL_TOKEN_EXPIRATION_MS: ${EMAIL_TOKEN_EXPIRATION_MS:-}
+  FAILOVER_SIGNING_PUBKEY: ${FAILOVER_SIGNING_PUBKEY:-}
+  SOCKET_PORT: ${SOCKET_PORT:-3002}
   # Transactional email (nodemailer-shaped JSON, see docs). Empty = disabled;
   # the server treats an empty value as unset.
   SMTP_TRANSPORT_JSON: ${SMTP_TRANSPORT_JSON:-}
@@ -64,8 +70,8 @@ services:
         SERVER_VERSION: ${SERVER_VERSION:-}
         UI_VERSION: ${UI_VERSION:-}
     ports:
-      - "${API_PORT:-3000}:3000"   # HTTP API (/action, /fetch, /health, /db-health)
-      - "${WS_PORT:-3002}:3002"    # WebSocket listener (proxy must forward Upgrade headers)
+      - "${API_PORT:-3000}:3000"                    # HTTP API (/action, /fetch, /health, /db-health)
+      - "${WS_PORT:-3002}:${SOCKET_PORT:-3002}"     # WebSocket listener (proxy must forward Upgrade headers)
     environment: *server-env
     depends_on:
       migrate:
