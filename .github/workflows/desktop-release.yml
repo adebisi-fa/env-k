@@ -298,6 +298,7 @@ jobs:
           path: |
             src-tauri/target/${{ matrix.target }}/release/bundle/**
             !src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app/**
+            !src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppDir/**
             !src-tauri/target/${{ matrix.target }}/release/bundle/**/tools/**
 
   # Publishing is a GitHub Release: every leg's bundles, .sig files and the
@@ -329,7 +330,9 @@ jobs:
             || { echo "::error::tag desktop-v${tag_ver} != tauri.conf.json version ${conf_ver} — refusing to publish mismatched assets"; exit 1; }
 
           mkdir -p flat
-          find payloads -type f ! -name latest.json -exec cp -t flat/ {} +
+          find payloads -type f \( -name '*.AppImage' -o -name '*.deb' -o -name '*.exe' -o -name '*.msi' \
+            -o -name '*.dmg' -o -name '*.app.tar.gz' -o -name '*.sig' \) \
+            -exec cp -t flat/ {} +
 
           mapfile -t fragments < <(find payloads -name latest.json | sort)
           if [ "${#fragments[@]}" -gt 0 ]; then
