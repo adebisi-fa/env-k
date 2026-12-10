@@ -357,7 +357,7 @@ or the `--auth-mode` flag on `core start`/`serve`/`restart`/`install-service`
 | `ua` (desktop/legacy) | `EnvKey-Client\|<tag>\|<token>` on `/state`, `/action`, `/log`, `/report-error` | UA header | open (TS parity) | open |
 | `token` (default) | `Authorization: Bearer <token>` on every route; the local CLI/desktop UA token is also accepted | `?token=<token>` or the bearer header | authenticated | open |
 
-The token is the keyring-backed pairing value `envk core token` prints (the same secretbox envelope as the UA token; the device key is never printed). An unknown mode fails server construction. Token mode is not a supported deployment until `web-access-core` adds browser hardening.
+The token is the keyring-backed pairing value `envk core token` prints (the same secretbox envelope as the UA token; the device key is never printed). Browser requests need an allowlisted `Origin` from `--allowed-origins` on `core start`/`restart`/`serve` or `ENVK_CORE_ALLOWED_ORIGINS` (comma-separated; a missing scheme defaults to https), plus the Host, CORS/PNA and token rate-limit guards. An unknown mode fails server construction.
 
 ## Session / flow: login → select env → read/write vars
 

@@ -58,7 +58,8 @@ pairs with it. How each one reaches it:
   The core exposes this posture through the default token mode
   (`ENVK_CORE_AUTH_MODE=token`; `ua` restores the legacy contract). Token mode
   additionally pins the request
-  `Origin` to `ENVK_CORE_ALLOWED_ORIGINS`, checks `Host` against DNS
+  `Origin` to the core's `--allowed-origins` / `ENVK_CORE_ALLOWED_ORIGINS`
+  allowlist, checks `Host` against DNS
   rebinding, answers CORS/Private Network Access preflight for allowlisted
   origins only, and rate-limits token guessing — see
   [Web UI hosting](/install/web-hosting/#what-the-core-enforces-in-token-mode).

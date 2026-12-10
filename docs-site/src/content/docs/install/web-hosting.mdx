@@ -67,8 +67,8 @@ pairs their own machine once per browsing session:
    (token mode is the default):
 
    ```bash
-   export ENVK_CORE_ALLOWED_ORIGINS=https://envk.example.com   # the UI's exact origin
-   envk core start
+   envk core start --allowed-origins envk.example.com   # https assumed
+   # http dev server: --allowed-origins http://localhost:5173
    # legacy desktop contract: envk core start --auth-mode ua
    ```
 
@@ -88,8 +88,9 @@ envk core rotate-token
 
 ### What the core enforces in token mode
 
-- **Origin allowlist** — browser requests must carry an `Origin` from
-  `ENVK_CORE_ALLOWED_ORIGINS` (comma-separated); missing or unknown origins
+- **Origin allowlist** — browser requests must carry an `Origin` from the
+  core's allowlist (`--allowed-origins` or `ENVK_CORE_ALLOWED_ORIGINS`,
+  comma-separated; a missing scheme means https); missing or unknown origins
   get `403` before any route runs. No allowlist means no browser can connect.
   The local CLI/desktop UA token is exempt (browsers cannot set `User-Agent`).
 - **Host pinning** — only `localhost`, `127.0.0.1`, or an allowlisted origin's

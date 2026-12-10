@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"math"
 	"net"
 	"net/http"
@@ -18,8 +19,9 @@ import (
 // frozen 2.5.0 desktop contract.
 
 // AllowedOriginsEnv lists the web origins permitted to talk to a token-mode
-// core, comma-separated (e.g. "https://envk.example.com"). Unset means no
-// origin is allowed: every token-mode request is rejected 403, fail closed.
+// core, comma-separated (e.g. "https://envk.example.com"). A missing scheme
+// defaults to https. Unset means no origin is allowed: every token-mode
+// request is rejected 403, fail closed.
 const AllowedOriginsEnv = "ENVK_CORE_ALLOWED_ORIGINS"
 
 // Failed-token rate limit: more than tokenFailLimit invalid tokens within
@@ -61,23 +63,61 @@ func (l *failLimiter) reset() {
 	l.start, l.fails = time.Time{}, 0
 }
 
-// parseAllowedOrigins normalizes the comma-separated allowlist: lowercase,
-// no trailing slash, empties dropped. Only absolute http(s) origins are
-// kept: "null" (sandboxed iframes, file:// pages) would let any website
-// pass the origin check, and anything else is a misconfiguration.
+// ParseAllowedOrigins normalizes the comma-separated allowlist for the
+// --allowed-origins flag: lowercase, no trailing slash, empties dropped, and
+// a missing scheme defaults to https ("localhost:5173" becomes
+// "https://localhost:5173"). Only absolute http(s) origins are accepted:
+// "null" (sandboxed iframes, file:// pages) would let any website pass the
+// origin check, so it is an error here. Paths are dropped because an Origin
+// never carries one.
+func ParseAllowedOrigins(raw string) ([]string, error) {
+	var out []string
+	for _, entry := range strings.Split(raw, ",") {
+		origin, err := normalizeOrigin(entry)
+		if err != nil {
+			return nil, err
+		}
+		if origin != "" {
+			out = append(out, origin)
+		}
+	}
+	return out, nil
+}
+
+// parseAllowedOrigins is the environment form: invalid entries are dropped
+// (fail closed) instead of failing startup.
 func parseAllowedOrigins(raw string) []string {
 	var out []string
-	for _, o := range strings.Split(raw, ",") {
-		o = strings.TrimRight(strings.ToLower(strings.TrimSpace(o)), "/")
-		if o == "" {
-			continue
+	for _, entry := range strings.Split(raw, ",") {
+		if origin, err := normalizeOrigin(entry); err == nil && origin != "" {
+			out = append(out, origin)
 		}
-		if !strings.HasPrefix(o, "http://") && !strings.HasPrefix(o, "https://") {
-			continue
-		}
-		out = append(out, o)
 	}
 	return out
+}
+
+func normalizeOrigin(entry string) (string, error) {
+	entry = strings.TrimRight(strings.ToLower(strings.TrimSpace(entry)), "/")
+	if entry == "" {
+		return "", nil
+	}
+	if entry == "null" {
+		return "", fmt.Errorf("invalid origin %q: null origins are not allowed", entry)
+	}
+	if !strings.Contains(entry, "://") {
+		entry = "https://" + entry
+	}
+	u, err := url.Parse(entry)
+	if err != nil {
+		return "", fmt.Errorf("invalid origin %q: %w", entry, err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", fmt.Errorf("invalid origin %q: scheme must be http or https", entry)
+	}
+	if u.Host == "" || u.User != nil {
+		return "", fmt.Errorf("invalid origin %q: use [http(s)://]host[:port]", entry)
+	}
+	return u.Scheme + "://" + u.Host, nil
 }
 
 // browserGuard enforces Origin/Host pinning and answers CORS/PNA preflight

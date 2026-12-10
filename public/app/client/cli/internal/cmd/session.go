@@ -33,7 +33,7 @@ func (a *app) initCore(requireAuth bool) (*session, error) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := a.ensureCoreStarted(mode); err != nil {
+		if _, err := a.ensureCoreStarted(mode, nil); err != nil {
 			return nil, err
 		}
 	}

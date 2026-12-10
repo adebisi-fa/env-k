@@ -163,7 +163,15 @@ User-Agent contract, exact parity). One middleware serves both: in `ua` mode
 `Authorization: Bearer <token>`, `/stop` included, and the WebSocket handshake
 takes `?token=<token>` (or the same header). The local CLI and desktop UA
 token is also accepted in token mode (browsers cannot set `User-Agent`), so
-CLI commands keep working; browser requests need an allowlisted `Origin`.
+CLI commands keep working; browser requests need an allowlisted `Origin`
+(`--allowed-origins` on `core start`/`restart`/`serve`, or
+`ENVK_CORE_ALLOWED_ORIGINS`). The flag takes a comma-separated list and a
+missing scheme defaults to https:
+
+```bash
+envk core start --allowed-origins localhost:5173,envk.example.com
+# https://localhost:5173, https://envk.example.com
+```
 `envk core token` prints that keyring-backed pairing token; the device key is
 never printed. Missing, malformed or wrong credentials get
 `401 {"error":"Unauthorized"}`. Padded and unpadded token base64 are accepted,

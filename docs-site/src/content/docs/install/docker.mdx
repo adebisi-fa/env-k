@@ -153,9 +153,9 @@ Either way the UI is then on `http://127.0.0.1:8080`.
 
 <Aside type="note" title="Pairing">
   The bundle talks to the local core process on each operator's machine.
-  Start that core (token mode is the default) with
-  `ENVK_CORE_ALLOWED_ORIGINS` set to this container's origin, then pair with
-  `envk core token` — see [Web UI hosting](/install/web-hosting/#pairing-the-ui-with-a-core).
+  Start that core (token mode is the default) with `--allowed-origins` set to
+  this container's origin, then pair with `envk core token` — see
+  [Web UI hosting](/install/web-hosting/#pairing-the-ui-with-a-core).
 </Aside>
 
 ## Put it behind TLS (production)
@@ -181,7 +181,8 @@ on a host with a public IP. Two changes turn any of them into a server:
 
 Because the server image serves the UI itself, one vhost covers everything:
 the UI is `https://envk.example.com/ui/`, and that same origin is what goes
-into each operator's `ENVK_CORE_ALLOWED_ORIGINS`.
+into each operator's core allowlist (`--allowed-origins` or
+`ENVK_CORE_ALLOWED_ORIGINS`).
 
 ## Email
 

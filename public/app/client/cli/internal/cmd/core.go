@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/envkey/envkey/public/app/client/cli/internal/cliout"
 	"github.com/envkey/envkey/public/app/client/cli/internal/coreproc"
@@ -16,8 +17,9 @@ import (
 )
 
 type coreOptions struct {
-	inline   bool
-	authMode string
+	inline         bool
+	authMode       string
+	allowedOrigins string
 }
 
 func (a *app) coreCommand() *cobra.Command {
@@ -37,9 +39,35 @@ func (a *app) coreCommand() *cobra.Command {
 	start := &cobra.Command{
 		Use:   "start",
 		Short: "Start the EnvKey core process.",
-		RunE:  func(*cobra.Command, []string) error { return a.runCoreStart(opts.inline, opts.authMode) },
+		RunE: func(*cobra.Command, []string) error {
+			return a.runCoreStart(opts.inline, opts.authMode, opts.allowedOrigins)
+		},
 	}
 	start.Flags().BoolVar(&opts.inline, "inline", false, "start the EnvKey core process within the current process")
+	restart := &cobra.Command{
+		Use:   "restart",
+		Short: "Restart the EnvKey core process.",
+		RunE:  func(*cobra.Command, []string) error { return a.runCoreRestart(opts.authMode, opts.allowedOrigins) },
+	}
+	serve := &cobra.Command{
+		// Hidden implementation detail spawned by `core start` (the TS CLI
+		// self-execs `core start --inline`; a named subcommand keeps the
+		// yargs-parity surface clean).
+		Use:    "serve",
+		Hidden: true,
+		RunE: func(*cobra.Command, []string) error {
+			origins, err := resolveAllowedOrigins(opts.allowedOrigins)
+			if err != nil {
+				return err
+			}
+			return a.runCoreServe(opts.authMode, origins)
+		},
+	}
+	// Flag form of ENVK_CORE_ALLOWED_ORIGINS on the commands that start a core.
+	for _, c := range []*cobra.Command{start, restart, serve} {
+		c.Flags().StringVar(&opts.allowedOrigins, "allowed-origins", "",
+			"comma-separated browser origins allowed to reach the core (scheme optional, defaults to https)")
+	}
 	cmd.AddCommand(start, &cobra.Command{
 		Use:   "stop",
 		Short: "Stop the EnvKey local server process.",
@@ -48,11 +76,7 @@ func (a *app) coreCommand() *cobra.Command {
 		Use:   "status",
 		Short: "Get EnvKey core process status",
 		RunE:  func(*cobra.Command, []string) error { return a.runCoreStatus() },
-	}, &cobra.Command{
-		Use:   "restart",
-		Short: "Restart the EnvKey core process.",
-		RunE:  func(*cobra.Command, []string) error { return a.runCoreRestart(opts.authMode) },
-	}, &cobra.Command{
+	}, restart, &cobra.Command{
 		// Fork addition (no TS counterpart): the pairing token a token-mode
 		// client presents as Authorization: Bearer. Derived from the device
 		// key's auth field exactly like the UA token; the device key itself is
@@ -77,14 +101,7 @@ func (a *app) coreCommand() *cobra.Command {
 		Use:   "uninstall-service",
 		Short: "Remove the per-user core service",
 		RunE:  func(*cobra.Command, []string) error { return a.runCoreUninstallService() },
-	}, &cobra.Command{
-		// Hidden implementation detail spawned by `core start` (the TS CLI
-		// self-execs `core start --inline`; a named subcommand keeps the
-		// yargs-parity surface clean).
-		Use:    "serve",
-		Hidden: true,
-		RunE:   func(*cobra.Command, []string) error { return a.runCoreServe(opts.authMode) },
-	})
+	}, serve)
 	return cmd
 }
 
@@ -164,11 +181,36 @@ func (a *app) resolveAuthMode(flagValue string) (string, error) {
 	return resolveAuthMode(flagValue, os.Getenv(server.AuthModeEnv))
 }
 
+// resolveAllowedOrigins parses --allowed-origins. Empty leaves the
+// environment (ENVK_CORE_ALLOWED_ORIGINS) to the server.
+func resolveAllowedOrigins(flagValue string) ([]string, error) {
+	if flagValue == "" {
+		return nil, nil
+	}
+	return server.ParseAllowedOrigins(flagValue)
+}
+
+// coreServeArgs is the argv for the detached core serve child.
+func coreServeArgs(authMode string, allowedOrigins []string) []string {
+	args := []string{"core", "serve"}
+	if authMode != "" {
+		args = append(args, "--auth-mode", authMode)
+	}
+	if len(allowedOrigins) > 0 {
+		args = append(args, "--allowed-origins", strings.Join(allowedOrigins, ","))
+	}
+	return args
+}
+
 // runCoreStart mirrors lib/core.ts startCore: adopt a compatible running core
 // process, replace one that reports an older version, otherwise spawn a
 // detached `core serve` and poll /alive every 200 ms.
-func (a *app) runCoreStart(inline bool, authMode string) error {
+func (a *app) runCoreStart(inline bool, authMode, allowedOrigins string) error {
 	mode, err := a.resolveAuthMode(authMode)
+	if err != nil {
+		return err
+	}
+	origins, err := resolveAllowedOrigins(allowedOrigins)
 	if err != nil {
 		return err
 	}
@@ -183,9 +225,9 @@ func (a *app) runCoreStart(inline bool, authMode string) error {
 				return errors.New("Couldn't stop EnvKey core process that is running an outdated version.")
 			}
 		}
-		return a.runCoreServe(mode)
+		return a.runCoreServe(mode, origins)
 	}
-	started, err := a.ensureCoreStarted(mode)
+	started, err := a.ensureCoreStarted(mode, origins)
 	if err != nil {
 		return err
 	}
@@ -202,7 +244,7 @@ func (a *app) runCoreStart(inline bool, authMode string) error {
 // spawn `core serve`. It stays silent when it adopts (startCore returns false)
 // and logs "Starting EnvKey core process..." only when it spawns, mirroring the
 // TS console.log in the spawn branch. The bool reports whether it spawned.
-func (a *app) ensureCoreStarted(authMode string) (bool, error) {
+func (a *app) ensureCoreStarted(authMode string, allowedOrigins []string) (bool, error) {
 	if version, alive := coreproc.IsAlive(); alive {
 		if !coreproc.VersionIsOlder(version, coreproc.CLIVersion) {
 			return false, nil
@@ -213,7 +255,7 @@ func (a *app) ensureCoreStarted(authMode string) (bool, error) {
 	}
 
 	a.line("Starting EnvKey core process...")
-	if err := a.spawnCoreServe(authMode); err != nil {
+	if err := a.spawnCoreServe(authMode, allowedOrigins); err != nil {
 		return false, err
 	}
 	if _, ok := coreproc.WaitForAlive(coreproc.StartTimeout); !ok {
@@ -247,8 +289,12 @@ func (a *app) runCoreStop() error {
 	return a.succeed()
 }
 
-func (a *app) runCoreRestart(authMode string) error {
+func (a *app) runCoreRestart(authMode, allowedOrigins string) error {
 	mode, err := a.resolveAuthMode(authMode)
+	if err != nil {
+		return err
+	}
+	origins, err := resolveAllowedOrigins(allowedOrigins)
 	if err != nil {
 		return err
 	}
@@ -263,7 +309,7 @@ func (a *app) runCoreRestart(authMode string) error {
 	a.errLine("Core process stopped.\n")
 
 	a.line("Starting EnvKey core process...")
-	if err := a.spawnCoreServe(mode); err != nil {
+	if err := a.spawnCoreServe(mode, origins); err != nil {
 		return err
 	}
 	if _, ok := coreproc.WaitForAlive(coreproc.StartTimeout); !ok {
@@ -284,7 +330,7 @@ func (a *app) runCoreStatus() error {
 
 // runCoreServe is the process that owns the listeners: main HTTP, status HTTP
 // and the local WebSocket. It blocks until /stop or a termination signal.
-func (a *app) runCoreServe(authMode string) error {
+func (a *app) runCoreServe(authMode string, origins []string) error {
 	mode, err := a.resolveAuthMode(authMode)
 	if err != nil {
 		return err
@@ -300,6 +346,9 @@ func (a *app) runCoreServe(authMode string) error {
 
 	cfg := server.DefaultConfig()
 	cfg.AuthMode = mode
+	if origins != nil {
+		cfg.AllowedOrigins = origins
+	}
 	cfg.ConfigDir = dir
 	cfg.Keyring = kr
 	cfg.Version = coreproc.CLIVersion
@@ -317,7 +366,7 @@ func (a *app) runCoreServe(authMode string) error {
 
 // spawnCoreServe starts a detached copy of this binary as `core serve`,
 // logging to ~/.envkey/logs/core.log (the TS logger's directory).
-func (a *app) spawnCoreServe(authMode string) error {
+func (a *app) spawnCoreServe(authMode string, allowedOrigins []string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("resolving the envk executable: %w", err)
@@ -336,11 +385,7 @@ func (a *app) spawnCoreServe(authMode string) error {
 	}
 	defer logFile.Close()
 
-	args := []string{"core", "serve"}
-	if authMode != "" {
-		args = append(args, "--auth-mode", authMode)
-	}
-	cmd := exec.Command(exe, args...)
+	cmd := exec.Command(exe, coreServeArgs(authMode, allowedOrigins)...)
 	cmd.Stdin = nil
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile

@@ -202,17 +202,33 @@ func TestFailLimiterWindow(t *testing.T) {
 }
 
 func TestParseAllowedOrigins(t *testing.T) {
-	got := parseAllowedOrigins(" https://A.test/ , ,http://b.test")
-	if len(got) != 2 || got[0] != "https://a.test" || got[1] != "http://b.test" {
+	got := parseAllowedOrigins(" https://A.test/ , ,http://b.test, C.test")
+	if len(got) != 3 || got[0] != "https://a.test" || got[1] != "http://b.test" || got[2] != "https://c.test" {
 		t.Fatalf("parsed = %v", got)
 	}
 	// "null" (sandboxed iframes) and non-http schemes must never be allowlisted.
 	if got := parseAllowedOrigins("null, ftp://x.test, https://ok.test"); len(got) != 1 || got[0] != "https://ok.test" {
 		t.Fatalf("non-http origins = %v", got)
 	}
-	t.Setenv(AllowedOriginsEnv, "https://x.test")
+	t.Setenv(AllowedOriginsEnv, "x.test/")
 	if got := DefaultConfig().AllowedOrigins; len(got) != 1 || got[0] != "https://x.test" {
 		t.Fatalf("DefaultConfig allowlist = %v", got)
+	}
+}
+
+func TestParseAllowedOriginsFlag(t *testing.T) {
+	got, err := ParseAllowedOrigins("localhost:5173, https://EnvK.example.com/some/path/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"https://localhost:5173", "https://envk.example.com"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("parsed = %v, want %v", got, want)
+	}
+	for _, bad := range []string{"null", "ftp://x.test", "https://user@x.test", "not a url"} {
+		if _, err := ParseAllowedOrigins(bad); err == nil {
+			t.Fatalf("ParseAllowedOrigins(%q) must fail", bad)
+		}
 	}
 }
 

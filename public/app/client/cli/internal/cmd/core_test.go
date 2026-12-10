@@ -55,6 +55,50 @@ func TestCoreStatusUsesStatusPort(t *testing.T) {
 	}
 }
 
+func TestResolveAllowedOrigins(t *testing.T) {
+	got, err := resolveAllowedOrigins("")
+	if err != nil || got != nil {
+		t.Fatalf("empty flag = %v, %v (env must stay in charge)", got, err)
+	}
+	got, err = resolveAllowedOrigins("localhost:3000,https://X.test/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != "https://localhost:3000" || got[1] != "https://x.test" {
+		t.Fatalf("parsed = %v", got)
+	}
+	if _, err := resolveAllowedOrigins("ftp://x.test"); err == nil {
+		t.Fatal("non-http scheme must fail")
+	}
+}
+
+func TestCoreServeArgs(t *testing.T) {
+	got := coreServeArgs("token", []string{"https://a.test", "http://b.test"})
+	want := []string{"core", "serve", "--auth-mode", "token", "--allowed-origins", "https://a.test,http://b.test"}
+	if len(got) != len(want) {
+		t.Fatalf("args = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("args = %v, want %v", got, want)
+		}
+	}
+	if got := coreServeArgs("", nil); len(got) != 2 || got[0] != "core" || got[1] != "serve" {
+		t.Fatalf("bare args = %v", got)
+	}
+}
+
+func TestCoreStartRejectsInvalidAllowedOrigins(t *testing.T) {
+	fakeAlive(t, "2.5.0")
+	var out, errOut bytes.Buffer
+	if code := Run(Options{Out: &out, Err: &errOut}, []string{"core", "start", "--allowed-origins", "ftp://x.test"}); code == 0 {
+		t.Fatal("invalid origin must exit non-zero")
+	}
+	if !strings.Contains(errOut.String(), "invalid origin") {
+		t.Fatalf("stderr = %q, want an invalid-origin error", errOut.String())
+	}
+}
+
 func TestCoreStartAdoptsCompatibleProcess(t *testing.T) {
 	fakeAlive(t, "2.5.0")
 	var out, errOut bytes.Buffer
