@@ -32,6 +32,38 @@ email disabled and tokens are read from the verification rows.
 `signedSourceIp` query parameter on `/fetch`; set it when a failover proxy signs
 source IPs.
 
+## Flags
+
+Every setting also has a flag; an explicit flag wins over the environment, and
+unset flag fields inherit the env value. This matters most for the two JSON
+env values: they stay single JSON values in the environment, while the CLI
+exposes their fields directly.
+
+| Flag | Env / JSON field |
+| --- | --- |
+| `-port` | listen port (default 3000) |
+| `-socket-port` | `SOCKET_PORT` |
+| `-ui-dist` | `ENVK_UI_DIST` |
+| `-node-env` | `NODE_ENV` |
+| `-community-auth-hash` | `COMMUNITY_AUTH_HASH` |
+| `-deployment-tag` | `DEPLOYMENT_TAG` |
+| `-email-token-expiration-ms` | `EMAIL_TOKEN_EXPIRATION_MS` |
+| `-failover-signing-pubkey` | `FAILOVER_SIGNING_PUBKEY` |
+| `-database-uri` | `DATABASE_URI` (conflicts with component flags) |
+| `-database-host` / `-database-port` / `-database-name` | same env names |
+| `-database-user` / `-database-password` | `DATABASE_CREDENTIALS_JSON` fields |
+| `-smtp-host` / `-smtp-port` / `-smtp-secure` | `SMTP_TRANSPORT_JSON` fields |
+| `-smtp-user` / `-smtp-pass` | `SMTP_TRANSPORT_JSON` auth fields |
+| `-smtp-tls-reject-unauthorized` | `SMTP_TRANSPORT_JSON` `tls.rejectUnauthorized` |
+| `-sender-email` | `SENDER_EMAIL` |
+
+`migrate` accepts the `-database-*` flags too:
+`envk-server migrate -database-uri mysql://...`.
+
+Secret-bearing flags (`-database-uri`, `-database-password`, `-smtp-pass`,
+`-database-user`) are visible in `ps` and service definitions; prefer the env
+form (or a 0600 environment file) on shared hosts.
+
 ## Ports and proxying
 
 - `-port 3000` — HTTP API (`/action`, `/fetch`, `/health`, `/db-health`).

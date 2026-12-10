@@ -77,31 +77,95 @@ type Sender struct {
 	dev  bool   // development without SMTP: log the mail instead of sending
 }
 
+// Values is the SMTP surface: the env JSON plus the flat CLI overrides. The
+// env form stays SMTP_TRANSPORT_JSON (one line); the CLI flattens the same
+// fields into -smtp-* flags.
+type Values struct {
+	TransportJSON string
+	Host          string
+	Port          int
+	Secure        bool
+	User          string
+	Password      string
+	// RejectUnauthorized maps to the JSON tls.rejectUnauthorized (true means
+	// verify the certificate; false accepts self-signed relays).
+	RejectUnauthorized bool
+
+	HostSet               bool
+	PortSet               bool
+	SecureSet             bool
+	UserSet               bool
+	PasswordSet           bool
+	RejectUnauthorizedSet bool
+}
+
 // FromEnv builds the sender from SMTP_TRANSPORT_JSON, SENDER_EMAIL and
-// NODE_ENV. No transport in development returns a logging sender; no transport
-// in production returns nil (mail disabled) and logs a warning — the TS throws,
+// NODE_ENV.
+func FromEnv() (*Sender, error) {
+	return FromValues(Values{TransportJSON: os.Getenv("SMTP_TRANSPORT_JSON")},
+		os.Getenv("SENDER_EMAIL"), os.Getenv("NODE_ENV"))
+}
+
+// FromValues builds the sender from the env JSON plus flat CLI flags. Explicit
+// flag fields override the corresponding JSON fields; unset fields inherit the
+// JSON. No transport in development returns a logging sender; no transport in
+// production returns nil (mail disabled) and logs a warning — the TS throws,
 // but a self-hosted fork must boot without a relay and the verification-token
 // flow still works via the documented DB read.
-func FromEnv() (*Sender, error) {
-	raw, from := strings.TrimSpace(os.Getenv("SMTP_TRANSPORT_JSON")), os.Getenv("SENDER_EMAIL")
+func FromValues(v Values, senderEmail, nodeEnv string) (*Sender, error) {
+	raw := strings.TrimSpace(v.TransportJSON)
 	// empty string counts as unset: compose passes ${VAR:-} defaults through.
-	if raw == "" {
-		if os.Getenv("NODE_ENV") == "development" {
+	var cfg Config
+	enabled := false
+	if raw != "" {
+		c, err := parseConfig(raw)
+		if err != nil {
+			return nil, err
+		}
+		cfg, enabled = c, true
+	}
+	// An explicit flat flag also enables SMTP when the env JSON is absent.
+	if v.HostSet {
+		cfg.Host, enabled = v.Host, true
+	}
+	if v.PortSet {
+		cfg.Port, enabled = v.Port, true
+	}
+	if v.SecureSet {
+		cfg.ImplicitTLS, enabled = v.Secure, true
+	}
+	if v.UserSet {
+		cfg.User, enabled = v.User, true
+	}
+	if v.PasswordSet {
+		cfg.Password, enabled = v.Password, true
+	}
+	if v.RejectUnauthorizedSet {
+		cfg.InsecureSkipVerify, enabled = !v.RejectUnauthorized, true
+	}
+
+	if !enabled {
+		if nodeEnv == "development" {
 			log.Println("SMTP disabled. Won't send emails in development (logging instead).")
-			return &Sender{dev: true, from: from}, nil
+			return &Sender{dev: true, from: senderEmail}, nil
 		}
 		log.Println("SMTP_TRANSPORT_JSON not set: transactional emails are disabled. " +
 			"Email verification tokens must be read from the database (see docs).")
 		return nil, nil
 	}
-	cfg, err := parseConfig(raw)
-	if err != nil {
-		return nil, err
+	if cfg.Port == 0 {
+		cfg.Port = 587
 	}
-	if from == "" {
-		return nil, errors.New("SENDER_EMAIL is required when SMTP_TRANSPORT_JSON is set")
+	if cfg.Host == "" {
+		return nil, errors.New("SMTP: host is required")
 	}
-	return &Sender{cfg: cfg, from: from}, nil
+	if cfg.User == "" {
+		return nil, errors.New("SMTP: auth.user is required")
+	}
+	if senderEmail == "" {
+		return nil, errors.New("SENDER_EMAIL is required when SMTP is configured")
+	}
+	return &Sender{cfg: cfg, from: senderEmail}, nil
 }
 
 // Send delivers one plain-text mail. Callers treat failure as non-fatal (the TS
@@ -228,4 +292,3 @@ func buildMessage(from, to, subject, body string) string {
 	}
 	return b.String()
 }
-

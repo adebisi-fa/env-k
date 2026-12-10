@@ -50,6 +50,13 @@ The server reads its whole config from the environment:
 | `DEPLOYMENT_TAG` | Optional label echoed in logs |
 | `FAILOVER_SIGNING_PUBKEY` | Optional ed25519 pubkey for failover-proxy-signed fetches |
 
+Every setting also has a flag (`-database-host`, `-smtp-host`, `-node-env`, …)
+with the env as fallback; an explicit flag wins. `SMTP_TRANSPORT_JSON` and
+`DATABASE_CREDENTIALS_JSON` stay one-line JSON in the environment, while the
+CLI exposes their fields flattened (`-smtp-user`, `-database-password`, …).
+Flags that carry secrets are visible in `ps`; prefer the env form on shared
+hosts. `envk-server migrate` accepts the `-database-*` flags.
+
 <Aside type="note" title="No relay?">
   Without `SMTP_TRANSPORT_JSON` the server boots with email disabled and logs
   a warning. Tokens are then read from the database — see

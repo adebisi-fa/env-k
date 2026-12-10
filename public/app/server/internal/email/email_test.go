@@ -185,3 +185,58 @@ func TestTemplates(t *testing.T) {
 		t.Fatalf("recovery: %q %q", sub, body)
 	}
 }
+
+func TestFromValuesFlatOnly(t *testing.T) {
+	s, err := FromValues(Values{
+		HostSet: true, Host: "smtp.example.com",
+		UserSet: true, User: "u",
+		PasswordSet: true, Password: "p",
+	}, "from@example.com", "production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.cfg.Host != "smtp.example.com" || s.cfg.Port != 587 ||
+		s.cfg.User != "u" || s.cfg.Password != "p" ||
+		s.cfg.ImplicitTLS || s.cfg.InsecureSkipVerify || s.from != "from@example.com" {
+		t.Fatalf("sender %+v", s)
+	}
+}
+
+func TestFromValuesFlagsOverrideJSON(t *testing.T) {
+	s, err := FromValues(Values{
+		TransportJSON: `{"host":"jsonhost","port":465,"secure":true,"auth":{"user":"jsonuser","pass":"jsonpass"},"tls":{"rejectUnauthorized":false}}`,
+		HostSet:       true, Host: "flaghost",
+		PortSet: true, Port: 587,
+		SecureSet: true, Secure: false,
+		UserSet: true, User: "flaguser",
+		RejectUnauthorizedSet: true, RejectUnauthorized: true,
+	}, "from@example.com", "production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.cfg.Host != "flaghost" || s.cfg.Port != 587 || s.cfg.ImplicitTLS ||
+		s.cfg.User != "flaguser" || s.cfg.Password != "jsonpass" ||
+		s.cfg.InsecureSkipVerify {
+		t.Fatalf("sender %+v", s)
+	}
+}
+
+func TestFromValuesRequires(t *testing.T) {
+	if _, err := FromValues(Values{HostSet: true, Host: "h"}, "from@example.com", "production"); err == nil {
+		t.Fatal("missing auth.user must fail")
+	}
+	if _, err := FromValues(Values{HostSet: true, Host: "h", UserSet: true, User: "u"}, "", "production"); err == nil {
+		t.Fatal("missing sender must fail")
+	}
+}
+
+func TestFromValuesDisabled(t *testing.T) {
+	s, err := FromValues(Values{}, "", "production")
+	if err != nil || s != nil {
+		t.Fatalf("production without SMTP = %v, %v; want nil, nil", s, err)
+	}
+	d, err := FromValues(Values{}, "", "development")
+	if err != nil || d == nil || !d.dev {
+		t.Fatalf("development without SMTP = %+v, %v", d, err)
+	}
+}

@@ -11,7 +11,12 @@ import (
 // knex migrations (single schema source of truth shared with the TS server), so
 // the Go server connects to an already-migrated DB rather than running them.
 func Open() (*sql.DB, error) {
-	cfg, err := ConfigFromEnv()
+	return OpenRaw(RawConfigFromEnv())
+}
+
+// OpenRaw creates the connection pool from env values plus CLI overrides.
+func OpenRaw(raw RawConfig) (*sql.DB, error) {
+	cfg, err := raw.Resolve()
 	if err != nil {
 		return nil, err
 	}

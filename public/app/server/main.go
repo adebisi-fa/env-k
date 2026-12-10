@@ -129,7 +129,14 @@ func main() {
 	}
 
 	if len(os.Args) > 1 && os.Args[1] == "migrate" {
-		pool, err := db.Open()
+		fs := flag.NewFlagSet("envk-server migrate", flag.ExitOnError)
+		dbf := registerDBFlags(fs)
+		_ = fs.Parse(os.Args[2:])
+		raw, err := dbf.raw(fs)
+		if err != nil {
+			log.Fatalf("db: %v", err)
+		}
+		pool, err := db.OpenRaw(raw)
 		if err != nil {
 			log.Fatalf("db: %v", err)
 		}
@@ -140,27 +147,47 @@ func main() {
 		return
 	}
 
-	port := flag.Int("port", 3000, "port to listen on")
-	socketPort := flag.Int("socket-port", int(getenvInt("SOCKET_PORT", 3002)),
+	fs := flag.NewFlagSet("envk-server", flag.ExitOnError)
+	port := fs.Int("port", 3000, "port to listen on")
+	socketPort := fs.Int("socket-port", int(getenvInt("SOCKET_PORT", 3002)),
 		"port for the WebSocket listener (SOCKET_PORT)")
-	uiDist := flag.String("ui-dist", getenv("ENVK_UI_DIST", ""),
+	uiDist := fs.String("ui-dist", getenv("ENVK_UI_DIST", ""),
 		"directory with the web UI bundle to serve at /ui/ (ENVK_UI_DIST); empty disables it")
-	flag.Parse()
+	nodeEnv := fs.String("node-env", getenv("NODE_ENV", "development"),
+		"runtime environment (NODE_ENV)")
+	communityAuthHash := fs.String("community-auth-hash", os.Getenv("COMMUNITY_AUTH_HASH"),
+		"sha256 of the registration phrase (COMMUNITY_AUTH_HASH)")
+	deploymentTag := fs.String("deployment-tag", os.Getenv("DEPLOYMENT_TAG"),
+		"label echoed in logs and session payloads (DEPLOYMENT_TAG)")
+	emailTokenExpirationMs := fs.Int64("email-token-expiration-ms",
+		getenvInt("EMAIL_TOKEN_EXPIRATION_MS", 86400000),
+		"verification-token lifetime in ms (EMAIL_TOKEN_EXPIRATION_MS)")
+	failoverSigningPubkey := fs.String("failover-signing-pubkey", os.Getenv("FAILOVER_SIGNING_PUBKEY"),
+		"base64 ed25519 key for failover-proxy-signed fetches (FAILOVER_SIGNING_PUBKEY)")
+	senderEmail := fs.String("sender-email", os.Getenv("SENDER_EMAIL"),
+		"From: address for transactional email (SENDER_EMAIL)")
+	dbf := registerDBFlags(fs)
+	smtpf := registerSMTPFlags(fs)
+	_ = fs.Parse(os.Args[1:])
 
-	pool, err := db.Open()
+	raw, err := dbf.raw(fs)
+	if err != nil {
+		log.Fatalf("db: %v", err)
+	}
+	pool, err := db.OpenRaw(raw)
 	if err != nil {
 		log.Fatalf("db: %v", err)
 	}
 	defer pool.Close()
 
 	env := &api.Env{
-		NodeEnv:                getenv("NODE_ENV", "development"),
-		CommunityAuthHash:      os.Getenv("COMMUNITY_AUTH_HASH"),
-		DeploymentTag:          os.Getenv("DEPLOYMENT_TAG"),
-		EmailTokenExpirationMs: getenvInt("EMAIL_TOKEN_EXPIRATION_MS", 86400000),
-		FailoverSigningPubkey:  os.Getenv("FAILOVER_SIGNING_PUBKEY"),
+		NodeEnv:                *nodeEnv,
+		CommunityAuthHash:      *communityAuthHash,
+		DeploymentTag:          *deploymentTag,
+		EmailTokenExpirationMs: *emailTokenExpirationMs,
+		FailoverSigningPubkey:  *failoverSigningPubkey,
 	}
-	mailer, err := email.FromEnv()
+	mailer, err := email.FromValues(smtpf.values(fs), *senderEmail, *nodeEnv)
 	if err != nil {
 		log.Fatalf("email: %v", err)
 	}
@@ -177,6 +204,96 @@ func main() {
 	if err := http.ListenAndServe(addr, server.Handler(pool, env, routes, *uiDist)); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// dbFlags are the flattened -database-* flags. DATABASE_CREDENTIALS_JSON stays
+// the env form; the CLI exposes its two fields directly.
+type dbFlags struct {
+	host, port, name, uri, user, password *string
+}
+
+func registerDBFlags(fs *flag.FlagSet) *dbFlags {
+	return &dbFlags{
+		host:     fs.String("database-host", getenv("DATABASE_HOST", ""), "MySQL host (DATABASE_HOST)"),
+		port:     fs.String("database-port", getenv("DATABASE_PORT", ""), "MySQL port (DATABASE_PORT)"),
+		name:     fs.String("database-name", getenv("DATABASE_NAME", ""), "MySQL database name (DATABASE_NAME)"),
+		uri:      fs.String("database-uri", getenv("DATABASE_URI", ""), "mysql://user:pass@host:port/db (DATABASE_URI)"),
+		user:     fs.String("database-user", "", "MySQL user (overrides DATABASE_CREDENTIALS_JSON)"),
+		password: fs.String("database-password", "", "MySQL password (overrides DATABASE_CREDENTIALS_JSON)"),
+	}
+}
+
+func (f *dbFlags) raw(fs *flag.FlagSet) (db.RawConfig, error) {
+	set := flagsSet(fs)
+	raw := db.RawConfigFromEnv()
+	if set["database-host"] {
+		raw.Host = *f.host
+	}
+	if set["database-port"] {
+		raw.Port = *f.port
+	}
+	if set["database-name"] {
+		raw.Name = *f.name
+	}
+	if set["database-uri"] {
+		if set["database-host"] || set["database-port"] || set["database-name"] {
+			return db.RawConfig{},
+				fmt.Errorf("use -database-uri or -database-host/-database-port/-database-name, not both")
+		}
+		raw = db.RawConfig{URI: *f.uri, URISet: true}
+	}
+	if set["database-user"] {
+		raw.User, raw.UserSet = *f.user, true
+	}
+	if set["database-password"] {
+		raw.Password, raw.PasswordSet = *f.password, true
+	}
+	return raw, nil
+}
+
+// smtpFlags flatten SMTP_TRANSPORT_JSON for the CLI; the env form stays one
+// JSON value.
+type smtpFlags struct {
+	host, user, pass *string
+	port             *int
+	secure           *bool
+	rejectUnverified *bool
+}
+
+func registerSMTPFlags(fs *flag.FlagSet) *smtpFlags {
+	return &smtpFlags{
+		host:             fs.String("smtp-host", "", "SMTP host (overrides SMTP_TRANSPORT_JSON)"),
+		port:             fs.Int("smtp-port", 587, "SMTP port (overrides SMTP_TRANSPORT_JSON)"),
+		secure:           fs.Bool("smtp-secure", false, "use implicit TLS, typically port 465"),
+		user:             fs.String("smtp-user", "", "SMTP user (overrides SMTP_TRANSPORT_JSON auth.user)"),
+		pass:             fs.String("smtp-pass", "", "SMTP password (overrides SMTP_TRANSPORT_JSON auth.pass)"),
+		rejectUnverified: fs.Bool("smtp-tls-reject-unauthorized", true, "verify the SMTP TLS certificate (false accepts self-signed relays)"),
+	}
+}
+
+func (f *smtpFlags) values(fs *flag.FlagSet) email.Values {
+	set := flagsSet(fs)
+	return email.Values{
+		TransportJSON:         os.Getenv("SMTP_TRANSPORT_JSON"),
+		Host:                  *f.host,
+		Port:                  *f.port,
+		Secure:                *f.secure,
+		User:                  *f.user,
+		Password:              *f.pass,
+		RejectUnauthorized:    *f.rejectUnverified,
+		HostSet:               set["smtp-host"],
+		PortSet:               set["smtp-port"],
+		SecureSet:             set["smtp-secure"],
+		UserSet:               set["smtp-user"],
+		PasswordSet:           set["smtp-pass"],
+		RejectUnauthorizedSet: set["smtp-tls-reject-unauthorized"],
+	}
+}
+
+func flagsSet(fs *flag.FlagSet) map[string]bool {
+	set := make(map[string]bool)
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	return set
 }
 
 func getenv(key, fallback string) string {
