@@ -13,6 +13,11 @@ name: docker-image
 # Version resolution mirrors the installers: explicit pin > release event >
 # newest matching release from the release list. Nothing is hand-typed here.
 on:
+  # A release created with GITHUB_TOKEN does not emit a release:p published
+  # event that starts workflows, so chain on the release workflow finishing.
+  workflow_run:
+    workflows: ["server-release", "web-ui-release"]
+    types: [completed]
   release:
     types: [published]
   workflow_dispatch:
@@ -35,7 +40,12 @@ env:
 
 jobs:
   server-image:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'server-v')
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'server-v')) ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       startsWith(github.event.workflow_run.head_branch, 'server-v'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -46,11 +56,13 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           TAG: ${{ github.event.release.tag_name }}
+          WF_TAG: ${{ github.event.workflow_run.head_branch }}
           INPUT: ${{ inputs.server_version }}
         run: |
           set -euo pipefail
           v="$INPUT"
           [ -z "$v" ] && [ "$EVENT" = "release" ] && v="${TAG#server-v}"
+          [ -z "$v" ] && [ "$EVENT" = "workflow_run" ] && v="${WF_TAG#server-v}"
           if [ -z "$v" ]; then
             v=$(curl -fsSL "https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100" \
               | grep -o '"tag_name":[[:space:]]*"server-v[0-9][^"]*"' | head -1 \
@@ -74,7 +86,12 @@ jobs:
           docker push "$REGISTRY/envk-server:latest"
 
   web-image:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'web-ui-v')
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'web-ui-v')) ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       startsWith(github.event.workflow_run.head_branch, 'web-ui-v'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -85,11 +102,13 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           TAG: ${{ github.event.release.tag_name }}
+          WF_TAG: ${{ github.event.workflow_run.head_branch }}
           INPUT: ${{ inputs.web_ui_version }}
         run: |
           set -euo pipefail
           v="$INPUT"
           [ -z "$v" ] && [ "$EVENT" = "release" ] && v="${TAG#web-ui-v}"
+          [ -z "$v" ] && [ "$EVENT" = "workflow_run" ] && v="${WF_TAG#web-ui-v}"
           if [ -z "$v" ]; then
             v=$(curl -fsSL "https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100" \
               | grep -o '"tag_name":[[:space:]]*"web-ui-v[0-9][^"]*"' | head -1 \
