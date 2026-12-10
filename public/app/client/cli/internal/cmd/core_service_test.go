@@ -69,10 +69,10 @@ func TestResolveAuthMode(t *testing.T) {
 		flag, env, want string
 		wantErr         bool
 	}{
-		{"", "", "ua", false},
-		{"", "token", "token", false},
-		{"token", "ua", "token", false},
+		{"", "", "token", false},
+		{"", "ua", "ua", false},
 		{"ua", "token", "ua", false},
+		{"token", "ua", "token", false},
 		{"nope", "", "", true},
 		{"", "nope", "", true},
 	} {

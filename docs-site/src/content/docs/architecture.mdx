@@ -27,11 +27,13 @@ CLI all rely on a local **core process**, which owns sessions, client-side
 crypto, and the cached graph. The desktop app and CLI start it; the browser
 pairs with it. How each one reaches it:
 
-- **Web UI:** pairs over loopback with a keyring-backed bearer token
-  (`ENVK_CORE_AUTH_MODE=token`).
-- **Desktop:** the Tauri shell starts and adopts the core, then routes the UI
-  through its native bridge; it uses the core’s default User-Agent token mode.
-- **CLI:** talks to the same core over loopback with the User-Agent token.
+- **Web UI:** pairs over loopback with a keyring-backed bearer token (the
+  default token mode).
+- **Desktop:** the Tauri shell starts and adopts the core with
+  `--auth-mode ua`, then routes the UI through its native bridge; it uses the
+  legacy User-Agent contract.
+- **CLI:** talks to the same core over loopback with the User-Agent token,
+  accepted in both modes.
 
 ### How the browser talks to the core securely
 
@@ -41,9 +43,11 @@ pairs with it. How each one reaches it:
    key stored in the OS keyring. `envk core token` prints it locally; the device
    key itself is never printed. `envk core rotate-token` replaces the pairing
    secret with a fresh one, invalidating the old token immediately.
-3. **Authenticated at the edge.** In token mode every route except `/alive`
-   requires the token, including `/state`, `/action`, `/stop`, `/log`, and
-   `/report-error`. Unauthenticated requests get `401` and cause no side effect.
+3. **Authenticated at the edge.** In token mode every browser route except
+   `/alive` requires the token, including `/state`, `/action`, `/stop`, `/log`,
+   and `/report-error`. The local CLI/desktop UA token is also accepted;
+   browsers cannot set `User-Agent`. Unauthenticated requests get `401` and
+   cause no side effect.
 4. **Browser-compatible transport.** HTTP uses `Authorization: Bearer`; the local
    WebSocket handshake uses `?token=` because browsers cannot set WebSocket
    headers.
@@ -51,8 +55,9 @@ pairs with it. How each one reaches it:
    local loopback hop never carries plaintext off the machine.
 
 <Aside type="note" title="Hardened browser access">
-  The core exposes this posture through the opt-in
-  `ENVK_CORE_AUTH_MODE=token` seam. Token mode additionally pins the request
+  The core exposes this posture through the default token mode
+  (`ENVK_CORE_AUTH_MODE=token`; `ua` restores the legacy contract). Token mode
+  additionally pins the request
   `Origin` to `ENVK_CORE_ALLOWED_ORIGINS`, checks `Host` against DNS
   rebinding, answers CORS/Private Network Access preflight for allowlisted
   origins only, and rate-limits token guessing — see

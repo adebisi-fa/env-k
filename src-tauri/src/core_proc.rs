@@ -6,6 +6,9 @@
 //!   stdio: "ignore" })`, waiting for exit code 0 (the CLI daemonizes the core
 //!   process and exits). Node's `env` option replaces the environment, so we
 //!   `env_clear()` + set `LOG_REQUESTS=1` to match byte-for-byte.
+//!   Fork difference: `--auth-mode ua` is explicit because the CLI defaults to
+//!   token (the Web UI seam); the desktop UI authenticates with the window's
+//!   EnvKey-Client User-Agent.
 //! - Health semantics from `public/app/core/src/lib/core_proc/index.ts`
 //!   `isAlive`: GET `/alive` on the status port 19049 first, falling back to
 //!   the main port 19047; alive iff a 200 JSON body carries `cliVersion`.
@@ -432,11 +435,11 @@ fn spawn_sidecar(app: &AppHandle) -> Result<SidecarSpawn, String> {
         .unwrap_or(name);
     let env = sidecar_env();
     let home = require_sidecar_home(&env)?;
-    println!("[envk] spawning sidecar {program} core start (home={home})");
+    println!("[envk] spawning sidecar {program} core start --auth-mode ua (home={home})");
     app.shell()
         .sidecar("envk-cli")
         .map_err(|e| format!("resolving sidecar: {e}"))?
-        .args(["core", "start"])
+        .args(["core", "start", "--auth-mode", "ua"])
         .env_clear()
         .envs(env)
         .spawn()

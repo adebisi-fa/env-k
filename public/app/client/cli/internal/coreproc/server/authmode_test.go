@@ -140,13 +140,50 @@ func TestUAModeKeepsParityOpenStop(t *testing.T) {
 }
 
 func TestDefaultConfigReadsAuthModeEnv(t *testing.T) {
-	t.Setenv(AuthModeEnv, AuthModeToken)
-	if got := DefaultConfig().AuthMode; got != AuthModeToken {
-		t.Fatalf("DefaultConfig.AuthMode = %q, want %q", got, AuthModeToken)
+	t.Setenv(AuthModeEnv, AuthModeUA)
+	if got := DefaultConfig().AuthMode; got != AuthModeUA {
+		t.Fatalf("DefaultConfig.AuthMode = %q, want %q", got, AuthModeUA)
 	}
 	t.Setenv(AuthModeEnv, "")
-	if got := DefaultConfig().AuthMode; got != "" {
-		t.Fatalf("DefaultConfig.AuthMode = %q, want empty (ua default)", got)
+	if got := DefaultConfig().AuthMode; got != AuthModeToken {
+		t.Fatalf("DefaultConfig.AuthMode = %q, want %q (token default)", got, AuthModeToken)
+	}
+}
+
+// Default (no flag, no env) is token: the Web UI seam. The local CLI/desktop
+// UA token is still accepted, and browsers cannot set User-Agent.
+func TestDefaultModeIsTokenAndAcceptsCLIUserAgent(t *testing.T) {
+	dir := fixtureStateCopy(t)
+	srv, uaToken := startServerAt(t, dir, func(cfg *Config) {
+		cfg.AuthMode = ""
+		cfg.AllowedOrigins = []string{testOrigin}
+	})
+	base := "http://" + srv.MainAddr()
+	if srv.cfg.AuthMode != AuthModeToken {
+		t.Fatalf("default AuthMode = %q, want %q", srv.cfg.AuthMode, AuthModeToken)
+	}
+	// The CLI credential works without an Origin.
+	req, err := http.NewRequest(http.MethodGet, base+"/state?clientId=default-token", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("User-Agent", coreproc.UserAgent(uaToken))
+	res, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("UA request in default mode = %d, want 200", res.StatusCode)
+	}
+	// /stop is authenticated in token mode. Without an Origin the browser
+	// guard answers 403 first; an allowlisted-origin request without a token
+	// is 401.
+	if status, _ := get(t, base+"/stop", ""); status != http.StatusForbidden {
+		t.Fatalf("/stop without credentials in default mode = %d, want 403", status)
+	}
+	if status, _ := requestWithBearer(t, http.MethodGet, base+"/stop", ""); status != http.StatusUnauthorized {
+		t.Fatalf("/stop without token in default mode = %d, want 401", status)
 	}
 }
 

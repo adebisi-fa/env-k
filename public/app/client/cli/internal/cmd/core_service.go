@@ -150,7 +150,7 @@ func (a *app) runCoreInstallService(authMode string) error {
 	// A daemon started by `core start` (or the desktop shell) would hold the
 	// ports; the service owns the core from now on.
 	if _, alive := coreproc.IsAlive(); alive {
-		if !coreproc.StopCore() {
+		if !a.stopCore() {
 			return errors.New("Couldn't stop the running EnvKey core process before installing the service.")
 		}
 	}

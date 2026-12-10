@@ -33,12 +33,15 @@ import (
 
 // Auth modes selected by startup configuration.
 const (
-	// AuthModeUA is the default 2.5.0 contract: the EnvKey-Client User-Agent
-	// token on authenticated routes, with /alive and /stop open.
+	// AuthModeUA is the desktop and 2.5.0 compatibility contract: the
+	// EnvKey-Client User-Agent token on authenticated routes, with /alive and
+	// /stop open. The desktop shell passes it explicitly.
 	AuthModeUA = "ua"
-	// AuthModeToken is the opt-in browser seam: Authorization: Bearer on
-	// HTTP, ?token= (or the same header) on the WebSocket handshake, and
-	// every route except /alive authenticated.
+	// AuthModeToken is the default: Authorization: Bearer on HTTP, ?token=
+	// (or the same header) on the WebSocket handshake, and every route except
+	// /alive authenticated. The local CLI/desktop UA token is also accepted,
+	// so CLI commands keep working without an Origin (browsers cannot set
+	// User-Agent).
 	AuthModeToken = "token"
 )
 
@@ -57,7 +60,7 @@ type Config struct {
 	Keyring state.Keyring
 	// Version is the cliVersion reported by /alive and the status routes.
 	Version string
-	// AuthMode is "ua" (default) or "token"; empty means ua.
+	// AuthMode is "token" (default) or "ua"; empty means token.
 	AuthMode string
 	// AllowedOrigins are the web origins permitted in token mode
 	// (ENVK_CORE_ALLOWED_ORIGINS). Empty means no origin is allowed —
@@ -78,12 +81,16 @@ type Config struct {
 // setting.
 func DefaultConfig() Config {
 	ports := coreproc.DefaultPorts()
+	mode := os.Getenv(AuthModeEnv)
+	if mode == "" {
+		mode = AuthModeToken
+	}
 	return Config{
 		MainPort:       ports.Main,
 		WSPort:         ports.WS,
 		StatusPort:     ports.Status,
 		Version:        coreproc.CLIVersion,
-		AuthMode:       os.Getenv(AuthModeEnv),
+		AuthMode:       mode,
 		AllowedOrigins: parseAllowedOrigins(os.Getenv(AllowedOriginsEnv)),
 	}
 }
@@ -128,9 +135,9 @@ func New(cfg Config) (*Server, error) {
 		cfg.Logf = log.Printf
 	}
 	switch cfg.AuthMode {
-	case "", AuthModeUA:
-		cfg.AuthMode = AuthModeUA
-	case AuthModeToken:
+	case "":
+		cfg.AuthMode = AuthModeToken
+	case AuthModeUA, AuthModeToken:
 	default:
 		return nil, fmt.Errorf("invalid core auth mode %q (want %q or %q)", cfg.AuthMode, AuthModeUA, AuthModeToken)
 	}
@@ -363,13 +370,15 @@ func (s *Server) logMiddleware(next http.Handler) http.Handler {
 
 // authMiddleware is the one authentication middleware for both modes.
 //
-// ua (default, parity): /alive and /stop are unauthenticated; every other
-// main-listener path (including 404s, as in express) requires a valid
+// ua (desktop/legacy parity): /alive and /stop are unauthenticated; every
+// other main-listener path (including 404s, as in express) requires a valid
 // User-Agent token. The status listener keeps its TS surface (no UA auth).
 //
-// token (opt-in seam): every route on every listener except /alive requires
+// token (default): every route on every listener except /alive requires
 // Authorization: Bearer <token>; /stop is authenticated too. The WebSocket
-// handshake presents the same token (ws.go).
+// handshake presents the same token (ws.go). The EnvKey-Client UA token is
+// also accepted (browsers cannot set User-Agent) so the local CLI and desktop
+// keep working; it skips the browser-origin guard.
 //
 // Missing/bad credentials -> 401 {"error":"Unauthorized"}.
 func (s *Server) authMiddleware(next http.Handler) http.Handler {
@@ -387,7 +396,15 @@ func (s *Server) authenticate(next http.Handler, mainListener bool) http.Handler
 			return
 		}
 		if s.cfg.AuthMode == AuthModeToken {
-			// Browser-origin protections run before auth (web-access-core).
+			// The local CLI and desktop present the UA token; a browser
+			// cannot set User-Agent, so this is a trusted local credential
+			// that skips the origin guard. Browsers use bearer + allowlist.
+			if s.auth.valid(r.Header.Get("User-Agent")) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			// Browser-origin protections run before bearer auth
+			// (web-access-core).
 			if s.browserGuard(w, r) {
 				return
 			}

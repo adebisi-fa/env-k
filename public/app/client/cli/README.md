@@ -131,8 +131,8 @@ list`-style command spawns it; an already-running compatible core is adopted.
 `envk --version` prints for the desktop shell's version check.
 
 `core install-service` writes a per-user service that runs `core serve` at
-boot/login (pass `--auth-mode token` or set `ENVK_CORE_AUTH_MODE` to persist
-the mode in the unit): a systemd user unit (`~/.config/systemd/user/envk-core.service`) on
+boot/login (the mode defaults to `token`; pass `--auth-mode ua` or set
+`ENVK_CORE_AUTH_MODE` to persist a different one): a systemd user unit (`~/.config/systemd/user/envk-core.service`) on
 Linux, a launchd LaunchAgent (`~/Library/LaunchAgents/dev.envk.core.plist`) on
 macOS. Installing stops a core started by `core start` or the desktop shell so
 the service owns the ports; logs go to `~/.envkey/logs/core.log`. On Linux,
@@ -155,18 +155,19 @@ fail-closed improvement over the TS server, which binds all interfaces and
 leaves `/alive`/`/stop` exposed).
 
 **Auth modes (task 4.4).** `ENVK_CORE_AUTH_MODE` or `--auth-mode` on
-`core start`/`serve`/`restart`/`install-service` selects `ua` (default, the
-2.5.0 `EnvKey-Client|envk|<token>` User-Agent contract, exact parity) or
-`token` (opt-in seam). One middleware serves both: in `ua` mode `/alive` and
-`/stop` stay open and everything else requires the UA token; in `token` mode
-every route on every listener except `/alive` requires
+`core start`/`serve`/`restart`/`install-service` selects `token` (default,
+the browser seam) or `ua` (the desktop/2.5.0 `EnvKey-Client|envk|<token>`
+User-Agent contract, exact parity). One middleware serves both: in `ua` mode
+`/alive` and `/stop` stay open and everything else requires the UA token; in
+`token` mode every route on every listener except `/alive` requires
 `Authorization: Bearer <token>`, `/stop` included, and the WebSocket handshake
-takes `?token=<token>` (or the same header). `envk core token` prints that
-keyring-backed pairing token; the device key is never printed. Missing,
-malformed or wrong credentials get `401 {"error":"Unauthorized"}`. Padded and
-unpadded token base64 are accepted, and the platform tag is ignored. Token mode
-is not a supported deployment until the follow-on `web-access-core` change adds
-Origin/CORS/PNA hardening.
+takes `?token=<token>` (or the same header). The local CLI and desktop UA
+token is also accepted in token mode (browsers cannot set `User-Agent`), so
+CLI commands keep working; browser requests need an allowlisted `Origin`.
+`envk core token` prints that keyring-backed pairing token; the device key is
+never printed. Missing, malformed or wrong credentials get
+`401 {"error":"Unauthorized"}`. Padded and unpadded token base64 are accepted,
+and the platform tag is ignored.
 
 **State persistence.** After every successful `/action` the core persists the
 TS `STATE_PERSISTENCE_KEYS` proc subset plus each account state reduced to

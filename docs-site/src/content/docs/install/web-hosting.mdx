@@ -1,6 +1,6 @@
 ---
 title: Web UI hosting
-description: Deploy the packaged envk web UI bundle to Vercel, Netlify, Cloudflare Pages, or Surge, and pair it with the local core process.
+description: Deploy the packaged envk web UI bundle to a static host and pair it with the local core process.
 ---
 
 import { Aside } from '@astrojs/starlight/components';
@@ -38,22 +38,16 @@ The server binary can serve this bundle itself at `/ui/` — one process and one
 origin for API and UI, no separate host at all. See
 [server install](/install/server/#5-serve-the-web-ui-from-the-server-optional).
 
-## One-liner per host
+## Static hosts
 
-| Host | Command (from the repo root) |
-| --- | --- |
-| [Surge](https://surge.sh) | `npx surge ./envk-web-ui --domain envk.surge.sh` |
-| [Cloudflare Pages](https://pages.cloudflare.com) | `npx wrangler pages deploy ./envk-web-ui` |
-| [Netlify](https://netlify.com) | `npx netlify deploy --dir ./envk-web-ui --prod` |
-| [Vercel](https://vercel.com) | `npx vercel deploy ./envk-web-ui --prod` |
+Any static host works: deploy the `./envk-web-ui` directory with the host's
+CLI or dashboard. The bundle already ships the same two things every static
+host needs:
 
-Each host needs the same two things, and the bundle already ships them:
-
-- **SPA rewrite** — `/* → /index.html` (`_redirects` covers Netlify and
-  Cloudflare Pages, `vercel.json` covers Vercel; add the equivalent rule for
-  Surge if you use custom domains).
+- **SPA rewrite** — `/* → /index.html` (`_redirects` is included; map it to
+  the host's rewrite configuration if it uses a different format).
 - **Cache headers** — `_headers` caches `index.js` briefly and fonts for a
-  week.
+  week; map it the same way.
 
 ## Docker alternative
 
@@ -69,13 +63,13 @@ The UI runs in **browser mode** when it isn't inside the desktop shell. On
 first load it shows a pairing form instead of the console; each operator
 pairs their own machine once per browsing session:
 
-1. On the operator's machine, start the core in token mode and allowlist the
-   UI's origin:
+1. On the operator's machine, allowlist the UI's origin and start the core
+   (token mode is the default):
 
    ```bash
-   export ENVK_CORE_ALLOWED_ORIGINS=https://envk.surge.sh   # the UI's exact origin
-   envk core start --auth-mode token
-   # or: export ENVK_CORE_AUTH_MODE=token
+   export ENVK_CORE_ALLOWED_ORIGINS=https://envk.example.com   # the UI's exact origin
+   envk core start
+   # legacy desktop contract: envk core start --auth-mode ua
    ```
 
 2. Print the pairing token and paste it into the form:
@@ -94,9 +88,10 @@ envk core rotate-token
 
 ### What the core enforces in token mode
 
-- **Origin allowlist** — requests must carry an `Origin` from
+- **Origin allowlist** — browser requests must carry an `Origin` from
   `ENVK_CORE_ALLOWED_ORIGINS` (comma-separated); missing or unknown origins
-  get `403` before any route runs. No allowlist means nothing can connect.
+  get `403` before any route runs. No allowlist means no browser can connect.
+  The local CLI/desktop UA token is exempt (browsers cannot set `User-Agent`).
 - **Host pinning** — only `localhost`, `127.0.0.1`, or an allowlisted origin's
   host, which blocks DNS rebinding against the loopback port.
 - **CORS + Private Network Access** — preflight is answered for allowlisted
@@ -107,6 +102,7 @@ envk core rotate-token
   leaves the machine.
 
 <Aside type="note" title="Desktop users skip this">
-  The desktop app satisfies the legacy User-Agent contract automatically —
-  token mode and pairing are for browser-hosted sessions.
+  The desktop app starts the core with `--auth-mode ua` and satisfies the
+  legacy User-Agent contract automatically — token mode and pairing are for
+  browser-hosted sessions.
 </Aside>

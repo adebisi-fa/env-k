@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/envkey/envkey/public/app/client/cli/internal/state"
 )
 
 // Lifecycle timeouts copied from the TS clients:
@@ -37,10 +39,21 @@ func IsAlive() (string, bool) {
 
 // StopCore mirrors the TS stop(): GET /stop on the main port, then poll
 // /alive every 20 ms until the process is gone, giving up after 7 s. It
-// returns true iff the core process answered and then died.
-func StopCore() bool {
+// returns true iff the core process answered and then died. The request
+// carries the CLI UA token, which token-mode cores accept (a browser cannot
+// set User-Agent, so origin pinning still only applies to browsers).
+func StopCore(configDir string, keyring state.Keyring) bool {
 	client := &http.Client{Timeout: StopTimeout}
-	res, err := client.Get(DefaultPorts().MainURL() + "/stop")
+	req, err := http.NewRequest(http.MethodGet, DefaultPorts().MainURL()+"/stop", nil)
+	if err != nil {
+		return false
+	}
+	if dk, err := state.LoadDeviceKey(configDir, keyring); err == nil {
+		if token, err := EncryptedAuthToken(dk.Auth); err == nil {
+			req.Header.Set("User-Agent", UserAgent(token))
+		}
+	}
+	res, err := client.Do(req)
 	if err != nil {
 		return false
 	}

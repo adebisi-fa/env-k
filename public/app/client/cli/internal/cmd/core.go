@@ -32,7 +32,7 @@ func (a *app) coreCommand() *cobra.Command {
 	// Flag form of ENVK_CORE_AUTH_MODE (flag wins). Applies to the commands
 	// that start a core: start, restart, serve and install-service.
 	cmd.PersistentFlags().StringVar(&opts.authMode, "auth-mode", "",
-		"core auth mode: ua (default) or token")
+		"core auth mode: token (default) or ua")
 
 	start := &cobra.Command{
 		Use:   "start",
@@ -142,7 +142,9 @@ func (a *app) runCoreRotateToken() error {
 	return nil
 }
 
-// resolveAuthMode applies flag > ENVK_CORE_AUTH_MODE > ua and validates.
+// resolveAuthMode applies flag > ENVK_CORE_AUTH_MODE > token and validates.
+// Token is the default because the Web UI route is the encouraged one; the
+// desktop passes --auth-mode ua explicitly.
 func resolveAuthMode(flagValue, envValue string) (string, error) {
 	mode := flagValue
 	if mode == "" {
@@ -150,7 +152,7 @@ func resolveAuthMode(flagValue, envValue string) (string, error) {
 	}
 	switch mode {
 	case "":
-		return server.AuthModeUA, nil
+		return server.AuthModeToken, nil
 	case server.AuthModeUA, server.AuthModeToken:
 		return mode, nil
 	default:
@@ -177,7 +179,7 @@ func (a *app) runCoreStart(inline bool, authMode string) error {
 				a.line("EnvKey core process is already running.")
 				return a.succeed()
 			}
-			if !coreproc.StopCore() {
+			if !a.stopCore() {
 				return errors.New("Couldn't stop EnvKey core process that is running an outdated version.")
 			}
 		}
@@ -205,7 +207,7 @@ func (a *app) ensureCoreStarted(authMode string) (bool, error) {
 		if !coreproc.VersionIsOlder(version, coreproc.CLIVersion) {
 			return false, nil
 		}
-		if !coreproc.StopCore() {
+		if !a.stopCore() {
 			return false, errors.New("Couldn't stop EnvKey core process that is running an outdated version.")
 		}
 	}
@@ -220,13 +222,27 @@ func (a *app) ensureCoreStarted(authMode string) (bool, error) {
 	return true, nil
 }
 
+// stopCore resolves the config dir and keyring, then stops the core with the
+// CLI UA credential token-mode cores accept.
+func (a *app) stopCore() bool {
+	dir, err := state.Dir(a.opts.ConfigDir)
+	if err != nil {
+		return false
+	}
+	kr := a.opts.Keyring
+	if kr == nil {
+		kr = state.DefaultKeyring()
+	}
+	return coreproc.StopCore(dir, kr)
+}
+
 func (a *app) runCoreStop() error {
 	if _, alive := coreproc.IsAlive(); !alive {
 		a.line("EnvKey core process isn't running.")
 		return a.succeed()
 	}
 	a.spinnerStart("Stopping EnvKey core process...")
-	coreproc.StopCore()
+	a.stopCore()
 	a.errLine("Core process stopped.\n")
 	return a.succeed()
 }
@@ -241,7 +257,7 @@ func (a *app) runCoreRestart(authMode string) error {
 		return a.succeed()
 	}
 	a.spinnerStart("Stopping EnvKey core process...")
-	if !coreproc.StopCore() {
+	if !a.stopCore() {
 		return errors.New("Couldn't stop EnvKey core process.")
 	}
 	a.errLine("Core process stopped.\n")

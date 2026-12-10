@@ -78,7 +78,11 @@ func startServerAt(t *testing.T, dir string, mutate func(*Config)) (*Server, str
 		ConfigDir: dir,
 		Keyring:   emptyKeyring{},
 		Version:   coreproc.CLIVersion,
-		Logf:      func(string, ...any) {},
+		// Pin the legacy contract for the existing UA-mode tests; token is
+		// the production default and is exercised explicitly in
+		// authmode_test.go.
+		AuthMode: AuthModeUA,
+		Logf:     func(string, ...any) {},
 	}
 	if mutate != nil {
 		mutate(&cfg)

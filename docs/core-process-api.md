@@ -344,7 +344,7 @@ Not part of the TS server surface; required once the UI runs in a browser instea
 | Error report | `bridge.rs::report_error` | `POST /report-error` — run the installed CLI's `core report-error` with the message |
 | Error dialog | `bridge.rs::report_error_dialog` | not needed — a browser UI shows an in-page error |
 
-Both routes go through the one auth middleware. In `ua` mode the User-Agent token is required (like `/state`); in `token` mode `Authorization: Bearer` is required and an unauthenticated request responds 401 with no log write and no process spawn. Origin allowlist, Host check, CORS and PNA preflight are out of scope here (follow-on change `web-access-core`).
+Both routes go through the one auth middleware. In `ua` mode the User-Agent token is required (like `/state`); in `token` mode (the default) `Authorization: Bearer` is required and an unauthenticated request responds 401 with no log write and no process spawn. Origin allowlist, Host check, CORS and PNA preflight are covered by `web-access-core`.
 
 ### Auth modes (task 4.4)
 
@@ -354,8 +354,8 @@ or the `--auth-mode` flag on `core start`/`serve`/`restart`/`install-service`
 
 | Mode | HTTP | WebSocket | `/stop` | `/alive` |
 | --- | --- | --- | --- | --- |
-| `ua` (default) | `EnvKey-Client\|<tag>\|<token>` on `/state`, `/action`, `/log`, `/report-error` | UA header | open (TS parity) | open |
-| `token` (opt-in) | `Authorization: Bearer <token>` on every route | `?token=<token>` or the bearer header | authenticated | open |
+| `ua` (desktop/legacy) | `EnvKey-Client\|<tag>\|<token>` on `/state`, `/action`, `/log`, `/report-error` | UA header | open (TS parity) | open |
+| `token` (default) | `Authorization: Bearer <token>` on every route; the local CLI/desktop UA token is also accepted | `?token=<token>` or the bearer header | authenticated | open |
 
 The token is the keyring-backed pairing value `envk core token` prints (the same secretbox envelope as the UA token; the device key is never printed). An unknown mode fails server construction. Token mode is not a supported deployment until `web-access-core` adds browser hardening.
 
