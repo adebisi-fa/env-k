@@ -203,13 +203,26 @@ jobs:
       # When enabled, tauri itself emits + signs the updater artifacts
       # (linux: the raw .AppImage is signed in place, mac: <name>.app.tar.gz,
       # windows: the nsis .exe is the updater artifact).
+      # Tauri only emits the mac updater artifact (.app.tar.gz) when
+      # createUpdaterArtifacts is set; the Linux/.AppImage and Windows/.exe
+      # updater artifacts exist regardless. Use a config FILE, not inline
+      # JSON: the string form did not reach the mac build. The config is only
+      # added when the signer key exists (an unsigned build would fail).
+      - name: Select updater build config
+        run: |
+          if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo "TAURI_BUILD_CONFIG=--config \"$GITHUB_WORKSPACE/src-tauri/tauri.updater.conf.json\"" >> "$GITHUB_ENV"
+          else
+            echo "TAURI_BUILD_CONFIG=" >> "$GITHUB_ENV"
+          fi
+
       - name: Build and bundle (tauri-action)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         uses: tauri-apps/tauri-action@v1
         with:
           uploadWorkflowArtifacts: true
-          args: --target ${{ matrix.target }}${{ env.TAURI_SIGNING_PRIVATE_KEY != '' && ' --config {"bundle":{"createUpdaterArtifacts":true}}' || '' }}
+          args: --target ${{ matrix.target }} ${{ env.TAURI_BUILD_CONFIG }}
 
       # Post-build proof that signing ACTUALLY happened (task 7.2) — a green
       # tauri build alone proves nothing. Gated on env.APPLE_CERTIFICATE, which
