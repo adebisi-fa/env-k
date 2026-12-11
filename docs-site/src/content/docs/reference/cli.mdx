@@ -75,6 +75,18 @@ Every command also accepts the global flags and `--help`. Commands not listed
 below have no flags beyond those; aliases mirror their `envs` command
 (`commit`, `export`, `import`, `set`, `show`).
 
+### `upgrade`
+
+Resolve the newest `cli-v*` release, show the installed and latest versions, and
+run the official signed installer after confirmation. The installer replaces
+the running `envk` in place; a running core keeps the old version until
+`envk core restart`.
+
+| Flag | Description |
+| --- | --- |
+| `--check` | Report the latest release without downloading or installing. |
+| `--yes`, `-y` | Skip the confirmation prompt. Required with `--json`. |
+
 ### `apps create`
 
 | Flag | Description |

@@ -48,6 +48,26 @@ envk-source -- your-app-command
 Point them at your deployment by using envkeys generated there (the envkey
 encodes its host). Wrappers exist for Node.js, Python, Go, Ruby, and PHP.
 
+## Upgrade
+
+Each CLI component upgrades itself; there is no all-in-one command:
+
+```bash
+envk upgrade --check          # report current and latest
+envk upgrade                  # ask, then install the latest cli-v* release
+envk-source upgrade --check   # report current and latest
+envk-source upgrade           # ask, then install the latest source-v* release
+```
+
+Both resolve their own latest release, show the version change, and ask before
+proceeding. Add `--yes` for scripts; `--json` requires it. The upgrade runs the
+official signed installer pinned to the checked version and replaces the
+running binary in place. A running core keeps the old CLI until
+`envk core restart`.
+
+The handoff runs the `bash` installer; on Windows, run the command from Git
+Bash.
+
 ## Desktop app
 
 The desktop app is an optional local wrapper: a native window around the same

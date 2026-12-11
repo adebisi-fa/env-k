@@ -73,6 +73,22 @@ Any positional arguments after the flags are the command to execute:
 envk-source -- node server.js
 ```
 
+## Upgrade
+
+```
+envk-source upgrade [--check] [--yes]
+```
+
+Resolve the newest `source-v*` release, show the installed and latest versions,
+and run the official signed installer after confirmation. The installer
+replaces the running binary in place; running apps use it on their next start
+or fetch.
+
+| Flag | Description |
+| --- | --- |
+| `--check` | Report the latest release without downloading or installing. |
+| `--yes`, `-y` | Skip the confirmation prompt. |
+
 ## Discovery
 
 | Variable | Description |
