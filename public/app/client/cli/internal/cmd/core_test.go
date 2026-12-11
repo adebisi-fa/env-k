@@ -99,6 +99,20 @@ func TestCoreStartRejectsInvalidAllowedOrigins(t *testing.T) {
 	}
 }
 
+func TestCoreStopReportsFailure(t *testing.T) {
+	fakeAlive(t, "2.5.0")
+	var out, errOut bytes.Buffer
+	if code := Run(Options{Out: &out, Err: &errOut}, []string{"core", "stop"}); code == 0 {
+		t.Fatalf("core stop must fail when /stop is unreachable; stdout = %q", out.String())
+	}
+	if !strings.Contains(errOut.String(), "Couldn't stop EnvKey core process") {
+		t.Fatalf("stderr = %q", errOut.String())
+	}
+	if strings.Contains(errOut.String(), "Core process stopped") {
+		t.Fatalf("must not claim success: %q", errOut.String())
+	}
+}
+
 func TestCoreStartAdoptsCompatibleProcess(t *testing.T) {
 	fakeAlive(t, "2.5.0")
 	var out, errOut bytes.Buffer

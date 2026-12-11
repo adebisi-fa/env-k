@@ -284,7 +284,9 @@ func (a *app) runCoreStop() error {
 		return a.succeed()
 	}
 	a.spinnerStart("Stopping EnvKey core process...")
-	a.stopCore()
+	if !a.stopCore() {
+		return errors.New("Couldn't stop EnvKey core process. If it is in token mode, update the CLI and core, or stop it with the pairing token and an allowlisted Origin.")
+	}
 	a.errLine("Core process stopped.\n")
 	return a.succeed()
 }
@@ -304,7 +306,7 @@ func (a *app) runCoreRestart(authMode, allowedOrigins string) error {
 	}
 	a.spinnerStart("Stopping EnvKey core process...")
 	if !a.stopCore() {
-		return errors.New("Couldn't stop EnvKey core process.")
+		return errors.New("Couldn't stop EnvKey core process. If it is in token mode, update the CLI and core, or stop it with the pairing token and an allowlisted Origin.")
 	}
 	a.errLine("Core process stopped.\n")
 
