@@ -19,8 +19,10 @@ curl -fsSL https://env-k.dev/cli/install.sh | bash
 ```
 
 The installer verifies the tarball against the fork minisign key before
-extracting, installs `envk`, and adds an `envkey` alias beside it. Until that
-first release lands, [build from source](https://github.com/adebisi-fa/env-k/tree/main/public/app/client/cli#build--run--test)
+extracting, installs `envk`, and adds an `envkey` alias beside it. Both go into
+`~/bin` by default (`%USERPROFILE%\bin` in Windows Git Bash); override with
+`ENVKEY_CLI_INSTALL_DIR`. Until that first release lands,
+[build from source](https://github.com/adebisi-fa/env-k/tree/main/public/app/client/cli#build--run--test)
 or use the bundled CLI inside the desktop app.
 
 The CLI drives the local **core process** (sessions, crypto, cache):
@@ -44,6 +46,10 @@ existing launch lines keep working:
 curl -fsSL https://env-k.dev/source/install.sh | bash   # once the first source-v* release is published
 envk-source -- your-app-command
 ```
+
+The installer puts `envk-source` and its `envkey-source` alias in `~/bin`
+(`%USERPROFILE%\bin` in Windows Git Bash). Override with
+`ENVK_SOURCE_INSTALL_DIR`.
 
 Point them at your deployment by using envkeys generated there (the envkey
 encodes its host). Wrappers exist for Node.js, Python, Go, Ruby, and PHP.

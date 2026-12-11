@@ -37,10 +37,13 @@ ENV_SOURCES = {
         ROOT / "src-tauri/src",
         ROOT / "deploy/docker",
     ],
-    "cli": [ROOT / "public/app/client/cli"],
-    "core": [ROOT / "public/app/client/cli"],
+    "cli": [ROOT / "public/app/client/cli", ROOT / "docs-site/public"],
+    "core": [ROOT / "public/app/client/cli", ROOT / "docs-site/public"],
     "server": [ROOT / "public/app/server", ROOT / "deploy/docker"],
-    "source": [ROOT / "public/sdks/envkey-source"],
+    "source": [
+        ROOT / "public/sdks/envkey-source",
+        ROOT / "docs-site/public",
+    ],
     "desktop": [ROOT / "src-tauri/src"],
     "web-ui": [ROOT / "public/app/client/cli"],
 }

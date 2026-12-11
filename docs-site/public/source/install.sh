@@ -12,9 +12,8 @@
 #   ENVK_SOURCE_VERSION_URL URL of a plain-text version string, for mirrors and
 #                           hermetic tests (default: resolve the newest source-v*
 #                           release from the GitHub Releases API)
-#   ENVK_SOURCE_INSTALL_DIR  install into this directory instead of the
-#                           canonical /usr/local/bin (Unix) or $HOME/bin
-#                           (Windows)
+#   ENVK_SOURCE_INSTALL_DIR  install into this directory (default: $HOME/bin on
+#                           every platform)
 #
 # Verification is mandatory (minisign required, fail closed). Trust policy
 # matches the desktop's download path: the pinned version may be signed by the
@@ -22,6 +21,8 @@
 # must carry the fork key.
 
 set -e
+
+[ -n "${HOME:-}" ] || { echo "Error: HOME is not set." >&2; exit 1; }
 
 FORK_MINISIGN_PUBKEY=RWQRY45/0xIMW3fXl1/FMObUEpz52SoCyJp2+bwGEBcsddlnPu12gnpk
 UPSTREAM_MINISIGN_PUBKEY=RWQ5lgVbbidOxaoIEsqZjbI6hHdS5Ri/SrDk9rNFFgiQZ4COuk6Li2HK
@@ -140,31 +141,30 @@ if [ ! -f "$TMP_DIR/extract/$BINARY" ]; then
 fi
 chmod 0755 "$TMP_DIR/extract/$BINARY"
 
-if [ -n "${ENVK_SOURCE_INSTALL_DIR:-}" ]; then
-  mkdir -p "$ENVK_SOURCE_INSTALL_DIR"
-  [ -w "$ENVK_SOURCE_INSTALL_DIR" ] || { echo "Error: $ENVK_SOURCE_INSTALL_DIR is not writable." >&2; exit 1; }
-  if [ "$PLATFORM" = 'windows' ]; then
-    mv -f "$TMP_DIR/extract/$BINARY" "$ENVK_SOURCE_INSTALL_DIR/"
-    cp -f "$ENVK_SOURCE_INSTALL_DIR/$BINARY" "$ENVK_SOURCE_INSTALL_DIR/$ALIAS"
+INSTALL_DIR=${ENVK_SOURCE_INSTALL_DIR:-$HOME/bin}
+mkdir -p "$INSTALL_DIR" 2>/dev/null || { echo "Error: could not create $INSTALL_DIR." >&2; exit 1; }
+if [ ! -w "$INSTALL_DIR" ]; then
+  if [ "$INSTALL_DIR" = "/usr/local/bin" ] && command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+    sudo mv -f "$TMP_DIR/extract/$BINARY" "$INSTALL_DIR/"
+    sudo ln -sfn "$BINARY" "$INSTALL_DIR/$ALIAS"
   else
-    mv -f "$TMP_DIR/extract/$BINARY" "$ENVK_SOURCE_INSTALL_DIR/"
-    ln -sfn "$BINARY" "$ENVK_SOURCE_INSTALL_DIR/$ALIAS"
+    echo "Error: $INSTALL_DIR is not writable. Choose a user directory or set ENVK_SOURCE_INSTALL_DIR." >&2
+    exit 1
   fi
-  echo "envk-source is installed in $ENVK_SOURCE_INSTALL_DIR (envkey-source alias included)"
 elif [ "$PLATFORM" = 'windows' ]; then
-  mkdir -p "$HOME/bin"
-  mv -f "$TMP_DIR/extract/$BINARY" "$HOME/bin/"
-  cp -f "$HOME/bin/$BINARY" "$HOME/bin/$ALIAS"
-  echo "envk-source is installed in $HOME/bin (envkey-source.exe is a copy, not a symlink)"
+  mv -f "$TMP_DIR/extract/$BINARY" "$INSTALL_DIR/"
+  cp -f "$INSTALL_DIR/$BINARY" "$INSTALL_DIR/$ALIAS"
 else
-  if sudo -n true 2> /dev/null; then
-    sudo mv -f "$TMP_DIR/extract/$BINARY" /usr/local/bin/
-    sudo ln -sfn "$BINARY" "/usr/local/bin/$ALIAS"
-  else
-    mv -f "$TMP_DIR/extract/$BINARY" /usr/local/bin/
-    ln -sfn "$BINARY" "/usr/local/bin/$ALIAS"
-  fi
-  echo "envk-source is installed in /usr/local/bin (envkey-source is a compat symlink)"
+  mv -f "$TMP_DIR/extract/$BINARY" "$INSTALL_DIR/"
+  ln -sfn "$BINARY" "$INSTALL_DIR/$ALIAS"
 fi
+echo "envk-source is installed in $INSTALL_DIR (envkey-source alias included)"
+if [ -z "${ENVK_SOURCE_INSTALL_DIR:-}" ] && [ "$INSTALL_DIR" != "/usr/local/bin" ] && [ -e /usr/local/bin/envk-source ]; then
+  echo >&2 "Note: found an existing system install at /usr/local/bin/envk-source. This installer now uses $INSTALL_DIR; put it first in PATH or remove the old copy."
+fi
+case ":${PATH}:" in
+  *":$INSTALL_DIR:"*) ;;
+  *) echo "Add $INSTALL_DIR to PATH: export PATH=\"$INSTALL_DIR:\$PATH\"" ;;
+esac
 
 echo "Run '$BINARY -- your-app-command' (or '$ALIAS -- ...' for existing scripts) to get started."

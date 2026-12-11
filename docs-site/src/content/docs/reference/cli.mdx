@@ -66,8 +66,10 @@ a real daemon on the default ports is never touched.
 | macOS | `~/Library/Preferences/envkey` |
 | Windows | `%APPDATA%\envkey\Config` |
 
-Core logs go to `~/.envkey/logs/core.log`. Service files and state paths are on
-the [Core process](/reference/core/) page.
+The installer puts `envk` and its `envkey` alias in `~/bin` by default
+(`%USERPROFILE%\bin` in Windows Git Bash); override with
+`ENVKEY_CLI_INSTALL_DIR`. Core logs go to `~/.envkey/logs/core.log`. Service
+files and state paths are on the [Core process](/reference/core/) page.
 
 ## Command flags
 

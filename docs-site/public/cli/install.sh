@@ -11,8 +11,8 @@
 #   ENVKEY_CLI_VERSION_URL URL of a plain-text version string, for mirrors and
 #                          hermetic tests (default: resolve the newest cli-v*
 #                          release from the GitHub Releases API)
-#   ENVKEY_CLI_INSTALL_DIR install into this directory instead of the canonical
-#                          /usr/local/bin (Unix) or $HOME/bin (Windows)
+#   ENVKEY_CLI_INSTALL_DIR install into this directory (default: $HOME/bin on
+#                          every platform)
 #
 # Verification is mandatory: the tarball signature is checked with the fork
 # minisign key BEFORE anything is extracted. A missing minisign is bootstrapped
@@ -22,6 +22,8 @@
 # are NOT accepted.
 
 set -e
+
+[ -n "${HOME:-}" ] || { echo "Error: HOME is not set." >&2; exit 1; }
 
 # Fork key: signs every envk release artifact. Keep in sync with
 # minisign-fork.pub at the repository root.
@@ -33,7 +35,6 @@ MINISIGN_BOOTSTRAP_URL=${ENVK_MINISIGN_BOOTSTRAP_URL:-https://env-k.dev/minisign
 
 PLATFORM=
 ARCH=
-IS_DOCKER=false
 INSTALL_DIR=
 
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/envk-install.XXXXXX")
@@ -87,10 +88,6 @@ case "${PLATFORM}/${ARCH}" in
    exit 1
    ;;
 esac
-
-if [ -f /.dockerenv ] || grep -qs docker /proc/1/cgroup 2> /dev/null; then
-  IS_DOCKER=true
-fi
 
 # Set Base URL
 if [ -z "${ENVKEY_CLI_BASE_URL}" ]; then
@@ -187,47 +184,33 @@ download_envkey () {
   fi
   chmod 0755 "$TMP_DIR/extract/$BINARY"
 
-  if [ -n "${ENVKEY_CLI_INSTALL_DIR:-}" ]; then
-    mkdir -p "$ENVKEY_CLI_INSTALL_DIR"
-    [ -w "$ENVKEY_CLI_INSTALL_DIR" ] || { echo "Error: $ENVKEY_CLI_INSTALL_DIR is not writable." >&2; exit 1; }
-    if [ "$PLATFORM" = 'windows' ]; then
-      mv -f "$TMP_DIR/extract/envk.exe" "$ENVKEY_CLI_INSTALL_DIR/"
-      cp -f "$ENVKEY_CLI_INSTALL_DIR/envk.exe" "$ENVKEY_CLI_INSTALL_DIR/envkey.exe"
+  INSTALL_DIR=${ENVKEY_CLI_INSTALL_DIR:-$HOME/bin}
+  mkdir -p "$INSTALL_DIR" 2>/dev/null || { echo "Error: could not create $INSTALL_DIR." >&2; exit 1; }
+  if [ ! -w "$INSTALL_DIR" ]; then
+    if [ "$INSTALL_DIR" = "/usr/local/bin" ] && command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+      sudo mv -f "$TMP_DIR/extract/$BINARY" "$INSTALL_DIR/"
+      sudo ln -sfn envk "$INSTALL_DIR/envkey"
     else
-      mv -f "$TMP_DIR/extract/$BINARY" "$ENVKEY_CLI_INSTALL_DIR/"
-      ln -sfn envk "$ENVKEY_CLI_INSTALL_DIR/envkey"
-    fi
-    INSTALL_DIR=$ENVKEY_CLI_INSTALL_DIR
-    echo "envk CLI is installed in $INSTALL_DIR"
-  elif [ "$PLATFORM" = 'darwin' ] || [ "$IS_DOCKER" = true ]; then
-    if [ ! -d /usr/local/bin ]; then
-      echo >&2 'Error: /usr/local/bin does not exist. Create this directory with appropriate permissions, then re-install.'
+      echo "Error: $INSTALL_DIR is not writable. Choose a user directory or set ENVKEY_CLI_INSTALL_DIR." >&2
       exit 1
     fi
-    mv -f "$TMP_DIR/extract/$BINARY" /usr/local/bin/
-    ln -sfn envk /usr/local/bin/envkey
-    INSTALL_DIR=/usr/local/bin
-    echo "envk CLI is installed in /usr/local/bin"
   elif [ "$PLATFORM" = 'windows' ]; then
-    # ensure $HOME/bin exists (it's in PATH but not present in default git-bash install)
-    mkdir -p "$HOME/bin"
-    mv -f "$TMP_DIR/extract/envk.exe" "$HOME/bin/"
+    mv -f "$TMP_DIR/extract/envk.exe" "$INSTALL_DIR/"
     # git-bash cannot create symlinks without extra privileges: the ruling is a
     # copy for the envkey alias.
-    cp -f "$HOME/bin/envk.exe" "$HOME/bin/envkey.exe"
-    INSTALL_DIR=$HOME/bin
-    echo "envk CLI is installed in $HOME/bin (envkey.exe is a copy, not a symlink)"
+    cp -f "$INSTALL_DIR/envk.exe" "$INSTALL_DIR/envkey.exe"
   else
-    if sudo -n true 2> /dev/null; then
-      sudo mv -f "$TMP_DIR/extract/$BINARY" /usr/local/bin/
-      sudo ln -sfn envk /usr/local/bin/envkey
-    else
-      mv -f "$TMP_DIR/extract/$BINARY" /usr/local/bin/
-      ln -sfn envk /usr/local/bin/envkey
-    fi
-    INSTALL_DIR=/usr/local/bin
-    echo "envk CLI is installed in /usr/local/bin"
+    mv -f "$TMP_DIR/extract/$BINARY" "$INSTALL_DIR/"
+    ln -sfn envk "$INSTALL_DIR/envkey"
   fi
+  echo "envk CLI is installed in $INSTALL_DIR"
+  if [ -z "${ENVKEY_CLI_INSTALL_DIR:-}" ] && [ "$INSTALL_DIR" != "/usr/local/bin" ] && [ -e /usr/local/bin/envk ]; then
+    echo >&2 "Note: found an existing system install at /usr/local/bin/envk. This installer now uses $INSTALL_DIR; put it first in PATH or remove the old copy."
+  fi
+  case ":${PATH}:" in
+    *":$INSTALL_DIR:"*) ;;
+    *) echo "Add $INSTALL_DIR to PATH: export PATH=\"$INSTALL_DIR:\$PATH\"" ;;
+  esac
 }
 
 welcome_envkey
