@@ -19,24 +19,24 @@ export default defineConfig({
         {
           label: 'Start here',
           items: [
-            { label: 'Overview', link: '/' },
+            { label: 'Home', link: '/' },
             { label: 'Why envk exists', link: '/why-envk/' },
           ],
         },
         {
-          label: 'Install',
+          label: 'Deploy',
           items: [
             { label: 'Overview', link: '/install/' },
             { label: 'Server (binary + MySQL)', link: '/install/server/' },
             { label: 'Docker', link: '/install/docker/' },
             { label: 'Kubernetes', link: '/install/kubernetes/' },
-            { label: 'Clients', link: '/install/clients/' },
             { label: 'Web UI hosting', link: '/install/web-hosting/' },
           ],
         },
         {
-          label: 'Guides',
+          label: 'Use',
           items: [
+            { label: 'Clients', link: '/install/clients/' },
             { label: 'Protect your own app', link: '/guides/solo-developer/' },
             { label: 'Team workflow', link: '/guides/team-workflow/' },
           ],
@@ -52,18 +52,18 @@ export default defineConfig({
         {
           label: 'Reference',
           items: [
-            {
-              label: 'Configuration',
-              items: [
-                { label: 'Overview', link: '/reference/' },
-                { label: 'CLI', link: '/reference/cli/' },
-                { label: 'Core process', link: '/reference/core/' },
-                { label: 'API server', link: '/reference/server/' },
-                { label: 'Runtime fetcher', link: '/reference/source/' },
-                { label: 'Desktop', link: '/reference/desktop/' },
-                { label: 'Web UI', link: '/reference/web-ui/' },
-              ],
-            },
+            { label: 'Overview', link: '/reference/' },
+            { label: 'CLI', link: '/reference/cli/' },
+            { label: 'Core process', link: '/reference/core/' },
+            { label: 'API server', link: '/reference/server/' },
+            { label: 'Runtime fetcher', link: '/reference/source/' },
+            { label: 'Desktop', link: '/reference/desktop/' },
+            { label: 'Web UI', link: '/reference/web-ui/' },
+          ],
+        },
+        {
+          label: 'Project',
+          items: [
             { label: 'What’s different', link: '/whats-different/' },
             { label: 'Compatibility', link: '/compatibility/' },
             { label: 'Upstream', link: '/upstream/' },
