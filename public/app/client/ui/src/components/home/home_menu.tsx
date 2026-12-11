@@ -57,6 +57,12 @@ export const HomeMenu: Component = (props) => {
             </LockLink>
           </li>
         </ul>
+        <div
+          className="ui-version"
+          style={{ opacity: 0.5, fontSize: 11, textAlign: "center", marginTop: 12 }}
+        >
+          envk web UI {ENVK_UI_VERSION}
+        </div>
       </div>
     </HomeContainer>
   );

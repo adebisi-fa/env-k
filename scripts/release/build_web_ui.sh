@@ -54,6 +54,9 @@ STAGE=$(mktemp -d "${TMPDIR:-/tmp}/envk-web-ui-release.XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
 
 echo "building web-dist (scripts/build_web_dist.sh)" >&2
+# webpack bakes this into the bundle (DefinePlugin) so the UI can show its own
+# version; version.txt remains the tarball-vs-tag proof for signing.
+export ENVK_UI_VERSION="$VERSION"
 bash "$REPO_ROOT/scripts/build_web_dist.sh" >&2
 printf '%s\n' "$VERSION" > "$REPO_ROOT/web-dist/version.txt"
 

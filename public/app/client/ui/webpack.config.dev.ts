@@ -6,6 +6,7 @@ import TsconfigPathsPlugin from "tsconfig-paths-webpack-plugin";
 const plugins = [
   new webpack.DefinePlugin({
     "process.env": JSON.stringify({ NODE_ENV: "development" }),
+    ENVK_UI_VERSION: JSON.stringify(process.env.ENVK_UI_VERSION || "dev"),
   }),
 ];
 
