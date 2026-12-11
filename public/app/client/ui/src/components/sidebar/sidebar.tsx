@@ -12,7 +12,15 @@ export const Sidebar: OrgComponent = (props) => {
       <SearchTree {...props} defaultExpandTopLevel />
       <div
         className="ui-version"
-        style={{ opacity: 0.5, fontSize: 11, textAlign: "center", padding: "8px 0" }}
+        style={{
+          position: "sticky",
+          bottom: 0,
+          background: "inherit",
+          opacity: 0.5,
+          fontSize: 11,
+          textAlign: "center",
+          padding: "8px 0",
+        }}
       >
         envk web UI {ENVK_UI_VERSION}
       </div>
