@@ -3,25 +3,28 @@ title: Install overview
 description: Choose a deployment path for the envk server — Docker, a signed binary with external MySQL, or Kubernetes.
 ---
 
-import { Card, CardGrid } from '@astrojs/starlight/components';
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
 import Wordmark from '../../../components/Wordmark.astro';
 
 <Wordmark /> ships as a portable Go binary plus a static web bundle. Pick the
 path that matches your infrastructure:
 
 <CardGrid>
-  <Card title="Docker" icon="star">
-    **Quickstart.** MySQL + migrations + API server in one file, one command.
-    Also runs [server-only against an external MySQL](/install/docker/#server-only-container-external-mysql).
-  </Card>
-  <Card title="Binary + external MySQL" icon="download">
-    **Production.** Signed, minisign-verifiable artifact you run under systemd
-    against a managed database.
-  </Card>
-  <Card title="Kubernetes" icon="puzzle">
-    **Clusters.** One manifest: migration Job, Deployment, Service, external
-    MySQL via Secret.
-  </Card>
+  <LinkCard
+    title="Docker"
+    href="/install/docker/"
+    description="Quickstart: MySQL + migrations + API server in one file, one command. Includes the server-only path against an external MySQL."
+  />
+  <LinkCard
+    title="Binary + external MySQL"
+    href="/install/server/"
+    description="Production: a signed, minisign-verifiable artifact you run under systemd against a managed database."
+  />
+  <LinkCard
+    title="Kubernetes"
+    href="/install/kubernetes/"
+    description="Clusters: one manifest with a migration Job, Deployment, Service, and external MySQL via Secret."
+  />
 </CardGrid>
 
 ## Before you start
@@ -41,7 +44,7 @@ Every path needs the same three things:
 3. **An email relay (recommended).** Verification and recovery tokens are
    emailed over SMTP (`SMTP_TRANSPORT_JSON` + `SENDER_EMAIL`). Without a
    relay the server still works — see
-   [first admin without SMTP](/install/server/#first-admin-without-smtp).
+   [first admin without SMTP](/install/server/#first-admin).
 
 ## Ports
 
@@ -53,7 +56,7 @@ Every path needs the same three things:
 TLS belongs to your reverse proxy or load balancer; the server speaks plain
 HTTP and expects `X-Forwarded-For` from the proxy.
 
-## After installing
+## Next
 
 - [Install the clients](/install/clients/) — CLI, `envk-source`, desktop.
 - [Web UI hosting](/install/web-hosting/) — serve the packaged web UI
