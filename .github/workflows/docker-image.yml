@@ -72,10 +72,13 @@ jobs:
               | sed 's/.*"server-v\([^"]*\)".*/\1/')
           fi
           [ -n "$v" ] || { echo "::error::no server-v* release found; publish one or pass a version"; exit 1; }
-          # UI-only rebuilds get a suffix so the tag reveals the baked bundle.
-          case "${WF_TAG:-}" in web-ui-v*) v="$v--ui-${WF_TAG#web-ui-v}" ;; esac
+          # UI-only rebuilds get a tag suffix revealing the baked bundle; the
+          # fetched release asset stays the plain server version.
+          tag="$v"
+          case "${WF_TAG:-}" in web-ui-v*) tag="$tag--ui-${WF_TAG#web-ui-v}" ;; esac
           echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "baking envk-server $v"
+          echo "image-tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "baking envk-server $tag"
 
       - name: Build + push
         env:
@@ -83,9 +86,10 @@ jobs:
         run: |
           set -euo pipefail
           v="${{ steps.v.outputs.version }}"
+          tag="${{ steps.v.outputs.image-tag }}"
           docker build -f deploy/docker/Dockerfile.server \
             --build-arg SERVER_VERSION="$v" \
-            -t "$REGISTRY/envk-server:$v" -t "$REGISTRY/envk-server:latest" .
+            -t "$REGISTRY/envk-server:$tag" -t "$REGISTRY/envk-server:latest" .
           echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker push "$REGISTRY/envk-server:$v"
           docker push "$REGISTRY/envk-server:latest"
