@@ -42,7 +42,12 @@ export const ManageRecoveryKey: OrgComponent<
     ) {
       setGenerating(false);
     }
-  }, [props.core.isGeneratingRecoveryKey, awaitingMinDelay]);
+  }, [
+    props.core.isGeneratingRecoveryKey,
+    props.core.generatedRecoveryKey,
+    props.core.generateRecoveryKeyError,
+    awaitingMinDelay,
+  ]);
 
   if (props.core.generateRecoveryKeyError) {
     console.log(
