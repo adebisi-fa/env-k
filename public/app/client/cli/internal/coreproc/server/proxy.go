@@ -48,7 +48,9 @@ func (s *stateStore) proxyGraphAction(accountID, actionType string, payload map[
 		payload = withEnvelope
 	}
 	if spec.unauthenticated {
-		res, err = api.postUnauthAction(s, actionType, payload, client, loggable)
+		// Pin to the account's own host: sign-in actions run pre-token
+		// against self-hosted servers, not the default cloud host.
+		res, err = postUnauthAt(api, s, s.hostURL(accountID), actionType, payload, client, loggable)
 	} else {
 		res, err = api.postAPIAction(s, accountID, actionType, payload, client, loggable, graphUpdatedAt, nil)
 	}

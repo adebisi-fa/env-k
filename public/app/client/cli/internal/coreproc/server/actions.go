@@ -101,8 +101,10 @@ var recordedActionSubset = map[string]actionSpec{
 	"envkey/api/REMOVE_FROM_ORG":                    {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/DELETE_ORG":                         {kind: actionAsync, loggableType: "authAction", loggableType2: "orgAction", graphAction: true},
 	"envkey/api/FETCH_ORG_STATS":                    {kind: actionAsync, loggableType: "authAction"},
-	"envkey/api/CHECK_EMAIL_TOKEN_VALID":            {kind: actionAsync, loggableType: "hostAction"},
-	"envkey/api/CREATE_EMAIL_VERIFICATION":          {kind: actionAsync, loggableType: "hostAction"},
+	// Sign-in happens before a token exists; the API marks both handlers
+	// authenticated: false (api email_verifications.ts), so forward unauth.
+	"envkey/api/CHECK_EMAIL_TOKEN_VALID":            {kind: actionAsync, loggableType: "hostAction", unauthenticated: true},
+	"envkey/api/CREATE_EMAIL_VERIFICATION":          {kind: actionAsync, loggableType: "hostAction", unauthenticated: true},
 	"envkey/api/CLOUD_BILLING_CHECK_PROMOTION_CODE": {kind: actionAsync, loggableType: "authAction", loggableType2: "billingAction"},
 	"envkey/api/CLOUD_BILLING_FETCH_INVOICES":       {kind: actionAsync, loggableType: "authAction", loggableType2: "billingAction"},
 	"envkey/api/CLOUD_BILLING_LOAD_PRODUCTS":        {kind: actionAsync, loggableType: "hostAction", unauthenticated: true},

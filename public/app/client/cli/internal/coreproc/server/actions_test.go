@@ -586,6 +586,30 @@ func runAction(t *testing.T, f *testFixture, body string) *httptest.ResponseReco
 	return rec
 }
 
+func TestEmailVerificationWorksSignedOut(t *testing.T) {
+	// Regression: sign-out drops the token; sign-in must still be able to
+	// send the email token. The API marks both email actions
+	// authenticated: false, so the core must forward them unauthenticated
+	// to the account's host instead of failing with "Action requires
+	// authentication."
+	f := newTestFixture(t)
+	accounts, _ := f.store.proc["orgUserAccounts"].(map[string]any)
+	delete(asMap(accounts[testUserID]), "token")
+
+	body := `{"action":{"type":"envkey/api/CREATE_EMAIL_VERIFICATION","payload":{"authType":"sign-in","email":"test@example.test"}},"context":{"accountIdOrCliKey":"` + testUserID + `","clientId":"client-1"}}`
+	res := runAction(t, f, body)
+	var parsed map[string]any
+	if err := json.Unmarshal(res.Body.Bytes(), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if success, _ := parsed["success"].(bool); !success {
+		t.Fatalf("signed-out CREATE_EMAIL_VERIFICATION failed: %s", res.Body.String())
+	}
+	if len(f.api.unauthCalls) != 1 || f.api.unauthCalls[0] != "envkey/api/CREATE_EMAIL_VERIFICATION" {
+		t.Fatalf("action did not go out unauthenticated: %v", f.api.unauthCalls)
+	}
+}
+
 func TestAccountStateDefaultsAreIsolated(t *testing.T) {
 	f := newTestFixture(t)
 	one := f.store.ensureAccount("account-one")
