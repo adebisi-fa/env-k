@@ -1,6 +1,6 @@
 ---
 title: Why envk exists
-description: EnvKey wound down its hosted cloud service in February 2025. envk is an independent continuation of the self-hosted tooling.
+description: EnvKey wound down its hosted cloud service and its AWS release bucket went dark. envk is an independent continuation of the self-hosted tooling.
 ---
 
 import Wordmark from '../../components/Wordmark.astro';
@@ -9,9 +9,28 @@ EnvKey wound down its hosted EnvKey Cloud service on 1 February 2025. The
 product itself was open source, but the managed service that many teams relied
 on went away.
 
-<Wordmark /> is an independent fork that continues the self-hosted tooling: the server,
-CLI, desktop app, protocol, and SDK path. It exists to keep that work usable and
-maintainable, not to compete with the original team.
+The shutdown did not stop at the service. The release bucket behind the
+self-hosted installers and SDKs lived in the same AWS account. When the account
+closed, the download links died with it.
+
+## The release links died with the account
+
+On 26 September 2025, adebisi-fa — the author of this fork — reported the
+failure in the last issue on the upstream repository:
+[envkey/envkey#119](https://github.com/envkey/envkey/issues/119). The
+`envkey-releases` bucket returned `Access Denied`; the issue confirms
+`/envkeysource`, `/desktop`, `/apicommunity`, `/apienterprise`, and `/cli` were
+unreachable, among others.
+
+Upstream confirmed the cause — "the shutdown of the associated AWS account" —
+and said it would look at moving the artifacts to a new bucket or GitHub
+Releases. No replacement artifacts appeared. The issue remains open; its last
+comment, from February 2026, still asks for a mirror or build instructions.
+
+That is the gap <Wordmark /> closes. The release path is part of the product:
+each component has its own GitHub Releases, signed artifacts where the platform
+supports them, independent installers, and a documented build-from-source
+fallback. No installer depends on the old bucket.
 
 ## A continuation, not a replacement
 
@@ -33,6 +52,28 @@ self-hosted core alive and gives it a home.
 - **Upstream gets the credit.** The design and the original implementation came
   from EnvKey and its contributors; the [Upstream](/upstream/) page says thanks
   in full.
+
+## Keeping it running is part of the job
+
+The source was not the only thing that vanished. A self-hosted product also has
+to stay operable. A 2026-12-10 database optimization report from a production
+community deployment measured the cost of the audit design the fork preserves
+for compatibility:
+
+| Finding | Measured |
+| --- | --- |
+| Logical database / index footprint | 98.9 GB / 81.9 GB |
+| Audit transactions | 9.34M, **99.98%** routine `FETCH_ENVKEY` |
+| Growth | ~1M transactions/month, ~11 GB/month |
+| Retention in the community build | None enforced: `LimitLogsFn` and `cloudLogRetentionDays` exist but are never registered; `TOTAL_COUNT_LIMIT` only caps the UI count |
+| Index design | Six wide composite indexes per audit table (20 secondary indexes); an `OR` over type columns and `createdAt` late in every index produced multi-million-row scans with filesort |
+| After 10-day fetch retention, time-first indexes, and binlog cleanup | 98.9 GB → **60.6 MB** logical; 127 GB → **2.4 GB** data dir; 20 → **7** secondary indexes; org+time ~4.6M candidate rows → **113** rows, covering range scan, no filesort; ~15 s downtime |
+
+Only routine fetch history was dropped in that report; all admin, auth, and org
+audit history was preserved. The fork ships the dead-index cleanup and the
+`(orgId, createdAt)` retention spine as migrations, and keeps the schema
+compatible. The lesson is part of continuity too: retention, index design, and
+backup/restore are not someone else's operations problem.
 
 > When the hosted service ended, the open-source work did not have to. <Wordmark /> is
 > the continuation of the self-hosted pieces for the people who still need them.
