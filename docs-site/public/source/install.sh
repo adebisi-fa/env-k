@@ -14,6 +14,8 @@
 #                           release from the GitHub Releases API)
 #   ENVK_SOURCE_INSTALL_DIR  install into this directory (default: $HOME/bin on
 #                           every platform)
+#   ENVK_SOURCE_PATH_EDIT   set to 0 to skip adding the install directory to
+#                           PATH in the user's shell startup file
 #
 # Verification is mandatory (minisign required, fail closed). Trust policy
 # matches the desktop's download path: the pinned version may be signed by the
@@ -23,6 +25,42 @@
 set -e
 
 [ -n "${HOME:-}" ] || { echo "Error: HOME is not set." >&2; exit 1; }
+
+# Put the install dir on PATH for future shells. Existing startup files get an
+# idempotent, marked block; a new terminal picks it up. Opt out with
+# ENVK_SOURCE_PATH_EDIT=0.
+ensure_path () {
+  path_dir=${1%/}
+  case ":${PATH}:" in
+    *":$path_dir:"*) return 0 ;;
+  esac
+  if [ "${ENVK_SOURCE_PATH_EDIT:-1}" = '0' ]; then
+    echo "Add $path_dir to PATH: export PATH=\"$path_dir:\$PATH\""
+    return 0
+  fi
+  case "${SHELL##*/}" in
+    zsh) rc_file=$HOME/.zshrc ;;
+    bash)
+      if [ "$PLATFORM" = 'windows' ]; then
+        rc_file=$HOME/.bash_profile
+      else
+        rc_file=$HOME/.bashrc
+      fi
+      ;;
+    *) rc_file=$HOME/.profile ;;
+  esac
+  marker="# envk CLI tools path: $path_dir"
+  if [ -f "$rc_file" ] && grep -Fq "$marker" "$rc_file"; then
+    echo "$path_dir is configured in $rc_file; open a new terminal to use it."
+    return 0
+  fi
+  if printf '\n%s\ncase ":$PATH:" in\n  *":%s:"*) ;;\n  *) export PATH="%s:$PATH" ;;\nesac\n' \
+      "$marker" "$path_dir" "$path_dir" >> "$rc_file" 2>/dev/null; then
+    echo "Added $path_dir to PATH in $rc_file; open a new terminal to use it."
+  else
+    echo "Add $path_dir to PATH: export PATH=\"$path_dir:\$PATH\""
+  fi
+}
 
 FORK_MINISIGN_PUBKEY=RWQRY45/0xIMW3fXl1/FMObUEpz52SoCyJp2+bwGEBcsddlnPu12gnpk
 UPSTREAM_MINISIGN_PUBKEY=RWQ5lgVbbidOxaoIEsqZjbI6hHdS5Ri/SrDk9rNFFgiQZ4COuk6Li2HK
@@ -162,9 +200,6 @@ echo "envk-source is installed in $INSTALL_DIR (envkey-source alias included)"
 if [ -z "${ENVK_SOURCE_INSTALL_DIR:-}" ] && [ "$INSTALL_DIR" != "/usr/local/bin" ] && [ -e /usr/local/bin/envk-source ]; then
   echo >&2 "Note: found an existing system install at /usr/local/bin/envk-source. This installer now uses $INSTALL_DIR; put it first in PATH or remove the old copy."
 fi
-case ":${PATH}:" in
-  *":$INSTALL_DIR:"*) ;;
-  *) echo "Add $INSTALL_DIR to PATH: export PATH=\"$INSTALL_DIR:\$PATH\"" ;;
-esac
+ensure_path "$INSTALL_DIR"
 
 echo "Run '$BINARY -- your-app-command' (or '$ALIAS -- ...' for existing scripts) to get started."

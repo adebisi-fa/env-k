@@ -113,7 +113,9 @@ precedence.
 ## Paths
 
 - Installed binaries: `~/bin/envk-source` and the `envkey-source` alias;
-  override with `ENVK_SOURCE_INSTALL_DIR`.
+  override with `ENVK_SOURCE_INSTALL_DIR`. The installer adds the directory to
+  `PATH` in your shell startup file when needed; `ENVK_SOURCE_PATH_EDIT=0`
+  skips the edit.
 - Disk cache: `$HOME/.envkey/cache` unless `--cache-dir` is set.
 - Client logs: `~/.envkey/logs`.
 - Cache files are encrypted; `--cache` is opt-in.

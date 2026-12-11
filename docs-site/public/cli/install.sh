@@ -13,6 +13,8 @@
 #                          release from the GitHub Releases API)
 #   ENVKEY_CLI_INSTALL_DIR install into this directory (default: $HOME/bin on
 #                          every platform)
+#   ENVKEY_CLI_PATH_EDIT  set to 0 to skip adding the install directory to PATH
+#                          in the user's shell startup file
 #
 # Verification is mandatory: the tarball signature is checked with the fork
 # minisign key BEFORE anything is extracted. A missing minisign is bootstrapped
@@ -36,6 +38,42 @@ MINISIGN_BOOTSTRAP_URL=${ENVK_MINISIGN_BOOTSTRAP_URL:-https://env-k.dev/minisign
 PLATFORM=
 ARCH=
 INSTALL_DIR=
+
+# Put the install dir on PATH for future shells. Existing startup files get an
+# idempotent, marked block; a new terminal picks it up. Opt out with
+# ENVKEY_CLI_PATH_EDIT=0.
+ensure_path () {
+  path_dir=${1%/}
+  case ":${PATH}:" in
+    *":$path_dir:"*) return 0 ;;
+  esac
+  if [ "${ENVKEY_CLI_PATH_EDIT:-1}" = '0' ]; then
+    echo "Add $path_dir to PATH: export PATH=\"$path_dir:\$PATH\""
+    return 0
+  fi
+  case "${SHELL##*/}" in
+    zsh) rc_file=$HOME/.zshrc ;;
+    bash)
+      if [ "$PLATFORM" = 'windows' ]; then
+        rc_file=$HOME/.bash_profile
+      else
+        rc_file=$HOME/.bashrc
+      fi
+      ;;
+    *) rc_file=$HOME/.profile ;;
+  esac
+  marker="# envk CLI tools path: $path_dir"
+  if [ -f "$rc_file" ] && grep -Fq "$marker" "$rc_file"; then
+    echo "$path_dir is configured in $rc_file; open a new terminal to use it."
+    return 0
+  fi
+  if printf '\n%s\ncase ":$PATH:" in\n  *":%s:"*) ;;\n  *) export PATH="%s:$PATH" ;;\nesac\n' \
+      "$marker" "$path_dir" "$path_dir" >> "$rc_file" 2>/dev/null; then
+    echo "Added $path_dir to PATH in $rc_file; open a new terminal to use it."
+  else
+    echo "Add $path_dir to PATH: export PATH=\"$path_dir:\$PATH\""
+  fi
+}
 
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/envk-install.XXXXXX")
 cleanup () {
@@ -207,10 +245,7 @@ download_envkey () {
   if [ -z "${ENVKEY_CLI_INSTALL_DIR:-}" ] && [ "$INSTALL_DIR" != "/usr/local/bin" ] && [ -e /usr/local/bin/envk ]; then
     echo >&2 "Note: found an existing system install at /usr/local/bin/envk. This installer now uses $INSTALL_DIR; put it first in PATH or remove the old copy."
   fi
-  case ":${PATH}:" in
-    *":$INSTALL_DIR:"*) ;;
-    *) echo "Add $INSTALL_DIR to PATH: export PATH=\"$INSTALL_DIR:\$PATH\"" ;;
-  esac
+  ensure_path "$INSTALL_DIR"
 }
 
 welcome_envkey
