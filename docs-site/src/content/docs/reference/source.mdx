@@ -24,7 +24,7 @@ compatibility alias, and the language SDKs wrap the same fetch/decrypt path.
 | `--version`, `-v` | — | Print the version. |
 | `--help`, `-h` | — | Help. |
 
-### Source and watch
+### Watch
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ compatibility alias, and the language SDKs wrap the same fetch/decrypt path.
 | `--force`, `-f` | off | Overwrite existing variables / `.env` entries. |
 | `--ignore-missing` | off | Exit 0 when no `ENVKEY` or `.envkey` is found. |
 
-### Cache and daemon
+### Cache
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -73,7 +73,7 @@ Any positional arguments after the flags are the command to execute:
 envk-source -- node server.js
 ```
 
-## Environment and discovery
+## Discovery
 
 | Variable | Description |
 | --- | --- |
@@ -94,7 +94,7 @@ Lookup order for the envkey:
 The closest file wins; a `.env` found at the same depth as a `.envkey` takes
 precedence.
 
-## Cache and logs
+## Paths
 
 - Disk cache: `$HOME/.envkey/cache` unless `--cache-dir` is set.
 - Client logs: `~/.envkey/logs`.

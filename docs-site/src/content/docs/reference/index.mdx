@@ -20,7 +20,7 @@ settings stay single JSON values in the environment
 exposes the same fields flattened (`-smtp-host`, `-database-user`, …). A flat
 flag overrides the matching JSON field; unset flags inherit the JSON.
 
-## Components at a glance
+## Components
 
 | Component | Entry point | Release tag | Flags | Environment |
 | --- | --- | --- | --- | --- |
@@ -70,7 +70,7 @@ plain-text version URL for mirrors.
 The desktop app has no installer script; its updater and install overrides are
 covered in [Desktop](/reference/desktop/).
 
-## What is not configurable
+## Limits
 
 - The web UI has no flags or environment variables. It pairs at runtime with a
   core process; the core owns the allowlist and token.
@@ -81,7 +81,7 @@ covered in [Desktop](/reference/desktop/).
 - The TypeScript parity oracle is a development fixture. It is not part of a
   deployment.
 
-## Component pages
+## Pages
 
 - [CLI (`envk`)](/reference/cli/)
 - [Core process](/reference/core/)

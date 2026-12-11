@@ -14,7 +14,9 @@ happens on the client.
 
 <Architecture />
 
-## The moving parts
+## The pieces
+
+A server, a database, and two kinds of clients.
 
 The API server is a Go binary that speaks HTTP and WebSocket. It authenticates
 requests, applies graph actions, writes audit logs, and broadcasts change
@@ -35,7 +37,9 @@ pairs with it. How each one reaches it:
 - **CLI:** talks to the same core over loopback with the User-Agent token,
   accepted in both modes.
 
-### How the browser talks to the core securely
+### Browser access
+
+The browser reaches the core through one local path, guarded by a pairing token and an origin allowlist.
 
 1. **Loopback only.** The core binds `127.0.0.1` for HTTP, WebSocket, and status
    listeners. Nothing is exposed to the LAN.
@@ -62,10 +66,12 @@ pairs with it. How each one reaches it:
   allowlist, checks `Host` against DNS
   rebinding, answers CORS/Private Network Access preflight for allowlisted
   origins only, and rate-limits token guessing — see
-  [Web UI hosting](/install/web-hosting/#what-the-core-enforces-in-token-mode).
+  [Web UI hosting](/install/web-hosting/#core-protections).
 </Aside>
 
-## From a click to a decrypted secret
+## Request lifecycle
+
+One action moves through four steps.
 
 <Tabs>
   <TabItem label="1. Authenticate">
@@ -108,7 +114,9 @@ language SDK calls the fetch endpoint, receives the encrypted material it is
 entitled to, and decrypts on the machine that runs the app or job. No extra
 service holds a plaintext secret.
 
-## What the server does and does not do
+## Server boundaries
+
+The server has a deliberately narrow job; everything sensitive stays on the client.
 
 | The server does | The server does not |
 | --- | --- |

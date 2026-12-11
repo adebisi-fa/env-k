@@ -11,7 +11,7 @@ fonts — so any static host can serve it. No serverless functions, no proxy:
 the UI never calls the API directly. Device-bound work goes through the
 **local core process** on each operator's machine, paired with a bearer token.
 
-## Get the bundle
+## Bundle
 
 One command, from any machine with curl + minisign:
 
@@ -32,11 +32,11 @@ npm ci
 scripts/build_web_dist.sh    # emits web-dist/ with SPA rewrites included
 ```
 
-## On your <Wordmark /> server
+## Server-hosted
 
 The server binary can serve this bundle itself at `/ui/` — one process and one
 origin for API and UI, no separate host at all. See
-[server install](/install/server/#5-serve-the-web-ui-from-the-server-optional).
+[server install](/install/server/#5-web-ui).
 
 ## Static hosts
 
@@ -49,7 +49,7 @@ host needs:
 - **Cache headers** — `_headers` caches `index.js` briefly and fonts for a
   week; map it the same way.
 
-## Docker alternative
+## Docker
 
 `deploy/docker/Dockerfile.web` packages the same bundle into nginx on `:8080`
 for self-hosted infrastructure — see [Docker](/install/docker/). If a PaaS
@@ -57,7 +57,7 @@ health check or reverse proxy targets a container port, use **8080**: the image
 does not listen on `:80`, so a default port-80 check will fail and the platform
 may stop the task.
 
-## Pairing the UI with a core
+## Pairing
 
 The UI runs in **browser mode** when it isn't inside the desktop shell. On
 first load it shows a pairing form instead of the console; each operator
@@ -88,7 +88,7 @@ working immediately:
 envk core rotate-token
 ```
 
-### What the core enforces in token mode
+### Core protections
 
 - **Origin allowlist** — browser requests must carry an `Origin` from the
   core's allowlist (`--allowed-origins` or `ENVK_CORE_ALLOWED_ORIGINS`,

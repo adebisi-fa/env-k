@@ -13,9 +13,9 @@ The environment remains the container/compose contract. The flags exist for
 bare binaries, service units, and one-off overrides. An explicit flag wins over
 the environment; an unset flag inherits it.
 
-## Flags and environment
+## Configuration
 
-### Listeners and UI
+### Listeners
 
 | Flag | Environment | Default | Description |
 | --- | --- | --- | --- |
@@ -101,7 +101,7 @@ envk-server migrate -database-host db -database-name envkey \
 
 Without flags, `migrate` reads the same `DATABASE_*` environment as the server.
 
-## Files and ports
+## Files
 
 | Item | Default |
 | --- | --- |

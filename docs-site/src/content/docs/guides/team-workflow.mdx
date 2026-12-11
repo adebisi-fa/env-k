@@ -22,9 +22,11 @@ one, and offboarding a person.
 Run `envk rbac org-roles` and `envk rbac environment-roles` to see the exact
 role names in your org — they are data, not guesses.
 
-## Setup (once)
+## Setup
 
-### 1. Dana: stand up the deployment
+Setup happens once; roles and devices carry the work afterwards.
+
+### 1. Deploy
 
 Dana follows [server install](/install/server/) or
 [Docker Compose](/install/docker/) on the VPS, publishes the
@@ -38,7 +40,7 @@ account — that account becomes org **Owner**.
   it is a dedicated recovery identity, not a personal one.
 </Aside>
 
-### 2. Lena: invite the team and assign roles
+### 2. Invite
 
 Invites and role assignment happen in the web UI (the primary management
 surface; the CLI lists and verifies). Lena:
@@ -56,7 +58,9 @@ envk envs list my-app
 envk apps collaborators my-app   # who else can see this app
 ```
 
-### 3. Sam: install and work
+### 3. Work
+
+Sam installs the CLI, creates a development key, and runs the app.
 
 ```bash
 envk core start && envk whoami          # see Clients for install
@@ -68,7 +72,9 @@ Sam's local ENVKEY decrypts `my-app / development` and nothing else. He
 never sees a production value, which is exactly what makes him safe to give
 write access to development.
 
-## The workflows that repeat
+## Workflows
+
+Three routines cover most team activity.
 
 ### Add a secret
 
@@ -90,14 +96,14 @@ Production servers pick it up on restart (or live, via `envk-source --watch`).
 Nobody pasted a value into a chat window — the value moved by role, not by
 copy-paste.
 
-### Change or rotate a secret
+### Change a secret
 
 Same two commands with the new value. `envk versions my-app production`
 shows who committed what and when, and can revert a bad change. If a value
 leaked, the rotation *is* the revocation: the old ciphertext is dead the
 moment the commit lands and the server restarts.
 
-### Offboard a person
+### Offboard
 
 The scenario every secrets system is judged on. Lena, in the web UI:
 

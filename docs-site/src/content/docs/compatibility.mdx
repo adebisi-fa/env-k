@@ -10,7 +10,7 @@ import Wordmark from '../../components/Wordmark.astro';
 identifiers that clients, SDKs, and databases depend on. That is what makes the
 fork usable rather than a new ecosystem.
 
-## Brand the product. Preserve the contract.
+## Product vs. protocol
 
 The product is <Wordmark />. The protocol and upstream lineage are
 **EnvKey-compatible**. The two names are not interchangeable, and that is
@@ -18,14 +18,14 @@ deliberate.
 
 | Surface | What stays |
 | --- | --- |
-| Product and CLI name | `envk` |
-| API protocol | `envkey/api/*` action namespaces |
-| SDK environment | `ENVKEY`, `envk-source` (upstream name `envkey-source` kept as alias) |
+| Product + CLI | `envk` |
+| Protocol | `envkey/api/*` action namespaces |
+| SDKs | `ENVKEY`, `envk-source` (upstream name `envkey-source` kept as alias) |
 | Database | Existing schema, keys, and migrations |
 | Client state | Existing config and keyring locations |
 | User agent | `EnvKey-Client`, used by the client handshake |
 
-## Why identifiers stay
+## Why they stay
 
 Renaming a protocol or a database key is not a rebrand — it is a breaking
 change. Existing clients compute signatures over the same fields, SDKs look for
@@ -38,7 +38,7 @@ those identifiers stable means:
 - Existing self-hosted databases do not need a migration just for branding.
 - The TypeScript parity oracle remains comparable.
 
-## Where the brand changes
+## Brand changes
 
 - The web UI, desktop app, docs, installers, and CLI help say <Wordmark />.
 - New envk-only settings can use an `ENVK_` prefix, with the corresponding

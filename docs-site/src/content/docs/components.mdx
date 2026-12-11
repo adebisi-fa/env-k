@@ -8,7 +8,7 @@ import { Card, CardGrid, Aside } from '@astrojs/starlight/components';
 Each component has a narrow job. Keeping those jobs separate is what makes the
 system understandable — and what keeps plaintext away from the server.
 
-### Management surfaces
+### Management
 
 Where people manage apps, environments, people, and logs.
 
@@ -21,7 +21,7 @@ Where people manage apps, environments, people, and logs.
   </Card>
 </CardGrid>
 
-### On the local machine
+### Local
 
 What runs on your machine: the daemon that holds secrets in memory, and the
 command line that drives it.
@@ -37,7 +37,7 @@ command line that drives it.
   </Card>
 </CardGrid>
 
-### On the server
+### Server
 
 The self-hosted backend. It only ever sees ciphertext.
 
@@ -52,7 +52,7 @@ The self-hosted backend. It only ever sees ciphertext.
   </Card>
 </CardGrid>
 
-### Runtime access
+### Runtime
 
 How running processes get their secrets.
 
@@ -63,7 +63,9 @@ How running processes get their secrets.
   </Card>
 </CardGrid>
 
-### Development reference
+### Development
+
+One test-only component remains in the repository.
 
 <CardGrid>
   <Card title="Parity oracle" icon="approve-check">
@@ -72,7 +74,7 @@ How running processes get their secrets.
   </Card>
 </CardGrid>
 
-## How they connect
+## Connections
 
 Every client speaks to the same API. The management clients — web UI, desktop
 app, CLI — additionally reach device-bound work through a **local core process**
@@ -80,7 +82,7 @@ on loopback. [How it works](/architecture/) shows both paths and how each
 client authenticates to the core; the [Security model](/security/) explains why
 the browser never holds the device key.
 
-## Web-first, desktop-secondary
+## Web-first
 
 The web UI is the primary way to manage an org. It runs in the browser, uses the
 same React application on every OS, and is updated with the server rather than
@@ -95,10 +97,10 @@ uses.
 When the browser needs device-bound work, it reaches that core over loopback
 with a keyring-backed pairing token, pinned to an allowlisted web origin. The
 transport and guarantees are covered in
-[How the browser talks to the core securely](/architecture/#how-the-browser-talks-to-the-core-securely)
+[How the browser talks to the core securely](/architecture/#browser-access)
 and the [Security model](/security/).
 
-## Why the desktop may eventually be deprecated
+## Desktop’s future
 
 The desktop shell duplicates a surface the browser already provides. A browser
 UI means one UI release, no per-OS installers, no Tauri/WebView-specific bugs,
@@ -112,7 +114,9 @@ offline use, native auto-updates, enterprise-managed installs, and OS
 integration. It should only be retired once the browser path proves parity,
 security, and operability for those cases.
 
-## What ships together
+## Bundles
+
+The pieces ship in three combinations.
 
 - The **CLI** is a Go binary; the **core process** runs from the same binary.
 - The **web UI** is a static build served with the API.

@@ -12,7 +12,7 @@ able to read them. The boundary is the client, not the database.
 
 <TrustBoundary />
 
-## What the server stores
+## Server data
 
 - The encrypted graph: orgs, users, apps, blocks, environments, roles, devices,
   and associations.
@@ -20,13 +20,17 @@ able to read them. The boundary is the client, not the database.
 - Public keys, signatures, and trust-chain metadata.
 - Audit logs and operational indexes.
 
-## What the server never needs
+## Never needed
+
+The server’s requirements stop at ciphertext and metadata.
 
 - A root decryption key.
 - Plaintext environment values.
 - The ability to decrypt a blob on behalf of a client.
 
-## The guarantees in detail
+## Guarantees
+
+Five properties hold the boundary.
 
 - **Client-side encryption.** Secrets are encrypted before they leave the
   client.
@@ -39,7 +43,7 @@ able to read them. The boundary is the client, not the database.
 - **Filtered responses.** The server returns only the part of the graph the
   caller is permitted to see.
 
-## Browser UI to local core process
+## Browser to core
 
 The web UI is the primary management surface, but it never receives a copy of
 the device key. Device-bound work stays in the local core process, and the
@@ -48,11 +52,11 @@ in token mode only from an allowlisted web origin. That
 token is a local pairing secret: it is not the remote API session and is never
 sent to the <Wordmark /> server.
 
-[How it works](/architecture/#how-the-browser-talks-to-the-core-securely)
+[How it works](/architecture/#browser-access)
 covers the transport, the authenticated routes, and the origin pinning that
 keeps random web pages from reaching a local core.
 
-## A useful mental model
+## Mental model
 
 Think of the server as a locked filing cabinet with an index. It can tell you
 which folders exist, who may request them, and where they are. It can hand you a

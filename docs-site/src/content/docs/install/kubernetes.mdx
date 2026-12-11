@@ -10,7 +10,7 @@ One manifest, [`deploy/k8s/envk.yaml`](https://github.com/adebisi-fa/env-k/tree/
 deploys <Wordmark /> against an **external MySQL** (managed or your own
 database tier).
 
-## What it contains
+## Contents
 
 | Object | Role |
 | --- | --- |
@@ -45,7 +45,7 @@ the image field if you mirror to a private registry.
   database.
 </Aside>
 
-## Ingress notes
+## Ingress
 
 Point your host at service port `3000` for `/action` and `/fetch`, and route
 WebSocket upgrades to `3002` (the commented example uses a `/ws` path with

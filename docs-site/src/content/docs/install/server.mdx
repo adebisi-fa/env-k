@@ -8,7 +8,7 @@ import Wordmark from '../../../components/Wordmark.astro';
 
 The production path: a signed Go binary, your MySQL, your reverse proxy.
 
-## 1. Get the binary
+## 1. Binary
 
 One command, once the first `server-v*` release is published (verifies the
 signature, installs `envk-server` into `/opt/envk-server`):
@@ -61,10 +61,10 @@ and precedence rules live in the [API server reference](/reference/server/).
 <Aside type="note" title="No relay?">
   Without `SMTP_TRANSPORT_JSON` the server boots with email disabled and logs
   a warning. Tokens are then read from the database — see
-  [first admin without SMTP](#first-admin-without-smtp).
+  [first admin without SMTP](#first-admin).
 </Aside>
 
-## 3. Migrate, then start
+## 3. Run
 
 Migrations never run at startup; run them once per deploy (safe to retry):
 
@@ -92,7 +92,7 @@ Restart=on-failure
 WantedBy=multi-user.target
 ```
 
-## 4. Reverse proxy
+## 4. Proxy
 
 Terminate TLS in front of the server and forward:
 
@@ -100,7 +100,7 @@ Terminate TLS in front of the server and forward:
 - WebSocket upgrades → port `3002`, passing `Upgrade`/`Connection` headers
 - Set `X-Forwarded-For` so audit logs record real client IPs
 
-## 5. Serve the web UI from the server (optional)
+## 5. Web UI
 
 The server can serve the web UI bundle itself under `/ui/` — one process, one
 port, one TLS vhost for API and UI (a fork addition; the TS server never
@@ -118,7 +118,7 @@ pairing needs only that origin in each operator's allowlist
 `ENVK_CORE_ALLOWED_ORIGINS` variable also works). Updating the UI is swapping
 the folder and restarting — the server binary is untouched.
 
-## First admin without SMTP
+## First admin
 
 Sign-up creates an email-verification row; with no relay, read the token back
 out of MySQL and paste it into the UI:
@@ -132,7 +132,7 @@ ORDER BY createdAt DESC LIMIT 1;
 
 The token is single-use and expires with `EMAIL_TOKEN_EXPIRATION_MS`.
 
-## Upgrade and rollback
+## Upgrade
 
 1. Publish the new artifact, verify its signature, replace the binary.
 2. Run `envk-server migrate` (increments only, serialized with `GET_LOCK`).

@@ -16,7 +16,9 @@ loose on the laptop.
 your devices hold the keys. Even the VPS you pay for never sees a plaintext
 secret.
 
-## Who is in this scenario
+## One person
+
+Three hats, one person.
 
 | Actor | Role | Holds |
 | --- | --- | --- |
@@ -26,9 +28,9 @@ secret.
 One person wearing three hats is fine; the *roles* still stay separate,
 because the day a teammate joins, you hand over a role, not your laptop.
 
-## 1. Stand up the server
+## 1. Server
 
-[Docker Compose](/install/docker/) is the fastest honest path; the
+The VPS runs the API server and MySQL. [Docker Compose](/install/docker/) is the fastest honest path; the
 [binary + MySQL](/install/server/) page covers the bare-metal route. The
 security-critical parts regardless of route:
 
@@ -38,7 +40,7 @@ security-critical parts regardless of route:
   [archive export](/components/) is your restore path. Do it before you have
   anything worth losing.
 
-## 2. Create the account, then harden it
+## 2. Account
 
 Register in the web UI your deployment serves. The first account becomes the
 org Owner.
@@ -48,7 +50,7 @@ org Owner.
   plain member with per-app access — less surface if the laptop is lost.
 </Aside>
 
-## 3. Install the CLI on the laptop
+## 3. CLI
 
 See [Clients](/install/clients/). Then prove the loop works:
 
@@ -57,7 +59,7 @@ envk core start
 envk whoami
 ```
 
-## 4. Create the app and add secrets
+## 4. App
 
 ```bash
 envk apps create my-app --dir ./my-app
@@ -69,7 +71,7 @@ envk envs commit my-app development --message "initial secrets"
 `set` stages changes; `commit` signs and pushes them. Every commit is
 versioned — `envk versions my-app development` shows history and can revert.
 
-## 5. Local development: one local ENVKEY, scoped
+## 5. Local dev
 
 ```bash
 envk local-keys create my-app development laptop
@@ -86,7 +88,7 @@ The local key decrypts **only** `my-app / development`. It cannot read
 production, other apps, or anything else — so a leaked laptop key is a
 scoped, revocable incident, not a total compromise.
 
-## 6. Production: a server ENVKEY, never on the laptop
+## 6. Production
 
 ```bash
 envk servers create my-app production
@@ -98,7 +100,7 @@ a secret store. The app starts with `envk-source -- ./app` and fetches its
 secrets at boot. Your laptop never holds production plaintext, and revoking
 this one key locks production out cleanly.
 
-## 7. The habits that keep it solo-safe
+## 7. Habits
 
 - **Rotate on suspicion, not on confirmation.** `envk envs set` a new value,
   commit, restart the server. The old value is dead immediately; `versions`
