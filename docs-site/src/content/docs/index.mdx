@@ -1,65 +1,130 @@
 ---
 title: Secrets, encrypted end to end
-description: envk is a self-hosted, end-to-end encrypted secrets manager. Learn the architecture, security model, components, and compatibility story.
+description: envk is a self-hosted, end-to-end encrypted secrets manager. Run the Go server, manage secrets in the browser, and fetch them from any runtime.
 template: splash
+prev: false
+next: false
 hero:
-  tagline: envk keeps app secrets in one place, encrypted on your devices and decrypted only by the people and services you trust. The server stores ciphertext — never your plaintext secrets.
+  tagline: Self-hosted, browser-first, and encrypted on your devices. The API server stores ciphertext — never your plaintext secrets.
   actions:
-    - text: See how it works
-      link: /architecture/
+    - text: Get started
+      link: /install/
       variant: primary
-    - text: Why this fork exists
-      link: /why-envk/
+    - text: How it works
+      link: /architecture/
       variant: minimal
 ---
 
-import { LinkCard, CardGrid, Aside } from '@astrojs/starlight/components';
 import Wordmark from '../../components/Wordmark.astro';
+import TrustBoundary from '../../components/TrustBoundary.astro';
 
-<Wordmark /> is a self-hosted secrets manager for apps, environments, and the people who
-build them. It gives a team one place to manage variables, access, and deployment
-config.
+<div class="landing">
 
-The **web UI is the primary management surface**: one browser-hosted console for
-Linux, macOS, and Windows. The **desktop app is a secondary, optional wrapper**
-around the same UI for users who want a native window and automatic updates.
+<p class="lede"><Wordmark /> is a self-hosted secrets manager for apps, environments, and the people who build them. One place to manage variables, access, and deployment config — on infrastructure you control.</p>
 
-<CardGrid>
-  <LinkCard
-    title="How it works"
-    href="/architecture/"
-    description="Follow a request from a signed client action to a locally decrypted secret."
-  />
-  <LinkCard
-    title="Security model"
-    href="/security/"
-    description="Why the server can organize and serve secrets without being able to read them."
-  />
-  <LinkCard
-    title="Components"
-    href="/components/"
-    description="The UI, desktop shell, core process, CLI, server, database, and SDKs."
-  />
-  <LinkCard
-    title="Compatibility"
-    href="/compatibility/"
-    description="What stays EnvKey-compatible, and what the envk brand changes."
-  />
-</CardGrid>
+<div class="fact-strip" role="list">
+  <div class="fact" role="listitem">
+    <strong>Ciphertext only</strong>
+    <span>The server can organize secrets without reading them.</span>
+  </div>
+  <div class="fact" role="listitem">
+    <strong>Browser first</strong>
+    <span>The web UI is the primary surface. The desktop app is optional.</span>
+  </div>
+  <div class="fact" role="listitem">
+    <strong>One Go binary</strong>
+    <span>The API server ships as a single executable.</span>
+  </div>
+  <div class="fact" role="listitem">
+    <strong>Independent releases</strong>
+    <span>Every component ships on its own release lane.</span>
+  </div>
+</div>
 
-## The short version
+<section class="landing-section">
+  <p class="eyebrow">Start here</p>
+  <h2>Three ways in</h2>
+  <p class="section-lede">Run the backend, host the console, or connect a client. Each path is independent; pick the one you need today.</p>
+  <div class="path-grid">
+    <a class="path-card" href="/install/server/">
+      <span class="path-step">01</span>
+      <strong>Run the server</strong>
+      <span>Go binary + MySQL, Docker, or Kubernetes.</span>
+      <span class="path-arrow" aria-hidden="true">→</span>
+    </a>
+    <a class="path-card" href="/install/web-hosting/">
+      <span class="path-step">02</span>
+      <strong>Host the web UI</strong>
+      <span>A static bundle paired with a local core.</span>
+      <span class="path-arrow" aria-hidden="true">→</span>
+    </a>
+    <a class="path-card" href="/install/clients/">
+      <span class="path-step">03</span>
+      <strong>Connect clients</strong>
+      <span>CLI, envk-source, and SDKs for runtime and CI.</span>
+      <span class="path-arrow" aria-hidden="true">→</span>
+    </a>
+  </div>
+</section>
 
-- **Encrypted on the client.** Secrets are encrypted before they leave your
-  device. The server stores encrypted blobs and per-device wrapped keys.
-- **Self-hosted by design.** Run the API server and MySQL on infrastructure you
-  control. No hosted dependency is required.
-- **Built for developers.** Manage config in a UI, fetch it in CI and at runtime,
-  and keep the same workflow across languages.
-- **A continuation, not a replacement.** <Wordmark /> continues the self-hosted EnvKey
-  tooling after the hosted service wound down.
+<section class="landing-section split-section">
+  <div class="split-copy">
+    <p class="eyebrow">The model</p>
+    <h2>Key boundary</h2>
+    <p>Secrets are encrypted on your device before they leave it. The server stores encrypted blobs and per-device wrapped keys — enough to organize, authorize, and serve them, never enough to read them.</p>
+    <p>The browser UI, desktop app, and CLI share a local core process over loopback. SDKs and CI call the API directly at runtime.</p>
+    <p class="inline-link"><a href="/security/">Read the security model <span aria-hidden="true">→</span></a></p>
+  </div>
+  <div class="split-visual"><TrustBoundary /></div>
+</section>
 
-<Aside type="note" title="Independent fork">
-  <Wordmark /> is not affiliated with or endorsed by EnvKey Inc. The upstream project
-  and its contributors deserve the credit for the ideas and code this work
-  builds on.
-</Aside>
+<section class="landing-section why-band">
+  <div class="why-copy">
+    <p class="eyebrow">Why this fork</p>
+    <h2>Shutdown</h2>
+    <p>When EnvKey wound down its hosted service, the AWS account behind the installers closed too. Upstream's release bucket returned <code>Access Denied</code>; the issue is still the last open one on the repository, filed by this fork's author.</p>
+    <p>envk rebuilds the release path for every component and keeps the self-hosted tooling running. It also treats operations as part of the product: a production cleanup of the original schema cut the database by 99.94% using retention and time-first indexes.</p>
+    <p class="inline-link"><a href="/why-envk/">Read the full story <span aria-hidden="true">→</span></a></p>
+  </div>
+  <div class="why-facts">
+    <div class="why-fact">
+      <span class="why-code">Access Denied</span>
+      <span>the old release bucket</span>
+    </div>
+    <div class="why-fact">
+      <span class="why-big">99.94%</span>
+      <span>smaller database after the production cleanup</span>
+    </div>
+  </div>
+</section>
+
+<section class="landing-section">
+  <p class="eyebrow">Reference</p>
+  <h2>Flags and variables</h2>
+  <p class="section-lede">One page per component — checked against the binaries, not copied from a README.</p>
+  <div class="ref-grid">
+    <a href="/reference/cli/"><strong>CLI</strong><span>Global and command flags, env, paths.</span></a>
+    <a href="/reference/core/"><strong>Core process</strong><span>Auth modes, origins, ports, service files.</span></a>
+    <a href="/reference/server/"><strong>API server</strong><span>Flags, env, JSON forms, migrations.</span></a>
+    <a href="/reference/source/"><strong>envk-source</strong><span>Fetch, output, cache, shell integration.</span></a>
+    <a href="/reference/desktop/"><strong>Desktop</strong><span>Updater and sidecar environment.</span></a>
+    <a href="/reference/web-ui/"><strong>Web UI</strong><span>Pairing and browser storage.</span></a>
+  </div>
+</section>
+
+<section class="landing-section">
+  <p class="eyebrow">Go deeper</p>
+  <h2>Explore</h2>
+  <div class="explore-links">
+    <a href="/architecture/">How it works</a>
+    <a href="/components/">Components</a>
+    <a href="/compatibility/">Compatibility</a>
+    <a href="/guides/solo-developer/">Solo developer guide</a>
+    <a href="/guides/team-workflow/">Team workflow</a>
+    <a href="/upstream/">Upstream credit</a>
+  </div>
+</section>
+
+<p class="fine-print"><Wordmark /> is an independent fork, not affiliated with or endorsed by EnvKey Inc. The ideas and original code come from the upstream project; read the <a href="/upstream/">full credit</a>.</p>
+
+</div>
