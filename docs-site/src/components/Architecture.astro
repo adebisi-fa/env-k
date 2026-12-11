@@ -88,7 +88,7 @@
     grid-template-columns: 1fr 1fr;
     gap: 1rem;
     width: 100%;
-    align-items: end;
+    align-items: stretch;
   }
 
   .lane {
@@ -182,10 +182,11 @@
   }
 
   .link span {
-    color: var(--sl-color-gray-3);
-    font-size: .55rem;
+    color: var(--sl-color-gray-2);
+    font-size: .62rem;
     font-weight: 700;
     letter-spacing: .04em;
+    line-height: 1.3;
     text-transform: uppercase;
     text-align: center;
   }
@@ -208,9 +209,20 @@
   }
 
   @media (max-width: 36rem) {
-    .lanes { grid-template-columns: 1fr; gap: 1.2rem; }
-    .runtime-spacer { display: none; }
-    .runtime { padding-top: .2rem; }
+    .arch { padding: 1rem .8rem; }
+
+    .lanes { gap: .6rem; }
+
+    .lane-label { font-size: .62rem; letter-spacing: .06em; }
+
     .clients { grid-template-columns: 1fr; }
+
+    .node { padding: .5rem .4rem; }
+
+    .title { font-size: var(--sl-text-xs); }
+
+    .sub { font-size: .6rem; }
+
+    .link span { font-size: .55rem; letter-spacing: .02em; }
   }
 </style>
