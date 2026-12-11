@@ -11,46 +11,73 @@ operated stack. The differences are mostly about how the software is built,
 shipped, and run.
 
 <CardGrid>
-  <Card title="Self-hosted first" icon="server">
-    <Wordmark /> continues the self-hosted server and tooling after the hosted service
-    wound down.
+  <Card title="Self-hosted" icon="server">
+    Continues the server and tooling after the hosted service wound down.
   </Card>
-  <Card title="Go server, CLI, and core process" icon="code-branch">
-    The API server and local client engine are portable Go binaries with small
+  <Card title="Go stack" icon="code-branch">
+    The API server and local core are portable Go binaries with small
     operational footprints.
   </Card>
-  <Card title="Web-first management" icon="laptop">
-    The browser-hosted UI is the primary surface. The Tauri desktop app is an
-    optional secondary wrapper around the same UI and core process.
+  <Card title="Web-first" icon="laptop">
+    The browser UI is primary. The Tauri desktop app is an optional secondary
+    wrapper around the same UI and core process.
   </Card>
-  <Card title="Verifiable releases" icon="approve-check">
-    Release artifacts are signed and checked, and schema and wire behavior are
+  <Card title="Signed releases" icon="approve-check">
+    Release artifacts are signed and checked; wire and schema behavior are
     tested against the TypeScript reference server.
   </Card>
-  <Card title="Compatible by contract" icon="puzzle">
-    Action namespaces, database shape, and SDK-facing identifiers stay stable so
+  <Card title="Compatible" icon="puzzle">
+    Action names, database shape, and SDK-facing identifiers stay stable so
     existing tooling keeps working.
   </Card>
-  <Card title="Independent and open" icon="open-book">
+  <Card title="Independent" icon="open-book">
     MIT licensed, community-run, and explicit about what it inherits from
     upstream.
   </Card>
 </CardGrid>
 
-## The practical comparison
+## Comparison
 
-| Area | Upstream EnvKey | envk |
-| --- | --- | --- |
-| Hosted service | EnvKey Cloud, wound down February 2025 | Not offered; self-hosted only |
-| API server | TypeScript / Express | Go single binary |
-| Local core process | Node/TypeScript | Go, run from the CLI binary |
-| Management surface | Desktop app | Web UI primary; desktop optional |
-| Desktop shell | Electron-era | Tauri 2, secondary |
-| Protocol | `envkey/api/*` | Same namespace, intentionally |
-| Database | MySQL + knex migrations | Same shape, Go migration runner |
-| Release path | Upstream release infrastructure | Fork-owned, signed artifacts |
+<div class="compare">
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Area</th>
+        <th scope="col">Upstream</th>
+        <th scope="col" class="compare-fork"><Wordmark /></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <th scope="row">Hosting</th>
+        <td data-label="Upstream">EnvKey Cloud, retired February 2025</td>
+        <td data-label="envk" class="compare-fork">Self-hosted only</td>
+      </tr>
+      <tr>
+        <th scope="row">Runtime</th>
+        <td data-label="Upstream">TypeScript API and Node core</td>
+        <td data-label="envk" class="compare-fork">Go server and Go core, one CLI binary</td>
+      </tr>
+      <tr>
+        <th scope="row">Management</th>
+        <td data-label="Upstream">Desktop app (Electron-era)</td>
+        <td data-label="envk" class="compare-fork">Web UI first; Tauri desktop optional</td>
+      </tr>
+      <tr>
+        <th scope="row">Contract</th>
+        <td data-label="Upstream">EnvKey protocol and MySQL schema</td>
+        <td data-label="envk" class="compare-fork">Same identifiers and schema, preserved</td>
+      </tr>
+      <tr>
+        <th scope="row">Releases</th>
+        <td data-label="Upstream">Upstream release infrastructure</td>
+        <td data-label="envk" class="compare-fork">Fork-owned, signed GitHub Releases</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
 
-## What stays the same
+## What stays
 
 Compatibility is not an accident: existing action names, database keys, SDK
 environment variables, and client state locations are preserved. The product
