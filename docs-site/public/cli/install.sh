@@ -11,6 +11,8 @@
 #   ENVKEY_CLI_VERSION_URL URL of a plain-text version string, for mirrors and
 #                          hermetic tests (default: resolve the newest cli-v*
 #                          release from the GitHub Releases API)
+#   ENVKEY_CLI_INSTALL_DIR install into this directory instead of the canonical
+#                          /usr/local/bin (Unix) or $HOME/bin (Windows)
 #
 # Verification is mandatory: the tarball signature is checked with the fork
 # minisign key BEFORE anything is extracted. A missing minisign is bootstrapped
@@ -185,7 +187,19 @@ download_envkey () {
   fi
   chmod 0755 "$TMP_DIR/extract/$BINARY"
 
-  if [ "$PLATFORM" = 'darwin' ] || [ "$IS_DOCKER" = true ]; then
+  if [ -n "${ENVKEY_CLI_INSTALL_DIR:-}" ]; then
+    mkdir -p "$ENVKEY_CLI_INSTALL_DIR"
+    [ -w "$ENVKEY_CLI_INSTALL_DIR" ] || { echo "Error: $ENVKEY_CLI_INSTALL_DIR is not writable." >&2; exit 1; }
+    if [ "$PLATFORM" = 'windows' ]; then
+      mv -f "$TMP_DIR/extract/envk.exe" "$ENVKEY_CLI_INSTALL_DIR/"
+      cp -f "$ENVKEY_CLI_INSTALL_DIR/envk.exe" "$ENVKEY_CLI_INSTALL_DIR/envkey.exe"
+    else
+      mv -f "$TMP_DIR/extract/$BINARY" "$ENVKEY_CLI_INSTALL_DIR/"
+      ln -sfn envk "$ENVKEY_CLI_INSTALL_DIR/envkey"
+    fi
+    INSTALL_DIR=$ENVKEY_CLI_INSTALL_DIR
+    echo "envk CLI is installed in $INSTALL_DIR"
+  elif [ "$PLATFORM" = 'darwin' ] || [ "$IS_DOCKER" = true ]; then
     if [ ! -d /usr/local/bin ]; then
       echo >&2 'Error: /usr/local/bin does not exist. Create this directory with appropriate permissions, then re-install.'
       exit 1

@@ -12,6 +12,9 @@
 #   ENVK_SOURCE_VERSION_URL URL of a plain-text version string, for mirrors and
 #                           hermetic tests (default: resolve the newest source-v*
 #                           release from the GitHub Releases API)
+#   ENVK_SOURCE_INSTALL_DIR  install into this directory instead of the
+#                           canonical /usr/local/bin (Unix) or $HOME/bin
+#                           (Windows)
 #
 # Verification is mandatory (minisign required, fail closed). Trust policy
 # matches the desktop's download path: the pinned version may be signed by the
@@ -137,7 +140,18 @@ if [ ! -f "$TMP_DIR/extract/$BINARY" ]; then
 fi
 chmod 0755 "$TMP_DIR/extract/$BINARY"
 
-if [ "$PLATFORM" = 'windows' ]; then
+if [ -n "${ENVK_SOURCE_INSTALL_DIR:-}" ]; then
+  mkdir -p "$ENVK_SOURCE_INSTALL_DIR"
+  [ -w "$ENVK_SOURCE_INSTALL_DIR" ] || { echo "Error: $ENVK_SOURCE_INSTALL_DIR is not writable." >&2; exit 1; }
+  if [ "$PLATFORM" = 'windows' ]; then
+    mv -f "$TMP_DIR/extract/$BINARY" "$ENVK_SOURCE_INSTALL_DIR/"
+    cp -f "$ENVK_SOURCE_INSTALL_DIR/$BINARY" "$ENVK_SOURCE_INSTALL_DIR/$ALIAS"
+  else
+    mv -f "$TMP_DIR/extract/$BINARY" "$ENVK_SOURCE_INSTALL_DIR/"
+    ln -sfn "$BINARY" "$ENVK_SOURCE_INSTALL_DIR/$ALIAS"
+  fi
+  echo "envk-source is installed in $ENVK_SOURCE_INSTALL_DIR (envkey-source alias included)"
+elif [ "$PLATFORM" = 'windows' ]; then
   mkdir -p "$HOME/bin"
   mv -f "$TMP_DIR/extract/$BINARY" "$HOME/bin/"
   cp -f "$HOME/bin/$BINARY" "$HOME/bin/$ALIAS"
