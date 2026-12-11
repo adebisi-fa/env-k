@@ -1,9 +1,8 @@
 import { Client } from "../../types";
 import crossFetch, { FetchRequestInit } from "../utils/cross_fetch";
 import { toSearchParams } from "../utils/url";
-import { v4 as uuid } from "uuid";
 
-export const clientId = uuid(), // unique per client (ephemeral)
+export const clientId = "core", // matches default_context / embedded-core identity
   CORE_PROC_MAIN_PORT = "19047",
   CORE_PROC_WS_PORT = "19048",
   CORE_PROC_STATUS_PORT = "19049";
