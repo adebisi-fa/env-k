@@ -1,6 +1,6 @@
 ---
 title: Why envk exists
-description: EnvKey wound down its hosted cloud service and its AWS release bucket went dark. envk is an independent continuation of the self-hosted tooling.
+description: EnvKey wound down its hosted cloud service and its AWS download bucket went dark. envk continues the self-hosted tooling.
 ---
 
 import Wordmark from '../../components/Wordmark.astro';
@@ -9,30 +9,29 @@ EnvKey wound down its hosted EnvKey Cloud service on 1 February 2025. The
 product itself was open source, but the managed service that many teams relied
 on went away.
 
-The shutdown did not stop at the service. The release bucket behind the
-self-hosted installers and SDKs lived in the same AWS account. When the account
-closed, the download links died with it.
+The shutdown did not stop at the service. The AWS storage bucket behind the
+self-hosted installers and SDKs was in the same account. When the account
+closed, the downloads died with it.
 
-## The release links died with the account
+## Dead downloads
 
 On 26 September 2025, adebisi-fa — the author of this fork — reported the
 failure in the last issue on the upstream repository:
 [envkey/envkey#119](https://github.com/envkey/envkey/issues/119). The
-`envkey-releases` bucket returned `Access Denied`; the issue confirms
-`/envkeysource`, `/desktop`, `/apicommunity`, `/apienterprise`, and `/cli` were
-unreachable, among others.
+`envkey-releases` bucket returned `Access Denied`; `/envkeysource`, `/desktop`,
+`/apicommunity`, `/apienterprise`, and `/cli` were unreachable, among others.
 
 Upstream confirmed the cause — "the shutdown of the associated AWS account" —
 and said it would look at moving the artifacts to a new bucket or GitHub
-Releases. No replacement artifacts appeared. The issue remains open; its last
-comment, from February 2026, still asks for a mirror or build instructions.
+Releases. No replacements appeared. The issue remains open; its last comment,
+from February 2026, still asks for a mirror or build instructions.
 
-That is the gap <Wordmark /> closes. The release path is part of the product:
-each component has its own GitHub Releases, signed artifacts where the platform
-supports them, independent installers, and a documented build-from-source
-fallback. No installer depends on the old bucket.
+That is the gap <Wordmark /> closes. Releases are part of the product: each
+component has its own GitHub Releases, its own installers, and a documented
+way to build from source. Release artifacts are signed where signing applies.
+Nothing depends on the old bucket.
 
-## A continuation, not a replacement
+## Not a replacement
 
 The goal is continuity. Existing data shapes, client flows, and the developer
 experience stay recognizable. Where the fork diverges, it is usually in the
@@ -42,7 +41,7 @@ that can be run and verified independently.
 <Wordmark /> does not try to recreate the hosted cloud service. It keeps the
 self-hosted core alive and gives it a home.
 
-## What that means in practice
+## What changes
 
 - **Your infrastructure, your data.** The server and MySQL run where you choose.
 - **The protocol stays recognizable.** Existing action namespaces and database
@@ -53,27 +52,40 @@ self-hosted core alive and gives it a home.
   from EnvKey and its contributors; the [Upstream](/upstream/) page says thanks
   in full.
 
-## Keeping it running is part of the job
+## Operations matter
 
-The source was not the only thing that vanished. A self-hosted product also has
-to stay operable. A 2026-12-10 database optimization report from a production
-community deployment measured the cost of the audit design the fork preserves
-for compatibility:
+The outage was not only about downloads. A self-hosted service also has to stay
+healthy as it runs. A 2026-12-10 audit of a production community deployment
+measured what happens to the original audit design when nothing cleans it up:
 
-| Finding | Measured |
-| --- | --- |
-| Logical database / index footprint | 98.9 GB / 81.9 GB |
-| Audit transactions | 9.34M, **99.98%** routine `FETCH_ENVKEY` |
-| Growth | ~1M transactions/month, ~11 GB/month |
-| Retention in the community build | None enforced: `LimitLogsFn` and `cloudLogRetentionDays` exist but are never registered; `TOTAL_COUNT_LIMIT` only caps the UI count |
-| Index design | Six wide composite indexes per audit table (20 secondary indexes); an `OR` over type columns and `createdAt` late in every index produced multi-million-row scans with filesort |
-| After 10-day fetch retention, time-first indexes, and binlog cleanup | 98.9 GB → **60.6 MB** logical; 127 GB → **2.4 GB** data dir; 20 → **7** secondary indexes; org+time ~4.6M candidate rows → **113** rows, covering range scan, no filesort; ~15 s downtime |
+- The database had grown to **98.9 GB**; **81.9 GB** of that was lookup
+  structures (indexes). **99.98%** of 9.34 million audit records were routine
+  secret reads, at roughly **1 million records and 11 GB per month**.
+- The community build has no automatic cleanup. The retention hooks exist, but
+  they are never switched on, so history grows forever.
+- Each audit table carried six wide indexes — 20 in total. The common "this
+  org, this time range" query had to scan millions of rows and then sort them.
 
-Only routine fetch history was dropped in that report; all admin, auth, and org
-audit history was preserved. The fork ships the dead-index cleanup and the
-`(orgId, createdAt)` retention spine as migrations, and keeps the schema
-compatible. The lesson is part of continuity too: retention, index design, and
-backup/restore are not someone else's operations problem.
+The deployment then deleted routine secret-read history older than 10 days
+(admin, auth, and org history were kept), rebuilt the indexes so time comes
+first, and cleared old database logs. The measured result:
+
+| Measure | Before | After | Gain |
+| --- | ---: | ---: | ---: |
+| Database size (data + indexes) | 98.9 GB | 60.6 MB | **99.94% smaller** |
+| Index space | 81.9 GB | 32.2 MB | **99.96% smaller** |
+| MySQL disk use | 127 GB | 2.4 GB | **98.1% smaller** |
+| Audit indexes | 20 | 7 | **65% fewer** |
+| Common audit lookup | ~4.6M rows | 113 rows | **>99.99% fewer rows** |
+
+**The efficiency gain: 99.94% smaller database, 99.96% smaller index footprint,
+98.1% less disk.** The service was down for about **15 seconds** during the
+one-time table swap.
+
+That cleanup was a one-off. Without a scheduled purge, a busy deployment will
+grow again. The fork includes the index changes that make retention practical
+and keeps the original database shape compatible; a deployment still has to
+choose and schedule its own retention window.
 
 > When the hosted service ended, the open-source work did not have to. <Wordmark /> is
 > the continuation of the self-hosted pieces for the people who still need them.
