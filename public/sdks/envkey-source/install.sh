@@ -88,7 +88,8 @@ fi
 
 welcome_envkey () {
   echo "envkey-source $VERSION Quick Install"
-  echo "Copyright (c) 2023 Envkey Inc. - MIT License"
+  echo "Copyright (c) 2023 Envkey Inc. (upstream), 2026 envk contributors - MIT License"
+  echo "envk-source is an independent fork and is not affiliated with or endorsed by Envkey Inc."
   echo ""
 }
 

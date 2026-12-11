@@ -177,7 +177,8 @@ URL="$BASE_URL/cli-v$VERSION/$ARTIFACT"
 
 welcome_envkey () {
   echo "envk CLI $VERSION Quick Install"
-  echo "Copyright (c) 2022 Envkey Inc. - MIT License"
+  echo "Copyright (c) 2022 Envkey Inc. (upstream), 2026 envk contributors - MIT License"
+  echo "envk is an independent fork and is not affiliated with or endorsed by Envkey Inc."
   echo ""
 }
 
