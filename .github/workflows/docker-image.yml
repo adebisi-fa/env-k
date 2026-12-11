@@ -72,6 +72,8 @@ jobs:
               | sed 's/.*"server-v\([^"]*\)".*/\1/')
           fi
           [ -n "$v" ] || { echo "::error::no server-v* release found; publish one or pass a version"; exit 1; }
+          # UI-only rebuilds get a suffix so the tag reveals the baked bundle.
+          case "${WF_TAG:-}" in web-ui-v*) v="$v--ui-${WF_TAG#web-ui-v}" ;; esac
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "baking envk-server $v"
 
