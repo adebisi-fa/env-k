@@ -148,6 +148,7 @@ func (a *app) buildRoot() {
 	root.AddCommand(a.usersCommand())
 	root.AddCommand(a.devicesCommand())
 	root.AddCommand(a.rbacCommand())
+	root.AddCommand(a.upgradeCommand())
 	root.AddCommand(a.versionsCommand())
 	root.AddCommand(a.logsCommand())
 	root.AddCommand(a.archivesCommand())
