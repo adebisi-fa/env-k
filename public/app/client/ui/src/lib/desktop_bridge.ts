@@ -22,7 +22,7 @@
 // ============================================================================
 
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { listen as tauriListen } from "@tauri-apps/api/event";
 import {
   AvailableClientUpgrade,
   ClientUpgradeProgress,
@@ -35,20 +35,30 @@ export const desktopSupportsBilling = false;
 
 const isTauri = !!(window as any).__TAURI_INTERNALS__?.invoke;
 
+// In a plain browser there is no Rust core: the bridge degrades to no-ops.
+// Without these guards ui_logger's batched console.log -> invoke failure ->
+// catch console.log feeds its own batch in an endless loop.
+const listen = (isTauri
+  ? tauriListen
+  : () => Promise.resolve(() => {})) as typeof tauriListen;
+
 // Fire-and-forget invoke (the preload's `ipcRenderer.send` equivalents). The
 // catch keeps a failed command from surfacing as an unhandled rejection,
 // which would trip ui_logger's window.onerror -> report-error-dialog loop.
 const fire = (cmd: string, args?: Record<string, unknown>) => {
+  if (!isTauri) return;
   invoke(cmd, args).catch((e) => console.log(`[desktop_bridge] ${cmd} failed`, e));
 };
 
 // Dialog invokes: a bridge error resolves undefined, the Electron dialog's
 // "cancelled" shape (callers all branch on the path being set).
 const invokeOrCancel = <T>(cmd: string, args?: Record<string, unknown>) =>
-  invoke<T>(cmd, args).catch((e) => {
-    console.log(`[desktop_bridge] ${cmd} failed`, e);
-    return undefined;
-  });
+  isTauri
+    ? invoke<T>(cmd, args).catch((e) => {
+        console.log(`[desktop_bridge] ${cmd} failed`, e);
+        return undefined;
+      })
+    : Promise.resolve(undefined);
 
 const listenFailed = (e: any) =>
   console.log("[desktop_bridge] event listener registration failed", e);
@@ -175,7 +185,7 @@ if (isTauri) {
     const headers: Record<string, string> = {};
     const rawHeaders = init.headers || req?.headers;
     if (rawHeaders) {
-      for (const [name, value] of new Headers(rawHeaders)) headers[name] = value;
+      new Headers(rawHeaders).forEach((value, name) => (headers[name] = value));
     }
     const res = await invoke<{ status: number; body: string }>("core_proc_http", {
       method: init.method || req?.method || "GET",
