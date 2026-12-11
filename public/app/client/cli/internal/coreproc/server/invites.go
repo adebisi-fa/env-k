@@ -535,6 +535,9 @@ func (s *stateStore) bulkApproveDevices(accountID, clientID string, items []any,
 
 // postBulkGraph posts one BULK_GRAPH_ACTION and applies the response graph.
 func (s *stateStore) postBulkGraph(accountID string, client any, api apiPoster, apiActions []any) (map[string]any, error) {
+	if len(apiActions) == 0 {
+		return nil, errors.New("bulk action produced no sub-actions")
+	}
 	graphUpdatedAt := s.graphUpdatedAt(accountID)
 	res, err := api.postAPIAction(s, accountID, "envkey/api/BULK_GRAPH_ACTION", apiActions,
 		client, []string{""}, graphUpdatedAt, nil)

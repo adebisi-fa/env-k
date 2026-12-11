@@ -295,7 +295,11 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actionType := asString(action["type"])
-	payload := asMap(action["payload"])
+	// Keep the raw payload: bulk actions (APPROVE_DEVICES, INVITE_USERS,
+	// GRANT_APPS_ACCESS, ...) carry array payloads; coercing to a map turned
+	// them into {} and the bulk builders silently posted null payloads.
+	payloadAny := action["payload"]
+	payload := asMap(payloadAny)
 	if payload == nil {
 		payload = map[string]any{}
 	}
@@ -477,7 +481,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		successPayload, actionErr = store.decryptOrgArchive(accountID, payload)
 		resultAction = successAction(actionType, action, successPayload)
 	case actionGrantAppsAccess, actionConnectBlocks, actionCreateGroupMemberships, actionUpdateUserRoles:
-		successPayload, actionErr = store.bulkGrant(accountID, actionType, asSlice(payload), client, s.api)
+		successPayload, actionErr = store.bulkGrant(accountID, actionType, asSlice(payloadAny), client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
 	case actionUpdateEnvironmentRole:
 		actionErr = store.updateEnvironmentRole(accountID, clientID, payload, client, s.api, now)
@@ -489,10 +493,10 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		successPayload, actionErr = store.generateKey(accountID, clientID, payload, client, s.api, now)
 		resultAction = successAction(actionType, action, successPayload)
 	case actionInviteUsers:
-		successPayload, actionErr = store.bulkInvites(accountID, clientID, asSlice(payload), client, s.api)
+		successPayload, actionErr = store.bulkInvites(accountID, clientID, asSlice(payloadAny), client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
 	case actionApproveDevices:
-		successPayload, actionErr = store.bulkApproveDevices(accountID, clientID, asSlice(payload), client, s.api, now)
+		successPayload, actionErr = store.bulkApproveDevices(accountID, clientID, asSlice(payloadAny), client, s.api, now)
 		resultAction = successAction(actionType, action, successPayload)
 	case actionCreateRecoveryKey:
 		successPayload, actionErr = store.createRecoveryKey(accountID, clientID, client, s.api)

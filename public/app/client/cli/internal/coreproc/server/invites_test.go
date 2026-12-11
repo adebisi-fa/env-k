@@ -143,6 +143,38 @@ func TestInviteUsersWrapsKeys(t *testing.T) {
 	}
 }
 
+// Regression: the HTTP layer must pass array-shaped client payloads through
+// unchanged. The asMap coercion turned APPROVE_DEVICES's [{granteeId}] into
+// {}, the bulk builder produced no sub-actions, and the empty
+// BULK_GRAPH_ACTION posted a null payload that crashed the API
+// (handler.ts reads action.payload[0]).
+func TestApproveDevicesActionShipsArrayPayload(t *testing.T) {
+	f := inviteFixture(t)
+	f.api.proxy = map[string]any{
+		"graphUpdatedAt": json.Number("160"),
+		"diffs": []any{map[string]any{
+			"op": "add", "path": "/grant-1",
+			"value": map[string]any{"type": "deviceGrant", "id": "grant-1", "granteeId": testUserID},
+		}},
+	}
+	body := `{"action":{"type":"envkey/client/APPROVE_DEVICES","payload":[{"granteeId":"` + testUserID + `"}]},` +
+		`"context":{"clientId":"c1","accountIdOrCliKey":"` + testUserID + `"}}`
+	rec := runAction(t, f, body)
+	if rec.Code != 200 {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if got := f.api.calls[len(f.api.calls)-1]; got != "envkey/api/BULK_GRAPH_ACTION" {
+		t.Fatalf("posted %q", got)
+	}
+	subs := asSlice(f.api.lastRawPayload)
+	if len(subs) != 1 {
+		t.Fatalf("sub-actions = %v, want 1", f.api.lastRawPayload)
+	}
+	if asString(asMap(subs[0])["type"]) != "envkey/api/CREATE_DEVICE_GRANT" {
+		t.Fatalf("sub = %v", subs[0])
+	}
+}
+
 func TestApproveDevicesWrapsKeys(t *testing.T) {
 	f := inviteFixture(t)
 	f.api.proxy = map[string]any{

@@ -374,6 +374,9 @@ func (s *stateStore) bulkGrant(accountID, uiAction string, items []any, client a
 		})
 	}
 
+	if len(apiPayload) == 0 {
+		return nil, errors.New("bulk action produced no sub-actions")
+	}
 	res, err := api.postAPIAction(s, accountID, "envkey/api/BULK_GRAPH_ACTION", apiPayload,
 		client, []string{""}, graphUpdatedAt, nil)
 	if err != nil {
