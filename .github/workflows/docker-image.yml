@@ -59,6 +59,7 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
           WF_TAG: ${{ github.event.workflow_run.head_branch }}
           INPUT: ${{ inputs.server_version }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           v="$INPUT"
@@ -67,7 +68,7 @@ jobs:
           # newest server-v* release, so only the baked UI directory changes.
           [ -z "$v" ] && [ "$EVENT" = "workflow_run" ] && case "$WF_TAG" in server-v*) v="${WF_TAG#server-v}" ;; esac
           if [ -z "$v" ]; then
-            v=$(curl -fsSL "https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100" \
+            v=$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" "https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100" \
               | grep -o '"tag_name":[[:space:]]*"server-v[0-9][^"]*"' | head -1 \
               | sed 's/.*"server-v\([^"]*\)".*/\1/')
           fi
@@ -113,13 +114,14 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
           WF_TAG: ${{ github.event.workflow_run.head_branch }}
           INPUT: ${{ inputs.web_ui_version }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           v="$INPUT"
           [ -z "$v" ] && [ "$EVENT" = "release" ] && v="${TAG#web-ui-v}"
           [ -z "$v" ] && [ "$EVENT" = "workflow_run" ] && v="${WF_TAG#web-ui-v}"
           if [ -z "$v" ]; then
-            v=$(curl -fsSL "https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100" \
+            v=$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" "https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100" \
               | grep -o '"tag_name":[[:space:]]*"web-ui-v[0-9][^"]*"' | head -1 \
               | sed 's/.*"web-ui-v\([^"]*\)".*/\1/')
           fi
