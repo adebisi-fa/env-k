@@ -24,10 +24,11 @@ envkey --version
 envk whoami
 ```
 
-Both names print `2.5.0`, and `whoami` prints the account and device that were
-already registered on the machine. Commands that need the core process start one
-if none is running (adopting a compatible 2.5.0 core that is already running),
-just like the TypeScript CLI, so a desktop-managed core does not need a restart.
+A released artifact currently prints `2.8.3`; an unstamped local build defaults
+to `2.5.0`. Both names print the same version, and `whoami` prints the account
+and device already registered on the machine. Commands that need the core
+process start one if none is running and replace an older core, including a
+desktop-managed 2.5.0 core, when the released Go version is newer.
 The Linux gate for this is `scripts/parity/dropin_gate.sh`; see
 [drop-in-gate.md](drop-in-gate.md).
 
@@ -76,7 +77,8 @@ where the CLI's install directory (for example `~/bin`) precedes the app on
   (`EXPORT_ORG`/`DECRYPT_ORG_ARCHIVE`/`IMPORT_ORG`). Keysets, access params,
   signed payloads and recovery artifacts are gated by TS-generated fixtures,
   and the org-import phase machine is replay-identical to the TS oracle.
-  The v1-upgrade trigger (`LOAD_V1_UPGRADE`/`V1_CLIENT_ALIVE`) and self-hosted
+  The v1-upgrade trigger (`LOAD_V1_UPGRADE`/`LOAD_V1_UPGRADE_INVITE`/
+  `V1_CLIENT_ALIVE`) and self-hosted
   deployment (`DEPLOY_SELF_HOSTED`) remain unported; `START_V1_UPGRADE` handles
   the UI action when v1 data is already loaded.
 
@@ -104,15 +106,12 @@ envk_<ver>_<os>_<arch>.tar.gz
 envk_<ver>_<os>_<arch>.tar.gz.minisig
 ```
 
-**No `cli-v*` release has been published yet**, so the installer's default URLs
-404 today. Once the first release is published:
+The latest published release is `cli-v2.8.3`; the installer resolves it by
+default:
 
 ```bash
 curl -fsSL https://env-k.dev/cli/install.sh | bash
 ```
-
-Until then, build the CLI from source; see
-[Build / run / test](../public/app/client/cli/README.md#build--run--test).
 
 The installer requires [minisign](https://jedisct1.github.io/minisign/) and
 verifies the tarball before extracting anything. Ubuntu 24.04+/Debian 12+ have
@@ -124,8 +123,8 @@ install. The fork public key is
 `minisign-fork.pub` (key id `5B0C12D37F8E6311`). To verify a manual download:
 
 ```bash
-minisign -V -p minisign-fork.pub -m envk_2.5.0_linux_amd64.tar.gz
-tar -xzf envk_2.5.0_linux_amd64.tar.gz envk
+minisign -V -p minisign-fork.pub -m envk_2.8.3_linux_amd64.tar.gz
+tar -xzf envk_2.8.3_linux_amd64.tar.gz envk
 ./envk --version
 ```
 

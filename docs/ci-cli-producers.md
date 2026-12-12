@@ -49,7 +49,8 @@ scripts/release/check_cli_producers.sh
 ```
 
 CI execution status: the workflows are locally linted (`actionlint`) and their
-CLI-producing steps are emulated locally, but none has run on GitHub Actions —
-a green run needs a push and, for `cli-release.yml`, the
-`MINISIGN_SECRET_KEY` repository secret. No `cli-v*` release has been
-published yet.
+CLI-producing steps are emulated locally. `cli-release.yml` has a successful
+GitHub Actions run for [`cli-v2.8.3`](https://github.com/adebisi-fa/env-k/actions/runs/48859044899),
+and the matching [`cli-v2.8.3` release](https://github.com/adebisi-fa/env-k/releases/tag/cli-v2.8.3)
+contains the four signed target pairs. Future tag runs still require the
+`MINISIGN_SECRET_KEY` repository secret.

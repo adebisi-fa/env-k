@@ -11,8 +11,9 @@ shared `--json` (auto-mode) output plumbing, and `envk whoami`. Task 3.2 adds
 the read-oriented command clusters behind the parity fixtures; task 3.3 adds the
 write-oriented clusters; task 3.4 completes the corpus-gated command surface and
 passes the FULL corpus gate on the Go binary. Tasks 4.x–6.x add the Go core
-process, desktop sidecar, signed releases, and this documentation cutover. No
-`cli-v*` release has been published yet.
+process, desktop sidecar, signed releases, and this documentation cutover.
+`cli-v2.8.3` is the latest published CLI release; its eight signed assets are
+listed in the fork's GitHub Release.
 
 `whoami` has **no TS CLI counterpart** (grepped `public/app/client/cli-ts/src`);
 it is a plan-mandated fork addition. Its compatibility proof is a state
@@ -127,8 +128,9 @@ version, otherwise spawns a detached `core serve` and polls `/alive` every
 200 ms). Commands that need the core auto-start it the same way, matching the TS
 CLI's `initCore` (`startCore`): with no core running, the first `envkey accounts
 list`-style command spawns it; an already-running compatible core is adopted.
-`/alive` on both ports and `/v1-alive` report `2.5.0`, the value
-`envk --version` prints for the desktop shell's version check.
+`/alive` on both ports and `/v1-alive` report the binary's stamped version.
+Unstamped local builds report `2.5.0`; released binaries report their
+`cli-v<version>` tag.
 
 `core install-service` writes a per-user service that runs `core serve` at
 boot/login (the mode defaults to `token`; pass `--auth-mode ua` or set

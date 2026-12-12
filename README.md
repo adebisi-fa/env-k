@@ -68,9 +68,9 @@ Language-specific wrappers are also available for:
 
 ## Install
 
-Fork installers (the envk desktop app, CLI, and `envk-source`) will be published as fork release artifacts. The CLI is a Go build: `.github/workflows/cli-release.yml` builds, signs and publishes `envk_<ver>_<os>_<arch>.tar.gz` plus a detached `.minisig` (linux/amd64, darwin/amd64, darwin/arm64, windows/amd64) to the fork's GitHub Releases when a `cli-v<ver>` tag is pushed. The installer only supports those four targets; Linux/Windows ARM64 are not in this release.
+Fork installers (the envk desktop app, CLI, and `envk-source`) are published as fork release artifacts. The CLI is a Go build: `.github/workflows/cli-release.yml` builds, signs and publishes `envk_<ver>_<os>_<arch>.tar.gz` plus a detached `.minisig` (linux/amd64, darwin/amd64, darwin/arm64, windows/amd64) to the fork's GitHub Releases when a `cli-v<ver>` tag is pushed. The installer only supports those four targets; Linux/Windows ARM64 are not in this release.
 
-Once the first `cli-v*` release is published, install with:
+Install latest published `cli-v*` release with:
 
 ```bash
 curl -fsSL https://env-k.dev/cli/install.sh | bash
@@ -78,8 +78,8 @@ curl -fsSL https://env-k.dev/cli/install.sh | bash
 
 The installer requires [minisign](https://jedisct1.github.io/minisign/) and verifies the tarball against the fork key (`minisign-fork.pub`, key id `5B0C12D37F8E6311`) before extracting anything. It installs `envk` and creates the `envkey` alias next to it (a symlink, or a copy on git-bash). The version defaults to the newest `cli-v*` GitHub release, resolved from the releases API; `ENVKEY_CLI_VERSION` pins explicitly and `ENVKEY_CLI_BASE_URL` overrides the release download root.
 
-> [!WARNING]
-> **TBD fork releases:** no `cli-v*` release has been published yet (no tag has been pushed), so the default URLs 404 today. Until the first release is published, either [build the Go CLI from source](public/app/client/cli/README.md#build--run--test) or use the final upstream release of `envkey-desktop` from [envkey/envkey releases](https://github.com/envkey/envkey/releases) (frozen — upstream is no longer releasing).
+> [!NOTE]
+> **Fork release:** `cli-v2.8.3` is published with signed artifacts. The installer resolves the newest `cli-v*` release; pin with `ENVKEY_CLI_VERSION` when reproducibility matters. The upstream release line remains frozen.
 
 The first time you open the app, the [CLI](https://docs-v2.envkey.com/docs/cli-overview) and the [envk-source](https://docs-v2.envkey.com/docs/envkey-source) integration tool are installed for you: `envk` and `envk-source` land in `~/bin`, each with its `envkey` / `envkey-source` compat alias beside it. The installer does not edit `PATH`, so add `~/bin` if the app prompts that it is missing. The curl installer above installs `envk` and adds the `envkey` alias. Both tools can also be installed individually on a server.
 
@@ -87,7 +87,7 @@ Here's a [quick overview on verifying releases with minisign](https://docs-v2.en
 
 ## CLI
 
-The CLI this repo releases is the Go build in [`public/app/client/cli`](public/app/client/cli/README.md). `envk --version` prints `2.5.0`, the version the desktop's bundled CLI sidecar reports (the desktop app itself is 3.0.0). The CLI binary is named `envk`; the curl installer also puts an `envkey` alias beside it (a symlink, or a copy on git-bash). Desktop installs expose only `envkey`.
+The CLI this repo releases is the Go build in [`public/app/client/cli`](public/app/client/cli/README.md). Released binaries report their `cli-v<version>` tag (`2.8.3` currently); unstamped local builds default to `2.5.0`, the frozen TS/core compatibility baseline. The desktop app itself is 3.0.0. The CLI binary is named `envk`; the curl installer also puts an `envkey` alias beside it (a symlink, or a copy on git-bash). Desktop installs expose only `envkey`.
 
 > [!NOTE]
 > **`envk` name collision.** The desktop GUI application's own binary is also named `envk`. Launch the app from the app menu; on a machine where the CLI's install directory precedes the app on `PATH`, the CLI can shadow the GUI binary name. The CLI is always reachable as `envkey`, and every command below works with either CLI name.
