@@ -128,6 +128,29 @@ func (s *stateStore) createRecoveryKey(accountID, clientID string, client any, a
 	return result, nil
 }
 
+// clearRecoveryTrustState mirrors the LOAD/REDEEM recovery failure producers:
+// drop graph, trust roots, and session pubkeys. With no account in context,
+// fail closed for every loaded account.
+func (s *stateStore) clearRecoveryTrustState(accountID string) {
+	clear := func(acct map[string]any) {
+		if acct == nil {
+			return
+		}
+		acct["graph"] = map[string]any{}
+		delete(acct, "graphUpdatedAt")
+		delete(acct, "signedTrustedRoot")
+		delete(acct, "trustedRoot")
+		acct["trustedSessionPubkeys"] = map[string]any{}
+	}
+	if accountID != "" {
+		clear(s.accountStates[accountID])
+		return
+	}
+	for _, acct := range s.accountStates {
+		clear(acct)
+	}
+}
+
 func rawJSONValue(raw []byte) map[string]any {
 	var out map[string]any
 	if err := json.Unmarshal(raw, &out); err != nil {
@@ -137,7 +160,7 @@ func rawJSONValue(raw []byte) map[string]any {
 }
 
 // loadRecoveryKey mirrors handlers/recovery_keys.ts LOAD_RECOVERY_KEY.
-func (s *stateStore) loadRecoveryKey(clientID string, payload map[string]any, client any, api apiPoster) (any, error) {
+func (s *stateStore) loadRecoveryKey(accountID, clientID string, payload map[string]any, client any, api apiPoster) (any, error) {
 	lp, ok := api.(lifecyclePoster)
 	if !ok {
 		return nil, errors.New("custom-auth poster unavailable")
@@ -152,9 +175,11 @@ func (s *stateStore) loadRecoveryKey(clientID string, payload map[string]any, cl
 	end := func() { delete(c, "isLoadingRecoveryKey") }
 	fail := func(err error) (any, error) {
 		c["loadRecoveryKeyError"] = clientError(err)
-		for _, key := range []string{"loadedRecoveryKey", "loadedRecoveryPrivkey"} {
+		for _, key := range []string{"loadedRecoveryKey", "loadedRecoveryPrivkey", "loadedRecoveryKeyEmailToken",
+			"loadedRecoveryKeyIdentityHash", "loadedRecoveryKeyHostUrl", "loadedRecoveryKeyOrgId"} {
 			delete(c, key)
 		}
+		s.clearRecoveryTrustState(accountID)
 		end()
 		return nil, err
 	}
@@ -184,7 +209,7 @@ func (s *stateStore) loadRecoveryKey(clientID string, payload map[string]any, cl
 	if recoveryKey == nil || graph == nil {
 		return fail(errors.New("invalid load response"))
 	}
-	accountID := asString(recoveryKey["userId"])
+	resolvedAccountID := asString(recoveryKey["userId"])
 	c["loadedRecoveryKey"] = recoveryKey
 	if orgID := asString(res["orgId"]); orgID != "" {
 		c["loadedRecoveryKeyOrgId"] = orgID
@@ -209,12 +234,12 @@ func (s *stateStore) loadRecoveryKey(clientID string, payload map[string]any, cl
 	if err != nil {
 		return fail(errors.New("recovery key verification failed"))
 	}
-	envs, changesets, err := decryptEnvsResponseWithGraph(s, graph, res, privkey)
+	envs, changesets, err := decryptEnvsResponseWithGraph(s, graph, res, privkey, false)
 	if err != nil {
 		return fail(err)
 	}
 	// Commit account state only after every integrity/decryption check passed.
-	acct := s.ensureAccount(accountID)
+	acct := s.ensureAccount(resolvedAccountID)
 	acct["graph"] = res["graph"]
 	acct["graphUpdatedAt"] = res["graphUpdatedAt"]
 	acct["signedTrustedRoot"] = res["signedTrustedRoot"]
@@ -239,7 +264,7 @@ func (s *stateStore) loadRecoveryKey(clientID string, payload map[string]any, cl
 }
 
 // redeemRecoveryKey mirrors REDEEM_RECOVERY_KEY.
-func (s *stateStore) redeemRecoveryKey(clientID string, payload map[string]any, client any, api apiPoster) (any, error) {
+func (s *stateStore) redeemRecoveryKey(accountID, clientID string, payload map[string]any, client any, api apiPoster) (any, error) {
 	lp, ok := api.(lifecyclePoster)
 	if !ok {
 		return nil, errors.New("custom-auth poster unavailable")
@@ -249,21 +274,28 @@ func (s *stateStore) redeemRecoveryKey(clientID string, payload map[string]any, 
 	privkeyRaw := c["loadedRecoveryPrivkey"]
 	identityHash := asString(c["loadedRecoveryKeyIdentityHash"])
 	hostURL := asString(c["loadedRecoveryKeyHostUrl"])
+	recoveryAccountID := accountID
 	fail := func(err error) (any, error) {
 		c["redeemRecoveryKeyError"] = clientError(err)
 		delete(c, "isRedeemingRecoveryKey")
+		for _, key := range []string{"loadedRecoveryKey", "loadedRecoveryPrivkey", "loadedRecoveryKeyEmailToken",
+			"loadedRecoveryKeyIdentityHash", "loadedRecoveryKeyHostUrl", "loadedRecoveryKeyOrgId"} {
+			delete(c, key)
+		}
+		s.clearRecoveryTrustState(recoveryAccountID)
 		return nil, err
 	}
 	if recoveryKey == nil || privkeyRaw == nil || identityHash == "" || hostURL == "" {
 		return fail(errors.New("recovery key not loaded"))
 	}
-	accountID := asString(recoveryKey["userId"])
+	resolvedAccountID := asString(recoveryKey["userId"])
+	recoveryAccountID = resolvedAccountID
 	recoveryPrivkey, err := rawToPrivkey(privkeyRaw)
 	if err != nil {
 		return fail(err)
 	}
 	c["isRedeemingRecoveryKey"] = true
-	acct := s.ensureAccount(accountID)
+	acct := s.ensureAccount(resolvedAccountID)
 	trustedRoot := asMap(acct["trustedRoot"])
 	if len(trustedRoot) == 0 {
 		return fail(errors.New("Requires trustedRoot"))
@@ -282,7 +314,7 @@ func (s *stateStore) redeemRecoveryKey(clientID string, payload map[string]any, 
 	if err != nil {
 		return fail(err)
 	}
-	creatorDevice := asMap(s.graph(accountID)[asString(recoveryKey["creatorDeviceId"])])
+	creatorDevice := asMap(s.graph(resolvedAccountID)[asString(recoveryKey["creatorDeviceId"])])
 	creatorPubkeyID := ""
 	if creatorDevice != nil {
 		creatorPubkeyID, err = rawPubkeyHash(creatorDevice["pubkey"])
@@ -311,7 +343,7 @@ func (s *stateStore) redeemRecoveryKey(clientID string, payload map[string]any, 
 	if err != nil {
 		return fail(err)
 	}
-	envParams, err := s.encryptedKeyParamsForDeviceOrInviteeWith(accountID, privkey, signedPubkeyRaw, accountID, nil, client, api)
+	envParams, err := s.encryptedKeyParamsForDeviceOrInviteeWith(resolvedAccountID, privkey, signedPubkeyRaw, resolvedAccountID, nil, client, api)
 	if err != nil {
 		return fail(err)
 	}
@@ -334,37 +366,37 @@ func (s *stateStore) redeemRecoveryKey(clientID string, payload map[string]any, 
 	if err != nil {
 		return fail(err)
 	}
-	snap := s.snapshotAccount(accountID)
-	if err := s.applyNewAccount(accountID, res, privkey, hostURL, deviceName, nil); err != nil {
-		s.restoreAccount(accountID, snap)
+	snap := s.snapshotAccount(resolvedAccountID)
+	if err := s.applyNewAccount(resolvedAccountID, res, privkey, hostURL, deviceName, nil); err != nil {
+		s.restoreAccount(resolvedAccountID, snap)
 		return fail(err)
 	}
-	_, _, _, deviceID, _ := s.authIDs(accountID)
+	_, _, _, deviceID, _ := s.authIDs(resolvedAccountID)
 	if deviceID != "" {
 		// Verify the response root against the new device's key, then store
 		// it (the load-time root is only a hint; this is the redeemed chain).
-		deviceRaw := asMap(s.graph(accountID)[deviceID])
+		deviceRaw := asMap(s.graph(resolvedAccountID)[deviceID])
 		if deviceRaw == nil {
-			s.restoreAccount(accountID, snap)
+			s.restoreAccount(resolvedAccountID, snap)
 			return fail(errors.New("recovery key verification failed"))
 		}
 		trustedRoot, err := decodeSignedTrustedRoot(res["signedTrustedRoot"], deviceRaw["pubkey"])
 		if err != nil {
-			s.restoreAccount(accountID, snap)
+			s.restoreAccount(resolvedAccountID, snap)
 			return fail(errors.New("recovery key verification failed"))
 		}
-		s.accountStates[accountID]["trustedRoot"] = trustedRoot
-		if err := s.verifyOrgKeyable(accountID, deviceID); err != nil {
-			s.restoreAccount(accountID, snap)
+		s.accountStates[resolvedAccountID]["trustedRoot"] = trustedRoot
+		if err := s.verifyOrgKeyable(resolvedAccountID, deviceID); err != nil {
+			s.restoreAccount(resolvedAccountID, snap)
 			return fail(err)
 		}
-		devicePubkey, err := s.devicePubkey(accountID, deviceID)
+		devicePubkey, err := s.devicePubkey(resolvedAccountID, deviceID)
 		if err != nil {
-			s.restoreAccount(accountID, snap)
+			s.restoreAccount(resolvedAccountID, snap)
 			return fail(err)
 		}
 		if err := crypto.VerifyPubkeyWithPrivkey(devicePubkey, privkey); err != nil {
-			s.restoreAccount(accountID, snap)
+			s.restoreAccount(resolvedAccountID, snap)
 			return fail(err)
 		}
 	}

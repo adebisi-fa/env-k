@@ -104,12 +104,20 @@ func (h *wsHub) closeAll() {
 func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	authorized := false
 	if s.cfg.AuthMode == AuthModeToken {
+		// The local CLI/desktop UA token is a trusted local credential on
+		// HTTP; browsers cannot set User-Agent, so it skips the origin guard
+		// here too.
+		if s.auth.valid(r.Header.Get("User-Agent")) {
+			authorized = true
+		}
 		// Same browser guards as HTTP: allowlisted Origin, loopback-or-origin
 		// Host, and the WS listener's own failed-token budget.
-		if s.browserGuard(w, r) {
+		if !authorized && s.browserGuard(w, r) {
 			return
 		}
-		authorized = s.auth.validWS(r)
+		if !authorized {
+			authorized = s.auth.validWS(r)
+		}
 		if !authorized {
 			if blocked, retry := s.wsFails.recordFail(); blocked {
 				tooManyRequests(w, retry)

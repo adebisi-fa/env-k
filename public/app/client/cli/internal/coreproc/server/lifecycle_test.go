@@ -474,7 +474,7 @@ func TestLoadAndRedeemRecoveryKey(t *testing.T) {
 		"changesets": map[string]any{"keys": map[string]any{}, "blobs": map[string]any{}},
 	}
 
-	if _, err := f.store.loadRecoveryKey("c1", map[string]any{
+	if _, err := f.store.loadRecoveryKey(testUserID, "c1", map[string]any{
 		"encryptionKey": phrase, "hostUrl": "api.test", "emailToken": "",
 	}, nil, f.api); err != nil {
 		t.Fatal(err)
@@ -515,7 +515,7 @@ func TestLoadAndRedeemRecoveryKey(t *testing.T) {
 			"uid": "recover@test",
 		}
 	}
-	if _, err := f.store.redeemRecoveryKey("c1", map[string]any{"deviceName": "recovered"}, nil, f.api); err != nil {
+	if _, err := f.store.redeemRecoveryKey(testUserID, "c1", map[string]any{"deviceName": "recovered"}, nil, f.api); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.api.calls[len(f.api.calls)-1]; got != "envkey/api/REDEEM_RECOVERY_KEY" {

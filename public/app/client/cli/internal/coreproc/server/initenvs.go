@@ -30,7 +30,7 @@ func (s *stateStore) devicePubkeysForUser(accountID, userID string, now int64) [
 } {
 	graph := s.graph(accountID)
 	if cli := asMap(graph[userID]); cli != nil && asString(cli["type"]) == "cliUser" {
-		if cli["deactivatedAt"] != nil && !truthy(cli["deactivatedAt"]) {
+		if !jsTruthy(cli["deactivatedAt"]) {
 			return []struct {
 				ID     string
 				Pubkey any
@@ -94,7 +94,7 @@ func (s *stateStore) initEnvParams(accountID string, envIDs []string) (*initEnvR
 		return nil, err
 	}
 	now := nowMillis()
-	org := asMap(graph[asString(mustOrg(graph))])
+	org := asMap(s.graph(accountID)[asString(mustOrg(graph))])
 	optimizeEmpty := truthy(org["optimizeEmptyEnvs"])
 
 	allUsers := append(graph.OrgUsers(), graph.CliUsers()...)
@@ -262,6 +262,22 @@ func (s *stateStore) initEnvParams(accountID string, envIDs []string) (*initEnvR
 			if container["inherits"], err = sealSymmetricPart(inheritsRaw, inheritsKey); err != nil {
 				return nil, err
 			}
+		}
+		if optimizeEmpty && isEmpty {
+			plaintextEmpty := func(value any) map[string]any {
+				raw, _ := json.Marshal(value)
+				return map[string]any{"data": string(raw), "nonce": ""}
+			}
+			if envKey == "" {
+				container["env"] = plaintextEmpty(map[string]any{})
+			}
+			if metaKey == "" {
+				container["meta"] = plaintextEmpty(metaPlain)
+			}
+			if inheritsKey == "" && localsUserID == "" {
+				container["inherits"] = plaintextEmpty(map[string]any{"inherits": inherits})
+			}
+			container["changesetsById"] = map[string]any{}
 		}
 		if changesetKey != "" {
 			if isEmpty {

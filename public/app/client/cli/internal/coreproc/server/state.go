@@ -42,6 +42,9 @@ type stateStore struct {
 	deviceKey *state.DeviceKey
 	keyring   state.Keyring
 	configDir string
+
+	// hostOverride is context.hostUrl for the current dispatch.
+	hostOverride string
 }
 
 func decodeJSONMap(raw []byte) (map[string]any, error) {

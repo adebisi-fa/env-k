@@ -124,8 +124,15 @@ func (s *stateStore) createSession(accountID, clientID string, payload map[strin
 		}
 	}
 
-	// TS then fetches loaded/pending envs and upgrades crypto; the UI's
-	// FETCH_ENVS covers env loading on demand.
+	if err := s.syncSessionEnvs(accountID, client, api); err != nil {
+		return fail(err)
+	}
+	if err := s.initSessionEnvironments(accountID, client, api); err != nil {
+		return fail(err)
+	}
+	if err := s.upgradeSessionCrypto(accountID, client, api); err != nil {
+		return fail(err)
+	}
 	end()
 	return map[string]any{"timestamp": res["timestamp"]}, nil
 }

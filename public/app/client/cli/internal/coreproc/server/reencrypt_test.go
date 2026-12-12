@@ -75,9 +75,14 @@ func TestReencryptEnvsRotatesKeys(t *testing.T) {
 	}
 }
 
-func TestReencryptEnvsRejectsBadPayload(t *testing.T) {
+func TestReencryptEnvsEmptyTargetsSucceeds(t *testing.T) {
 	f := ownerFixture(t)
-	if _, err := f.store.reencryptEnvs(testUserID, "c1", map[string]any{}, nil, f.api); err == nil {
-		t.Fatal("empty environmentIds must fail")
+	before := len(f.api.calls)
+	res, err := f.store.reencryptEnvs(testUserID, "c1", map[string]any{}, nil, f.api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res != nil || len(f.api.calls) != before {
+		t.Fatal("empty rotation must succeed without posting")
 	}
 }

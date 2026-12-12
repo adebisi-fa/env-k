@@ -118,7 +118,7 @@ func (s *stateStore) fetchEnvs(accountID string, rootPayload map[string]any, req
 		return map[string]any{"type": "notModified"}, nil
 	}
 
-	decryptedEnvs, decryptedChangesets, err := decryptEnvsResponse(s, accountID, res, privkey)
+	decryptedEnvs, decryptedChangesets, err := decryptEnvsResponse(s, accountID, res, privkey, truthy(rootPayload["keysOnly"]))
 	if err != nil {
 		return nil, err
 	}
@@ -164,14 +164,14 @@ func decodeEncryptedData(raw any) (*crypto.EncryptedData, error) {
 	return &crypto.EncryptedData{Data: asString(m["data"]), Nonce: asString(m["nonce"])}, nil
 }
 
-func decryptEnvsResponse(s *stateStore, accountID string, res map[string]any, privkey *crypto.Privkey) (map[string]any, map[string]any, error) {
-	return decryptEnvsResponseWithGraph(s, s.graph(accountID), res, privkey)
+func decryptEnvsResponse(s *stateStore, accountID string, res map[string]any, privkey *crypto.Privkey, keysOnly bool) (map[string]any, map[string]any, error) {
+	return decryptEnvsResponseWithGraph(s, s.graph(accountID), res, privkey, keysOnly)
 }
 
 // decryptEnvsResponseWithGraph decrypts an envs/changesets response against an
 // explicit graph (LOAD_INVITE/LOAD_DEVICE_GRANT/LOAD_RECOVERY_KEY carry their
 // own graph before any account exists).
-func decryptEnvsResponseWithGraph(s *stateStore, graph map[string]any, res map[string]any, privkey *crypto.Privkey) (map[string]any, map[string]any, error) {
+func decryptEnvsResponseWithGraph(s *stateStore, graph map[string]any, res map[string]any, privkey *crypto.Privkey, keysOnly bool) (map[string]any, map[string]any, error) {
 	envsResult := asMap(res["envs"])
 	changesetsResult := asMap(res["changesets"])
 
@@ -198,6 +198,10 @@ func decryptEnvsResponseWithGraph(s *stateStore, graph map[string]any, res map[s
 			if err != nil {
 				return nil, nil, fmt.Errorf("decrypt env key %s: %w", composite, err)
 			}
+			if keysOnly {
+				decryptedEnvs[composite] = map[string]any{"key": string(plainKey), "env": map[string]any{}}
+				continue
+			}
 			blob := asMap(blobs[composite])
 			if blob == nil {
 				return nil, nil, fmt.Errorf("missing encrypted blob %s", composite)
@@ -218,18 +222,23 @@ func decryptEnvsResponseWithGraph(s *stateStore, graph map[string]any, res map[s
 		}
 		// Blobs without a per-user key are plaintext empty values in the
 		// optimized-empty-envs protocol (org.optimizeEmptyEnvs).
-		for composite, rawBlob := range blobs {
-			if _, ok := keys[composite]; ok {
-				continue
+		if !keysOnly {
+			for composite, rawBlob := range blobs {
+				if _, ok := keys[composite]; ok {
+					continue
+				}
+				blob := asMap(rawBlob)
+				data := asMap(blob["data"])
+				plain := asString(data["data"])
+				if !isValidEmptyVal(plain) {
+					return nil, nil, errors.New("invalid empty value")
+				}
+				var env map[string]any
+				if err := json.Unmarshal([]byte(plain), &env); err != nil {
+					return nil, nil, fmt.Errorf("parse empty env %s: %w", composite, err)
+				}
+				decryptedEnvs[composite] = map[string]any{"key": "", "env": env}
 			}
-			blob := asMap(rawBlob)
-			data := asMap(blob["data"])
-			plain := asString(data["data"])
-			var env map[string]any
-			if err := json.Unmarshal([]byte(plain), &env); err != nil {
-				return nil, nil, fmt.Errorf("parse empty env %s: %w", composite, err)
-			}
-			decryptedEnvs[composite] = map[string]any{"key": "", "env": env}
 		}
 	}
 
@@ -255,6 +264,12 @@ func decryptEnvsResponseWithGraph(s *stateStore, graph map[string]any, res map[s
 			plainKey, err := crypto.Decrypt(encKey, encryptorPubkey, privkey)
 			if err != nil {
 				return nil, nil, fmt.Errorf("decrypt changeset key %s: %w", environmentID, err)
+			}
+			if keysOnly {
+				decryptedChangesets[environmentID] = map[string]any{
+					"key": string(plainKey), "changesets": []any{},
+				}
+				continue
 			}
 			byBlob := asSlice(blobs[environmentID])
 			changesets := make([]any, 0, len(byBlob))
@@ -297,6 +312,20 @@ func decryptEnvsResponseWithGraph(s *stateStore, graph map[string]any, res map[s
 		}
 	}
 	return decryptedEnvs, decryptedChangesets, nil
+}
+
+// isValidEmptyVal mirrors blob/index.ts: only the protocol's exact empty
+// JSON encodings may be accepted as unkeyed plaintext.
+func isValidEmptyVal(value string) bool {
+	switch value {
+	case `{}`,
+		`{"variables":{},"inherits":{}}`,
+		`{"inherits":{},"variables":{}}`,
+		`{"variables":{}}`,
+		`{"inherits":{}}`:
+		return true
+	}
+	return false
 }
 
 func (s *stateStore) applyFetchedEnvs(accountID string, rootPayload map[string]any, decryptedEnvs, decryptedChangesets map[string]any, timestamp any) error {
@@ -359,6 +388,7 @@ func (s *stateStore) applyFetchedEnvs(accountID string, rootPayload map[string]a
 		changesetsFetchedAt = map[string]any{}
 		acct["changesetsFetchedAt"] = changesetsFetchedAt
 	}
+	updatedChangesetParents := map[string]bool{}
 	for envID, raw := range decryptedChangesets {
 		envParentID := envID
 		if env := asMap(graph[envID]); env != nil {
@@ -373,6 +403,7 @@ func (s *stateStore) applyFetchedEnvs(accountID string, rootPayload map[string]a
 		list := asSlice(entry["changesets"])
 		if len(list) > 0 {
 			changesets[envID] = entry
+			updatedChangesetParents[envParentID] = true
 		} else if key := asString(entry["key"]); key != "" {
 			existing := asMap(changesets[envID])
 			old := []any{}
@@ -385,7 +416,9 @@ func (s *stateStore) applyFetchedEnvs(accountID string, rootPayload map[string]a
 		}
 	}
 	for envParentID := range fetchedParents {
-		if !requestedChangesets[envParentID] {
+		if requestedChangesets[envParentID] && updatedChangesetParents[envParentID] {
+			changesetsFetchedAt[envParentID] = ts
+		} else if !requestedChangesets[envParentID] {
 			delete(changesetsFetchedAt, envParentID)
 		}
 	}

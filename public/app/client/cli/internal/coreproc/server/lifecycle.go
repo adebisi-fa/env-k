@@ -295,7 +295,7 @@ func (s *stateStore) loadKeyable(flow keyableFlow, clientID string, payload map[
 	if err != nil {
 		return fail(errors.New("invite verification failed"))
 	}
-	envs, changesets, err := decryptEnvsResponseWithGraph(s, graph, res, privkey)
+	envs, changesets, err := decryptEnvsResponseWithGraph(s, graph, res, privkey, false)
 	if err != nil {
 		return fail(err)
 	}
@@ -307,6 +307,9 @@ func (s *stateStore) loadKeyable(flow keyableFlow, clientID string, payload map[
 	acct["trustedRoot"] = trustedRoot
 	acct["envs"] = envs
 	acct["changesets"] = changesets
+	if err := s.afterGraphUpdate(accountID, false, client, api); err != nil {
+		return fail(err)
+	}
 
 	c[flow.prefix+"IdentityHash"] = identityHash
 	c[flow.prefix+"Privkey"] = privkeyToRaw(privkey)

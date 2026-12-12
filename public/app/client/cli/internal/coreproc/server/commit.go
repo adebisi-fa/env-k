@@ -135,17 +135,22 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 	updates := s.pendingEnvUpdates(accountID)
 	allPending := s.pendingEnvironmentIDs(accountID)
 	initEnvs, _ := payload["initEnvs"].(bool)
+	upgradeCrypto, _ := payload["upgradeCrypto"].(bool)
 
 	requested := map[string]bool{}
-	if raw, ok := payload["pendingEnvironmentIds"]; ok {
-		for _, id := range asSlice(raw) {
+	rawRequested, hasRequested := payload["pendingEnvironmentIds"]
+	if hasRequested {
+		for _, id := range asSlice(rawRequested) {
 			requested[asString(id)] = true
 		}
 	}
 	var envIDs []string
-	if initEnvs && len(requested) > 0 {
-		// COMMIT_ENVS {initEnvs} initializes the requested environments even
-		// when they have no pending updates yet (brand-new envs/locals).
+	if hasRequested && len(requested) == 0 && !initEnvs {
+		// Explicit empty selection: commit nothing (TS intersects with the
+		// pending ids; an empty intersection is empty).
+	} else if (initEnvs || upgradeCrypto) && len(requested) > 0 {
+		// COMMIT_ENVS {initEnvs|upgradeCrypto} acts on the requested
+		// environments even when they have no pending updates yet.
 		for _, raw := range asSlice(payload["pendingEnvironmentIds"]) {
 			envIDs = append(envIDs, asString(raw))
 		}
@@ -200,7 +205,16 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 		inheritsKey := asString(inheritsEntry["key"])
 
 		envPending := pendingForEnvironment(updates, envID)
-		envWithMeta, err := s.pendingEnvWithMetaFrom(updates, accountID, envID)
+		if upgradeCrypto {
+			envPending = nil
+		}
+		var envWithMeta map[string]any
+		var err error
+		if upgradeCrypto {
+			envWithMeta, err = s.envBase(accountID, envID)
+		} else {
+			envWithMeta, err = s.pendingEnvWithMetaFrom(updates, accountID, envID)
+		}
 		if err != nil {
 			return err
 		}
@@ -221,20 +235,23 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 
 		changesetsEntry := asMap(asMap(acct["changesets"])[envID])
 		changesetKey := asString(changesetsEntry["key"])
-		if changesetKey == "" {
+		if !upgradeCrypto && changesetKey == "" {
 			return fmt.Errorf("missing changesets symmetric key for environment %s", envID)
 		}
-		actions := make([]any, 0, len(envPending))
-		for _, action := range envPending {
-			actions = append(actions, stripPendingAt(action))
-		}
-		changesetPayload := map[string]any{"actions": actions}
-		if message != "" {
-			changesetPayload["message"] = message
-		}
-		changesetsRaw, err := json.Marshal([]any{changesetPayload})
-		if err != nil {
-			return err
+		var changesetsRaw []byte
+		if !upgradeCrypto {
+			actions := make([]any, 0, len(envPending))
+			for _, action := range envPending {
+				actions = append(actions, stripPendingAt(action))
+			}
+			changesetPayload := map[string]any{"actions": actions}
+			if message != "" {
+				changesetPayload["message"] = message
+			}
+			changesetsRaw, err = json.Marshal([]any{changesetPayload})
+			if err != nil {
+				return err
+			}
 		}
 
 		envSealed, err := sealSymmetricPart(envRaw, envKey)
@@ -249,9 +266,12 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 		if err != nil {
 			return err
 		}
-		changesetSealed, err := sealSymmetricPart(changesetsRaw, changesetKey)
-		if err != nil {
-			return err
+		var changesetSealed map[string]any
+		if !upgradeCrypto {
+			changesetSealed, err = sealSymmetricPart(changesetsRaw, changesetKey)
+			if err != nil {
+				return err
+			}
 		}
 
 		parentBlobs := asMap(blobs[envParentID])
@@ -260,12 +280,15 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 			blobs[envParentID] = parentBlobs
 		}
 		environments := parentBlobs["environments"].(map[string]any)
-		environments[envID] = map[string]any{
-			"env":        envSealed,
-			"meta":       metaSealed,
-			"inherits":   inheritsSealed,
-			"changesets": changesetSealed,
+		envBlob := map[string]any{
+			"env":      envSealed,
+			"meta":     metaSealed,
+			"inherits": inheritsSealed,
 		}
+		if changesetSealed != nil {
+			envBlob["changesets"] = changesetSealed
+		}
+		environments[envID] = envBlob
 
 		envsAfter[envComposite(envID, "env")] = map[string]any{"key": envKey, "env": envPlain}
 		envsAfter[envComposite(envID, "meta")] = map[string]any{"key": metaKey, "env": metaEntry["env"]}
@@ -274,16 +297,50 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 			"env": map[string]any{"inherits": inheritsPlain},
 		}
 		for _, siblingID := range s.baseSiblings(accountID, envID) {
-			envsAfter[envComposite(siblingID, "env")+"||"+envID] = map[string]any{"env": map[string]any{}}
-			envsAfter[envComposite(envID, "env")+"||"+siblingID] = map[string]any{"env": map[string]any{}}
+			composite := configComposite(envID, "env", siblingID)
+			overrides, err := s.inheritanceOverrides(accountID, envID, true, siblingID)
+			if err != nil {
+				return err
+			}
+			if data := overrides[siblingID]; len(data) > 0 {
+				if key := s.configKey(accountID, composite); key != "" {
+					raw, err := json.Marshal(data)
+					if err != nil {
+						return err
+					}
+					sealed, err := sealSymmetricPart(raw, key)
+					if err != nil {
+						return err
+					}
+					envBlob := asMap(environments[envID])
+					if envBlob == nil {
+						envBlob = map[string]any{}
+						environments[envID] = envBlob
+					}
+					byInherits := asMap(envBlob["inheritanceOverrides"])
+					if byInherits == nil {
+						byInherits = map[string]any{}
+						envBlob["inheritanceOverrides"] = byInherits
+					}
+					byInherits[siblingID] = sealed
+					envsAfter[composite] = map[string]any{"key": key, "env": data}
+					continue
+				}
+			}
+			if _, exists := envsAfter[composite]; !exists {
+				envsAfter[envComposite(siblingID, "env")+"||"+envID] = map[string]any{"env": map[string]any{}}
+				envsAfter[composite] = map[string]any{"env": map[string]any{}}
+			}
 		}
-		existingChangesets := changesetsEntry["changesets"]
-		if existingChangesets == nil {
-			existingChangesets = []any{}
-		}
-		changesetsAfter[envID] = map[string]any{
-			"key":        changesetKey,
-			"changesets": existingChangesets,
+		if !upgradeCrypto {
+			existingChangesets := changesetsEntry["changesets"]
+			if existingChangesets == nil {
+				existingChangesets = []any{}
+			}
+			changesetsAfter[envID] = map[string]any{
+				"key":        changesetKey,
+				"changesets": existingChangesets,
+			}
 		}
 	}
 
@@ -303,6 +360,9 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 		}
 	}
 	apiPayload := map[string]any{"keys": map[string]any{}, "blobs": blobs}
+	if upgradeCrypto {
+		apiPayload["upgradeCrypto"] = true
+	}
 	if initResult != nil && initResult.keys != nil {
 		apiPayload["keys"] = initResult.keys
 	}
@@ -340,18 +400,21 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 	}
 
 	// Remove committed updates, then merge the post-commit plaintext state.
-	remaining := make([]any, 0, len(updates))
-	committed := map[string]bool{}
-	for _, id := range envIDs {
-		committed[id] = true
-	}
-	for _, raw := range updates {
-		meta := asMap(asMap(raw)["meta"])
-		if !committed[asString(meta["environmentId"])] {
-			remaining = append(remaining, raw)
+	// upgradeCrypto ignores pending edits (TS passes pendingEnvUpdates=[]).
+	if !upgradeCrypto {
+		remaining := make([]any, 0, len(updates))
+		committed := map[string]bool{}
+		for _, id := range envIDs {
+			committed[id] = true
 		}
+		for _, raw := range updates {
+			meta := asMap(asMap(raw)["meta"])
+			if !committed[asString(meta["environmentId"])] {
+				remaining = append(remaining, raw)
+			}
+		}
+		acct["pendingEnvUpdates"] = remaining
 	}
-	acct["pendingEnvUpdates"] = remaining
 
 	envs := asMap(acct["envs"])
 	if envs == nil {

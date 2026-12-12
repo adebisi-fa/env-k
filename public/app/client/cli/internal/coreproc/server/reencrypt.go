@@ -432,8 +432,10 @@ func (s *stateStore) reencryptEnvs(accountID, clientID string, payload map[strin
 			envIDs = append(envIDs, id)
 		}
 	}
+	// TS filters stale rotation targets and succeeds without posting when no
+	// keys remain.
 	if len(envIDs) == 0 {
-		return nil, errors.New("invalid REENCRYPT_ENVS payload")
+		return nil, nil
 	}
 
 	c := s.clientSlice(clientID)

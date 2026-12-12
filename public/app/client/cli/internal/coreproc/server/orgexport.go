@@ -15,6 +15,44 @@ import (
 
 const actionExportOrg = "envkey/client/EXPORT_ORG"
 
+// sanitizeDebugEnv replaces variable names and values with salted hashes,
+// mirroring getEnvWithMeta's debugData branch. Inherits lists follow the
+// hashed names.
+func sanitizeDebugEnv(env map[string]any) map[string]any {
+	salt, err := crypto.GenerateSymmetricKey()
+	if err != nil {
+		salt = ""
+	}
+	keyMap := map[string]string{}
+	variables := map[string]any{}
+	for name, rawCell := range asMap(env["variables"]) {
+		keyHash := sha256Sum([]byte(salt + name))[:10]
+		keyMap[name] = keyHash
+		cell := asMap(rawCell)
+		if cell == nil {
+			variables[keyHash] = rawCell
+			continue
+		}
+		copied := map[string]any{}
+		for key, value := range cell {
+			copied[key] = value
+		}
+		if val := asString(cell["val"]); val != "" {
+			copied["val"] = sha256Sum([]byte(salt + val))[10:]
+		}
+		variables[keyHash] = copied
+	}
+	inherits := map[string]any{}
+	for environmentID, rawList := range asMap(env["inherits"]) {
+		list := make([]any, 0, len(asSlice(rawList)))
+		for _, rawKey := range asSlice(rawList) {
+			list = append(list, keyMap[asString(rawKey)])
+		}
+		inherits[environmentID] = list
+	}
+	return map[string]any{"variables": variables, "inherits": inherits}
+}
+
 func pickDefinedMap(source map[string]any, keys ...string) map[string]any {
 	out := map[string]any{}
 	for _, key := range keys {
@@ -99,8 +137,9 @@ func (s *stateStore) exportOrg(accountID, clientID string, payload map[string]an
 		return fail(err)
 	}
 
+	debugData := truthy(payload["debugData"])
 	encryptionKey := ""
-	if truthy(payload["debugData"]) {
+	if debugData {
 		encryptionKey = "debug-key"
 	} else {
 		key, err := crypto.GenerateSymmetricKey()
@@ -191,13 +230,16 @@ func (s *stateStore) exportOrg(accountID, clientID string, payload map[string]an
 		if err != nil {
 			return fail(err)
 		}
+		if debugData {
+			env = sanitizeDebugEnv(env)
+		}
 		envs[environmentID] = env
 	}
 
 	archive := map[string]any{
 		"schemaVersion":                     "1",
-		"org":                               pickDefinedMap(org, "id", "name", "settings"),
-		"apps":                              pickList(apps, "id", "name", "settings"),
+		"org":                               pickDefinedMap(org, "id", "name", "settings", "environmentRoleIpsAllowed"),
+		"apps":                              pickList(apps, "id", "name", "settings", "environmentRoleIpsAllowed", "environmentRoleIpsMergeStrategies"),
 		"blocks":                            pickList(blocks, "id", "name", "settings"),
 		"appBlocks":                         pickList(appBlocks, "appId", "blockId", "orderIndex"),
 		"defaultOrgRoles":                   pickList(orgRoles, "id", "defaultName"),

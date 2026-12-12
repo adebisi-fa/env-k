@@ -161,6 +161,29 @@ func truthy(v any) bool {
 	return ok && b
 }
 
+// jsTruthy mirrors JS truthiness for JSON-decoded values. Deactivation
+// timestamps are numbers, so bool-only truthy misreads them.
+func jsTruthy(v any) bool {
+	switch x := v.(type) {
+	case nil:
+		return false
+	case bool:
+		return x
+	case string:
+		return x != ""
+	case json.Number:
+		f, err := x.Float64()
+		return err != nil || f != 0
+	case float64:
+		return x != 0
+	case int:
+		return x != 0
+	case int64:
+		return x != 0
+	}
+	return true
+}
+
 // revertEnvironment mirrors handlers/envs.ts REVERT_ENVIRONMENT (updateFn
 // getEnvWithMetaForVersion). pendingEnv is the pending env at the time the
 // updateFn runs (TS getPendingEnvWithMeta), used for entryKeys scoping.

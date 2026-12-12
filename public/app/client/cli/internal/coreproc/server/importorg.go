@@ -23,6 +23,73 @@ const (
 
 const importEnvBatchSize = 10
 
+// syncDefaultEnvironmentRoleSettings applies archive settings to mapped
+// default environment roles when they differ.
+func (s *stateStore) syncDefaultEnvironmentRoleSettings(accountID string, archiveRoles []map[string]any, idMap map[string]string, client any, api apiPoster) error {
+	graph := s.graph(accountID)
+	for _, archiveRole := range archiveRoles {
+		targetID := idMap[asString(archiveRole["id"])]
+		if targetID == "" {
+			continue
+		}
+		target := asMap(graph[targetID])
+		if target == nil {
+			continue
+		}
+		settings := archiveRole["settings"]
+		if settings == nil || jsonEqual(target["settings"], settings) {
+			continue
+		}
+		if err := s.importProxy(accountID, "envkey/api/RBAC_UPDATE_ENVIRONMENT_ROLE_SETTINGS",
+			map[string]any{"id": targetID, "settings": settings}, client, api); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// importExceedsMaxUsers mirrors the license guard before an import.
+func importExceedsMaxUsers(graph, archive map[string]any, importOrgUsers, importCliUsers bool, orgSel, cliSel map[string]bool, isV1UpgradeIntoExistingOrg bool) bool {
+	if isV1UpgradeIntoExistingOrg {
+		return false
+	}
+	maxUsers := int64(-1)
+	for _, raw := range graph {
+		obj := asMap(raw)
+		if obj != nil && asString(obj["type"]) == "license" {
+			if n, ok := numberInt(obj["maxUsers"]); ok {
+				maxUsers = n
+			}
+			break
+		}
+	}
+	if maxUsers <= 0 {
+		return false
+	}
+	active := int64(0)
+	for _, raw := range graph {
+		obj := asMap(raw)
+		if obj != nil && asString(obj["type"]) == "org" {
+			if n, ok := numberInt(obj["activeUserOrInviteCount"]); ok {
+				active = n
+			}
+			break
+		}
+	}
+	count := func(listKey string, importFlag bool, sel map[string]bool) int64 {
+		var total int64
+		for _, obj := range archiveList(archive, listKey) {
+			if selectedByImport(importFlag, sel, asString(obj["id"])) {
+				total++
+			}
+		}
+		return total
+	}
+	return active+
+		count("orgUsers", importOrgUsers, orgSel)+
+		count("cliUsers", importCliUsers, cliSel) > maxUsers
+}
+
 func archiveList(archive map[string]any, key string) []map[string]any {
 	var out []map[string]any
 	for _, raw := range asSlice(archive[key]) {
@@ -31,6 +98,15 @@ func archiveList(archive map[string]any, key string) []map[string]any {
 		}
 	}
 	return out
+}
+
+// selectedByImport mirrors the TS id sets: a false import flag selects none;
+// otherwise an absent id list selects all.
+func selectedByImport(importFlag bool, selection map[string]bool, id string) bool {
+	if !importFlag {
+		return false
+	}
+	return selection == nil || selection[id]
 }
 
 func stringSet(raw any) map[string]bool {
@@ -154,6 +230,10 @@ func (s *stateStore) importOrg(accountID, clientID string, payload map[string]an
 	if v, ok := payload["importLocalKeys"].(bool); ok {
 		importLocalKeys = v
 	}
+	importCliUsers := true
+	if v, ok := payload["importCliUsers"].(bool); ok {
+		importCliUsers = v
+	}
 	regenServerKeys := true
 	if v, ok := payload["regenServerKeys"].(bool); ok {
 		regenServerKeys = v
@@ -165,7 +245,7 @@ func (s *stateStore) importOrg(accountID, clientID string, payload map[string]an
 		return orgUserSel == nil || orgUserSel[id]
 	}
 	selectedCliUser := func(id string) bool {
-		return cliUserSel == nil || cliUserSel[id]
+		return selectedByImport(importCliUsers, cliUserSel, id)
 	}
 
 	// idMap: previously imported objects + duplicate emails.
@@ -187,6 +267,11 @@ func (s *stateStore) importOrg(accountID, clientID string, payload map[string]an
 		if existing, ok := existingUsersByEmail[asString(archiveUser["email"])]; ok {
 			idMap[asString(archiveUser["id"])] = existing
 		}
+	}
+
+	if importExceedsMaxUsers(s.graph(accountID), archive, importOrgUsers, importCliUsers,
+		orgUserSel, cliUserSel, isV1UpgradeIntoExistingOrg) {
+		return fail(errors.New("Import exceeds the license user limit"))
 	}
 
 	status("Starting import")
@@ -219,9 +304,16 @@ func (s *stateStore) importOrg(accountID, clientID string, payload map[string]an
 	}
 	mapped := func(id string) string { return idMap[id] }
 
+	if err := s.syncDefaultEnvironmentRoleSettings(accountID,
+		archiveList(archive, "defaultEnvironmentRoles"), idMap, client, api); err != nil {
+		return fail(err)
+	}
+
 	// Org settings.
 	archiveSettings := asMap(archiveOrg["settings"])
-	if archiveSettings != nil && !truthy(org["orgSettingsImported"]) && !jsonEqual(archiveSettings, org["settings"]) {
+	orgSettingsNeedUpdate := archiveSettings != nil && !truthy(org["orgSettingsImported"]) &&
+		!jsonEqual(archiveSettings, org["settings"])
+	if orgSettingsNeedUpdate {
 		status("Importing org settings")
 		if err := s.importProxy(accountID, "envkey/api/UPDATE_ORG_SETTINGS", archiveSettings, client, api); err != nil {
 			return fail(err)
@@ -335,6 +427,11 @@ func (s *stateStore) importOrg(accountID, clientID string, payload map[string]an
 			}
 			idMap[asString(role["id"])] = asString(created["id"])
 		}
+	}
+
+	// Org/app firewall settings need the custom-role id map above.
+	if err := s.applyImportedFirewall(accountID, archive, idMap, orgSettingsNeedUpdate, client, api); err != nil {
+		return fail(err)
 	}
 
 	// Environments: reuse existing (parent+role) base envs, create the rest.
@@ -466,7 +563,14 @@ func (s *stateStore) importOrg(accountID, clientID string, payload map[string]an
 	if err != nil {
 		return fail(err)
 	}
+	archiveCliUsers := map[string]bool{}
+	for _, cliUser := range archiveList(archive, "cliUsers") {
+		archiveCliUsers[asString(cliUser["id"])] = true
+	}
 	for _, grant := range archiveList(archive, "appUserGrants") {
+		if archiveCliUsers[asString(grant["userId"])] && !importCliUsers {
+			continue
+		}
 		appID, userID := mapped(asString(grant["appId"])), mapped(asString(grant["userId"]))
 		roleID := mapped(asString(grant["appRoleId"]))
 		if appID == "" || userID == "" || roleID == "" {

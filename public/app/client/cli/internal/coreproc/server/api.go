@@ -73,6 +73,14 @@ func (s *stateStore) hostURL(accountID string) string {
 	return "https://" + host
 }
 
+// effectiveHostURL applies the dispatch's context.hostUrl override.
+func (s *stateStore) effectiveHostURL(accountID string) string {
+	if s.hostOverride != "" {
+		return s.hostOverride
+	}
+	return s.hostURL(accountID)
+}
+
 // postAPIAction sends one API request with the TS meta shape. graphUpdatedAt
 // is only included for graphAction requests (the API rejects stale graphs by
 // comparing it).
@@ -111,8 +119,12 @@ func (a *apiClient) postUnauthAction(store *stateStore, actionType string, paylo
 }
 
 func (a *apiClient) postActionRequest(store *stateStore, accountID, actionType string, payload any, meta map[string]any) (map[string]any, error) {
-	return a.postActionRequestAt(store.hostURL(accountID), actionType, payload, meta)
+	return a.postActionRequestAt(store.effectiveHostURL(accountID), actionType, payload, meta)
 }
+
+// apiRetryDelays mirrors lib/actions/index.ts: each of 502/503/504 is retried
+// twice, after 1.5s and 3s.
+var apiRetryDelays = []time.Duration{1500 * time.Millisecond, 3 * time.Second}
 
 func (a *apiClient) postActionRequestAt(hostURL, actionType string, payload any, meta map[string]any) (map[string]any, error) {
 	body := map[string]any{
@@ -124,19 +136,30 @@ func (a *apiClient) postActionRequestAt(hostURL, actionType string, payload any,
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequest(http.MethodPost, hostURL+"/action", bytes.NewReader(raw))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	res, err := a.http.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer res.Body.Close()
-	respBody, err := io.ReadAll(res.Body)
-	if err != nil {
-		return nil, err
+	var res *http.Response
+	var respBody []byte
+	for attempt := 0; ; attempt++ {
+		req, err := http.NewRequest(http.MethodPost, hostURL+"/action", bytes.NewReader(raw))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		res, err = a.http.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		respBody, err = io.ReadAll(res.Body)
+		res.Body.Close()
+		if err != nil {
+			return nil, err
+		}
+		if (res.StatusCode == http.StatusBadGateway ||
+			res.StatusCode == http.StatusServiceUnavailable ||
+			res.StatusCode == http.StatusGatewayTimeout) && attempt < len(apiRetryDelays) {
+			time.Sleep(apiRetryDelays[attempt])
+			continue
+		}
+		break
 	}
 	if res.StatusCode == http.StatusNotModified {
 		return map[string]any{"type": "notModified", "status": json.Number("304")}, nil

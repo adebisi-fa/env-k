@@ -38,13 +38,14 @@ type actionSpec struct {
 // recordedActionSubset is the dispatch table for task 4.2. Anything else gets
 // the documented not-implemented response instead of an invented handler.
 var recordedActionSubset = map[string]actionSpec{
-	actionSetUIURL:       {kind: actionClient},
-	actionUpdateEntryVal: {kind: actionClient},
-	actionClearLogs:      {kind: actionClient},
-	actionRefreshSession: {kind: actionAsync},
-	actionFetchEnvs:      {kind: actionAsync},
-	actionCommitEnvs:     {kind: actionAsync},
-	actionFetchLogs:      {kind: actionAsync},
+	actionSetUIURL:           {kind: actionClient},
+	actionUpdateEntryVal:     {kind: actionClient},
+	actionClearLogs:          {kind: actionClient},
+	actionClearOrphanedBlobs: {kind: actionAsync},
+	actionRefreshSession:     {kind: actionAsync},
+	actionFetchEnvs:          {kind: actionAsync},
+	actionCommitEnvs:         {kind: actionAsync},
+	actionFetchLogs:          {kind: actionAsync},
 	// Tier A (port-cli-to-go §7.1): TS apiRequestActions with NO state
 	// producers and no graphProposer — the action is a straight authenticated
 	// forward, and the response's graph/diffs replaces/merges the account
@@ -95,12 +96,12 @@ var recordedActionSubset = map[string]actionSpec{
 	// Tier B (port-cli-to-go §7.2): apiRequestActions whose only custom
 	// behavior is status/error producers (proxiedActions in
 	// clientactions.go). loggableType/graphAction from the TS registration.
-	"envkey/api/RENAME_ORG":                         {kind: actionAsync, loggableType: "orgAction", graphAction: true},
-	"envkey/api/UPDATE_ORG_SETTINGS":                {kind: actionAsync, loggableType: "orgAction", graphAction: true},
-	"envkey/api/SET_ORG_ALLOWED_IPS":                {kind: actionAsync, loggableType: "orgAction", loggableType2: "updateFirewallAction", graphAction: true},
-	"envkey/api/REMOVE_FROM_ORG":                    {kind: actionAsync, loggableType: "orgAction", graphAction: true},
-	"envkey/api/DELETE_ORG":                         {kind: actionAsync, loggableType: "authAction", loggableType2: "orgAction", graphAction: true},
-	"envkey/api/FETCH_ORG_STATS":                    {kind: actionAsync, loggableType: "authAction"},
+	"envkey/api/RENAME_ORG":          {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/UPDATE_ORG_SETTINGS": {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/SET_ORG_ALLOWED_IPS": {kind: actionAsync, loggableType: "orgAction", loggableType2: "updateFirewallAction", graphAction: true},
+	"envkey/api/REMOVE_FROM_ORG":     {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/DELETE_ORG":          {kind: actionAsync, loggableType: "authAction", loggableType2: "orgAction", graphAction: true},
+	"envkey/api/FETCH_ORG_STATS":     {kind: actionAsync, loggableType: "authAction"},
 	// Sign-in happens before a token exists; the API marks both handlers
 	// authenticated: false (api email_verifications.ts), so forward unauth.
 	"envkey/api/CHECK_EMAIL_TOKEN_VALID":            {kind: actionAsync, loggableType: "hostAction", unauthenticated: true},
@@ -159,6 +160,7 @@ var recordedActionSubset = map[string]actionSpec{
 	"envkey/client/DECRYPT_ORG_ARCHIVE":                    {kind: actionClient},
 	"envkey/client/REGISTER":                               {kind: actionAsync},
 	"envkey/client/CREATE_SESSION":                         {kind: actionAsync},
+	"envkey/client/AUTHENTICATE_CLI_KEY":                   {kind: actionAsync},
 	// Bulk grant actions (grants.go, task 7.3b).
 	"envkey/client/GRANT_APPS_ACCESS":            {kind: actionAsync},
 	"envkey/client/CONNECT_BLOCKS":               {kind: actionAsync},
@@ -337,6 +339,17 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	}()
 	defer store.mu.Unlock()
 
+	// Apply context.hostUrl while the dispatch lock is held; this defer runs
+	// before the unlock above.
+	if host := asString(ctx["hostUrl"]); host != "" {
+		if !strings.HasPrefix(host, "http://") && !strings.HasPrefix(host, "https://") {
+			host = "https://" + host
+		}
+		oldHost := store.hostOverride
+		store.hostOverride = host
+		defer func() { store.hostOverride = oldHost }()
+	}
+
 	unlockedNow := false
 	if locked, _ := store.proc["locked"].(bool); locked {
 		// server.ts:458-500 locked-device special cases: UNLOCK_DEVICE
@@ -411,6 +424,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 			actionErr = err
 		}
 		resultAction = action
+	case actionClearOrphanedBlobs:
+		store.clearOrphanedBlobs(accountID)
+		resultAction = successAction(actionType, action, nil)
 	case actionClearLogs:
 		store.clearLogs(clientID)
 		resultAction = action
@@ -522,10 +538,10 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		successPayload, actionErr = store.acceptKeyable(deviceGrantFlow, clientID, payload, client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
 	case actionLoadRecoveryKey:
-		successPayload, actionErr = store.loadRecoveryKey(clientID, payload, client, s.api)
+		successPayload, actionErr = store.loadRecoveryKey(accountID, clientID, payload, client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
 	case actionRedeemRecoveryKey:
-		successPayload, actionErr = store.redeemRecoveryKey(clientID, payload, client, s.api)
+		successPayload, actionErr = store.redeemRecoveryKey(accountID, clientID, payload, client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
 	case actionCreateCliUser:
 		successPayload, actionErr = store.createCliUser(accountID, clientID, payload, client, s.api, now)
@@ -563,6 +579,12 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	case actionCreateSession:
 		successPayload, actionErr = store.createSession(accountID, clientID, payload, client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
+	case actionAuthenticateCliKey:
+		successPayload, actionErr = store.authenticateCLIKey(clientID, payload, client, s.api)
+		if actionErr == nil {
+			resultAccountID = asString(asMap(successPayload)["userId"])
+		}
+		resultAction = successAction(actionType, action, successPayload)
 	default:
 		if spec.kind == actionClient {
 			fn := stateOnlyActions[actionType]
@@ -582,6 +604,22 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		resultAction = successAction(actionType, action, successPayload)
 	}
 
+	// handler.ts success reducers: clear revoked/outdated trusted session
+	// pubkeys after every success, and process queued root replacements for
+	// graph (API) actions.
+	if actionErr == nil {
+		targetAccountID := resultAccountID
+		if targetAccountID == "" {
+			targetAccountID = accountID
+		}
+		if targetAccountID != "" {
+			store.clearRevokedOrOutdatedSessionPubkeys(targetAccountID)
+			if spec.graphAction {
+				actionErr = store.processRootPubkeyReplacements(targetAccountID, true, client, s.api)
+			}
+		}
+	}
+
 	if actionErr != nil {
 		response := map[string]any{
 			"success": false,
@@ -597,7 +635,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		}
 		// TS server.ts:625-635 always returns finalDiffs, including failures:
 		// failure producers (spinners, error maps) mutate state the UI needs.
-		response["diffs"] = createPatch(before, store.snapshot(clientID, accountID))
+		response["diffs"] = createPatch(
+			filterActionDiffState(actionType, before),
+			filterActionDiffState(actionType, store.snapshot(clientID, accountID)))
 		writeJSON(w, http.StatusOK, response)
 		return
 	}
@@ -605,7 +645,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	// Success actions also move lastActiveAt/accountLastActiveAt.
 	store.touch(resultAccountID, clientID, nowMillis())
 	after := store.snapshot(clientID, resultAccountID)
-	diffs := createPatch(before, after)
+	diffs := createPatch(
+		filterActionDiffState(actionType, before),
+		filterActionDiffState(actionType, after))
 
 	response := map[string]any{"success": true, "resultAction": resultAction}
 	if returnFullState {
@@ -636,6 +678,25 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 // COMMIT_ENVS/FETCH_ENVS issued by the UI itself is not pushed back to it.
 func shouldPushFinalDiffs(clientName string) bool {
 	return clientName == "cli" || clientName == "v1"
+}
+
+// filterActionDiffState mirrors server.ts getDiffs: decrypted env blobs and
+// their fetch timestamps are only included for FETCH_ENVS/COMMIT_ENVS.
+func filterActionDiffState(actionType string, snapshot map[string]any) map[string]any {
+	if actionType == actionFetchEnvs || actionType == actionCommitEnvs {
+		return snapshot
+	}
+	omit := map[string]bool{
+		"envs": true, "changesets": true,
+		"envsFetchedAt": true, "changesetsFetchedAt": true,
+	}
+	out := make(map[string]any, len(snapshot))
+	for key, value := range snapshot {
+		if !omit[key] {
+			out[key] = value
+		}
+	}
+	return out
 }
 
 func setOrDelete(m map[string]any, key string, value any) {
@@ -685,9 +746,42 @@ func (s *stateStore) updateEntryVal(accountID string, payload map[string]any, no
 	if entryKey == "" {
 		return errors.New("invalid UPDATE_ENTRY_VAL payload")
 	}
+	if target := asString(asMap(update)["inheritsEnvironmentId"]); target != "" {
+		envID := asString(payload["environmentId"])
+		envParentID := asString(payload["envParentId"])
+		if envParentID == "" {
+			if env := asMap(s.graph(accountID)[envID]); env != nil {
+				envParentID = asString(env["envParentId"])
+			}
+		}
+		if s.pendingInheritingEnvironmentIDs(accountID, envParentID, envID, entryKey)[target] {
+			return nil
+		}
+	}
 	return s.envUpdate(accountID, actionUpdateEntryVal, payload, now, func(env map[string]any) {
 		asMap(env["variables"])[entryKey] = update
 	})
+}
+
+// pendingInheritingEnvironmentIDs mirrors getPendingInheritingEnvironmentIds:
+// siblings whose pending inheritance chain for key includes envID.
+func (s *stateStore) pendingInheritingEnvironmentIDs(accountID, envParentID, envID, key string) map[string]bool {
+	out := map[string]bool{}
+	updates := s.pendingEnvUpdates(accountID)
+	for _, raw := range s.graph(accountID) {
+		env := asMap(raw)
+		if env == nil || asString(env["type"]) != "environment" ||
+			asString(env["envParentId"]) != envParentID || asString(env["id"]) == envID {
+			continue
+		}
+		for _, inheritedID := range s.inheritanceChain(updates, accountID, asString(env["id"]), key) {
+			if inheritedID == envID {
+				out[asString(env["id"])] = true
+				break
+			}
+		}
+	}
+	return out
 }
 
 // envUpdate is the envUpdateAction pipeline (lib/envs/updates.ts:26): apply
@@ -860,9 +954,31 @@ func (s *stateStore) envBase(accountID, envID string) (map[string]any, error) {
 			variables = m
 		}
 	}
+	inherits := inheritsForVariables(variables)
+	if meta := s.envEntry(accountID, envComposite(envID, "meta")); meta != nil {
+		metaEnv := asMap(meta["env"])
+		for key, rawCell := range asMap(metaEnv["variables"]) {
+			cell := asMap(variables[key])
+			if cell == nil {
+				cell = map[string]any{}
+				variables[key] = cell
+			}
+			for field, value := range asMap(rawCell) {
+				cell[field] = value
+			}
+		}
+		if metaInherits := asMap(metaEnv["inherits"]); metaInherits != nil {
+			inherits = metaInherits
+		}
+	}
+	if inheritsEntry := s.envEntry(accountID, envComposite(envID, "inherits")); inheritsEntry != nil {
+		if fromComposite := asMap(asMap(inheritsEntry["env"])["inherits"]); fromComposite != nil {
+			inherits = fromComposite
+		}
+	}
 	return map[string]any{
 		"variables": variables,
-		"inherits":  inheritsForVariables(variables),
+		"inherits":  inherits,
 	}, nil
 }
 
@@ -953,5 +1069,141 @@ func (s *stateStore) refreshSession(accountID string, payload map[string]any, cl
 			return nil, err
 		}
 	}
+	if err := s.syncSessionEnvs(accountID, client, api); err != nil {
+		return nil, err
+	}
+	if err := s.initSessionEnvironments(accountID, client, api); err != nil {
+		return nil, err
+	}
+	if err := s.upgradeSessionCrypto(accountID, client, api); err != nil {
+		return nil, err
+	}
 	return map[string]any{"timestamp": timestamp}, nil
+}
+
+// upgradeSessionCrypto mirrors upgradeCryptoIfNeeded: when the org has not
+// been upgraded to the 2.1 crypto envelope, re-commit every writable
+// environment with upgradeCrypto=true.
+func (s *stateStore) upgradeSessionCrypto(accountID string, client any, api apiPoster) error {
+	graph, err := graphForAuthz(s.graph(accountID))
+	if err != nil {
+		return err
+	}
+	rawGraph := s.graph(accountID)
+	var org map[string]any
+	for _, raw := range rawGraph {
+		obj := asMap(raw)
+		if obj != nil && asString(obj["type"]) == "org" {
+			org = obj
+			break
+		}
+	}
+	if org == nil || truthy(org["upgradedCrypto-2.1.0"]) {
+		return nil
+	}
+	_, currentUserID, _, _, _ := s.authIDs(accountID)
+	var envIDs []string
+	parents := map[string]bool{}
+	for _, env := range graph.Environments() {
+		rawEnv := asMap(rawGraph[env.ID])
+		if rawEnv == nil || truthy(rawEnv["upgradedCrypto-2.1.0"]) ||
+			!graph.CanUpdateEnv(currentUserID, env.ID) {
+			continue
+		}
+		envIDs = append(envIDs, env.ID)
+		parents[env.EnvParentID] = true
+	}
+	if len(envIDs) == 0 {
+		return nil
+	}
+	if err := s.ensureEnvParentsFetched(accountID, parents, client, api); err != nil {
+		return err
+	}
+	ids := make([]any, len(envIDs))
+	for i, id := range envIDs {
+		ids[i] = id
+	}
+	return s.commitEnvs(accountID, map[string]any{
+		"pendingEnvironmentIds": ids,
+		"upgradeCrypto":         true,
+	}, client, api)
+}
+
+// initSessionEnvironments mirrors initEnvironmentsIfNeeded: initialize locals
+// and environments the current user can update but that have no key yet.
+func (s *stateStore) initSessionEnvironments(accountID string, client any, api apiPoster) error {
+	graph, err := graphForAuthz(s.graph(accountID))
+	if err != nil {
+		return err
+	}
+	_, currentUserID, _, _, _ := s.authIDs(accountID)
+	if currentUserID == "" {
+		return nil
+	}
+	rawGraph := s.graph(accountID)
+	users := append(graph.OrgUsers(), graph.CliUsers()...)
+	var parentIDs []string
+	for id, raw := range rawGraph {
+		if kind := asString(asMap(raw)["type"]); kind == "app" || kind == "block" {
+			parentIDs = append(parentIDs, id)
+		}
+	}
+	var ids []any
+	for _, parentID := range parentIDs {
+		parent := asMap(rawGraph[parentID])
+		localsUpdated := asMap(parent["localsUpdatedAtByUserId"])
+		requireReinit := truthy(parent["localsRequireReinit"])
+		for _, user := range users {
+			if user.DeactivatedAt != 0 || user.DeletedAt != 0 {
+				continue
+			}
+			updated, _ := numberInt(localsUpdated[user.ID])
+			if (updated != 0 && !requireReinit) ||
+				!graph.CanReadLocals(user.ID, parentID, user.ID) ||
+				!graph.CanUpdateLocals(currentUserID, parentID, user.ID) {
+				continue
+			}
+			ids = append(ids, parentID+"|"+user.ID)
+		}
+	}
+	for _, env := range graph.Environments() {
+		if graph.CanUpdateEnv(currentUserID, env.ID) &&
+			(env.EnvUpdatedAt == 0 || truthy(asMap(rawGraph[env.ID])["requiresReinit"])) {
+			ids = append(ids, env.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return s.commitEnvs(accountID, map[string]any{
+		"pendingEnvironmentIds": ids,
+		"initEnvs":              true,
+	}, client, api)
+}
+
+// syncSessionEnvs mirrors sessions.ts: refetch loaded and pending environment
+// parents after a session refresh/create.
+func (s *stateStore) syncSessionEnvs(accountID string, client any, api apiPoster) error {
+	acct := s.accountStates[accountID]
+	if acct == nil {
+		return nil
+	}
+	parents := map[string]bool{}
+	for id := range asMap(acct["envsFetchedAt"]) {
+		parents[id] = true
+	}
+	for _, raw := range asSlice(acct["pendingEnvUpdates"]) {
+		if parentID := asString(asMap(asMap(raw)["meta"])["envParentId"]); parentID != "" {
+			parents[parentID] = true
+		}
+	}
+	if len(parents) == 0 {
+		return nil
+	}
+	byParent := map[string]any{}
+	for id := range parents {
+		byParent[id] = map[string]any{"envs": true}
+	}
+	_, err := s.fetchEnvs(accountID, map[string]any{"byEnvParentId": byParent}, client, api)
+	return err
 }

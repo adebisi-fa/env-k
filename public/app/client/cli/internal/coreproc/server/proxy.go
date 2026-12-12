@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/envkey/envkey/public/app/client/cli/internal/coreproc"
 )
@@ -73,6 +74,7 @@ func (s *stateStore) proxyGraphAction(accountID, actionType string, payload map[
 			acct["graphUpdatedAt"] = res["graphUpdatedAt"]
 			s.clearOrphanedEnvUpdates(accountID)
 		}
+		s.clearRevokedOrOutdatedSessionPubkeys(accountID)
 	}
 	return res, nil
 }
@@ -108,21 +110,28 @@ func (s *stateStore) clearOrphanedEnvUpdates(accountID string) {
 	if len(updates) == 0 {
 		return
 	}
-	graph := asMap(acct["graph"])
+	rawGraph := asMap(acct["graph"])
+	authz, err := graphForAuthz(rawGraph)
+	if err != nil {
+		return
+	}
 	_, userID, _, _, _ := s.authIDs(accountID)
 	kept := make([]any, 0, len(updates))
 	for _, raw := range updates {
 		meta := asMap(asMap(raw)["meta"])
 		envID := asString(meta["environmentId"])
-		env := asMap(graph[envID])
-		if env == nil {
-			continue
-		}
-		if userID != "" {
-			if createdBy := asString(env["createdById"]); createdBy != "" && createdBy != userID {
-				// Still kept if the env parent is writable — full authz
-				// lives in the TS reducer; presence is the conservative cut.
-				_ = createdBy
+		env := asMap(rawGraph[envID])
+		if env != nil {
+			if !authz.CanUpdateEnv(userID, envID) {
+				continue
+			}
+		} else {
+			parts := strings.SplitN(envID, "|", 2)
+			if len(parts) != 2 || rawGraph[parts[0]] == nil {
+				continue
+			}
+			if !authz.CanUpdateLocals(userID, parts[0], parts[1]) {
+				continue
 			}
 		}
 		kept = append(kept, raw)

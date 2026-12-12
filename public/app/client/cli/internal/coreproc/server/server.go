@@ -395,6 +395,9 @@ func (s *Server) authenticate(next http.Handler, mainListener bool) http.Handler
 			next.ServeHTTP(w, r)
 			return
 		}
+		// lockoutMiddleware parity: check expiry before serving, not only on
+		// the background ticker.
+		s.lockoutIfNeeded()
 		if s.cfg.AuthMode == AuthModeToken {
 			// The local CLI and desktop present the UA token; a browser
 			// cannot set User-Agent, so this is a trusted local credential

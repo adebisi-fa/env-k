@@ -181,7 +181,7 @@ func trustAttrsFor(store *stateStore, accountID, keyableID string) (*trustAttrs,
 
 	switch kind {
 	case "orgUserDevice":
-		if str(obj, "approvedByType") == "creator" {
+		if str(obj, "approvedByType") == "creator" || truthy(obj["isRoot"]) {
 			attrs.isRoot = true
 			break
 		}

@@ -89,6 +89,7 @@ func TestProxyGraphActionDropsOrphanedUpdates(t *testing.T) {
 	if _, err := f.store.refreshSession(testUserID, map[string]any{"omitGraphUpdatedAt": true}, nil, f.api); err != nil {
 		t.Fatal(err)
 	}
+	grantWriteAccess(t, f)
 	acct := f.store.accountState(testUserID)
 	acct["pendingEnvUpdates"] = []any{
 		map[string]any{"meta": map[string]any{"environmentId": "env-gone"}},
