@@ -118,7 +118,7 @@ func TestHostsResyncFailoverErrorPath(t *testing.T) {
 		}
 		return ""
 	})
-	stdout, stderr, code := runWithFakeCore(t, srv.URL, tempConfig(t), "hosts", "resync-failover")
+	stdout, stderr, code := runWithFakeCore(t, srv.URL, tempConfig(t), "hosts", "resync-failover", "--account", "parity-owner@parity.local")
 	if code != 1 {
 		t.Fatalf("exit %d, want 1", code)
 	}
@@ -163,7 +163,7 @@ func TestInitAttachAppWritesArtifact(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chdir(old) })
 
 	srv, _ := writeFakeCore(t, remainingState(), nil, nil)
-	stdout, stderr, code := runWithFakeCore(t, srv.URL, cfg, "init", "parity-app", "--json")
+	stdout, stderr, code := runWithFakeCore(t, srv.URL, cfg, "init", "parity-app", "--json", "--account", "parity-owner@parity.local")
 	if code != 0 {
 		t.Fatalf("exit %d, stderr: %s", code, stderr)
 	}
@@ -326,7 +326,7 @@ func TestRemainingErrorPaths(t *testing.T) {
 		},
 		{
 			name:     "init unknown app is a silent prompt failure in auto",
-			args:     []string{"init", "nope", "--json"},
+			args:     []string{"init", "nope", "--json", "--account", "parity-owner@parity.local"},
 			wantCode: 1,
 			wantOut:  "",
 		},

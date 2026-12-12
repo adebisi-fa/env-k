@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,6 +14,22 @@ import (
 	"github.com/envkey/envkey/public/app/client/cli/internal/coreproc"
 	"github.com/spf13/cobra"
 )
+
+// logTerminalRows is the page-size seam. TS reads process.stdout.rows; this
+// build has no terminal-size dependency, so non-TTY invocations (tests, pipes)
+// report the common 24-row fallback.
+var logTerminalRows = func() int { return 24 }
+
+func logsPageSize(auto bool) int {
+	if auto {
+		return 100
+	}
+	rows := logTerminalRows()
+	if rows <= 0 {
+		rows = 24
+	}
+	return rows / 2 / 2
+}
 
 var orgLoggableTypes = []string{
 	"authAction", "fetchMetaAction", "fetchEnvsAction", "fetchEnvkeyAction",
@@ -31,8 +48,9 @@ func (a *app) logsCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "logs",
 		Short: "View and filter audit logs",
+		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			return a.runLogs(logsOptions{
+			opts := logsOptions{
 				host: host, auth: auth, updates: updates, envUpdates: envUpdates,
 				access: access, envkeyAccess: envkeyAccess, clientAccess: clientAccess,
 				serverAccess: serverAccess, localAccess: localAccess,
@@ -41,7 +59,11 @@ func (a *app) logsCommand() *cobra.Command {
 				person: person, app: appName, block: blockName,
 				environment: environment, ips: ips, localOverrides: localOverrides,
 				envkeyShort: envkeyShort, from: from, until: until,
-			})
+			}
+			if err := validateLogsOptions(opts); err != nil {
+				return err
+			}
+			return a.runLogs(opts)
 		},
 	}
 	f := cmd.Flags()
@@ -55,6 +77,7 @@ func (a *app) logsCommand() *cobra.Command {
 	f.BoolVar(&serverAccess, "server-access", false, "Filter to actions related to server envkey fetches")
 	f.BoolVar(&localAccess, "local-access", false, "Filter to actions related to local key fetches")
 	f.BoolVar(&errorsOnly, "errors", false, "Filter by actions which resulted in errors")
+	f.BoolVar(&errorsOnly, "error", false, "alias for --errors")
 	f.BoolVar(&noErrors, "no-errors", false, "Filter by actions which did not result in errors")
 	f.BoolVar(&desc, "desc", false, "Show newest logs first (default)")
 	f.BoolVar(&desc, "descending", false, "Show newest logs first (default)")
@@ -66,11 +89,94 @@ func (a *app) logsCommand() *cobra.Command {
 	f.StringVar(&blockName, "block", "", "Show logs for a specific block")
 	f.StringVarP(&environment, "environment", "e", "", "Show logs for a specific environment")
 	f.StringVar(&ips, "ips", "", "Show logs for IP addresses (comma-separated)")
+	f.StringVar(&ips, "ip", "", "alias for --ips")
 	f.StringVar(&localOverrides, "local-overrides", "", "Show local override logs for a user")
+	f.StringVar(&localOverrides, "locals", "", "alias for --local-overrides")
 	f.StringVar(&envkeyShort, "envkey-short", "", "Show logs for a generated envkey by short key")
 	f.StringVar(&from, "from", "", "Show logs starting from this date-time")
+	f.StringVar(&from, "start-time", "", "alias for --from")
 	f.StringVar(&until, "until", "", "Show logs up to this date-time")
+	f.StringVar(&until, "end-time", "", "alias for --until")
 	return cmd
+}
+
+// validateLogsOptions mirrors the yargs conflicts declared in
+// cli-ts/src/commands/logs.ts. yargs rejects these before the handler runs.
+func validateLogsOptions(o logsOptions) error {
+	if err := logsConflict("errors", o.errorsOnly, "no-errors", o.noErrors); err != nil {
+		return err
+	}
+	for _, filter := range []struct {
+		name string
+		set  bool
+	}{
+		{"auth", o.auth},
+		{"updates", o.updates},
+		{"access", o.access},
+		{"envkey-access", o.envkeyAccess},
+		{"client-access", o.clientAccess},
+		{"server-access", o.serverAccess},
+		{"local-access", o.localAccess},
+	} {
+		if err := logsConflict("host", o.host, filter.name, filter.set); err != nil {
+			return err
+		}
+	}
+	if err := logsConflict("envkey-access", o.envkeyAccess, "client-access", o.clientAccess); err != nil {
+		return err
+	}
+	if err := logsConflict("server-access", o.serverAccess, "local-access", o.localAccess); err != nil {
+		return err
+	}
+	for _, filter := range []struct {
+		name string
+		set  bool
+	}{
+		{"auth", o.auth},
+		{"updates", o.updates},
+		{"access", o.access},
+		{"envkey-access", o.envkeyAccess},
+		{"client-access", o.clientAccess},
+	} {
+		if err := logsConflict("server-access", o.serverAccess, filter.name, filter.set); err != nil {
+			return err
+		}
+		if err := logsConflict("local-access", o.localAccess, filter.name, filter.set); err != nil {
+			return err
+		}
+	}
+	if err := logsConflict("person", o.person != "", "app", o.app != ""); err != nil {
+		return err
+	}
+	if err := logsConflict("person", o.person != "", "block", o.block != ""); err != nil {
+		return err
+	}
+	if err := logsConflict("person", o.person != "", "environment", o.environment != ""); err != nil {
+		return err
+	}
+	if err := logsConflict("desc", o.desc, "asc", o.asc); err != nil {
+		return err
+	}
+	if err := logsConflict("app", o.app != "", "block", o.block != ""); err != nil {
+		return err
+	}
+	if err := logsConflict("envkey-short", o.envkeyShort != "", "person", o.person != ""); err != nil {
+		return err
+	}
+	if err := logsConflict("envkey-short", o.envkeyShort != "", "local-overrides", o.localOverrides != ""); err != nil {
+		return err
+	}
+	if err := logsConflict("envkey-short", o.envkeyShort != "", "ips", o.ips != ""); err != nil {
+		return err
+	}
+	return nil
+}
+
+func logsConflict(aName string, a bool, bName string, b bool) error {
+	if a && b {
+		return fmt.Errorf("the --%s flag cannot be used with --%s", aName, bName)
+	}
+	return nil
 }
 
 type logsOptions struct {
@@ -86,8 +192,12 @@ func (a *app) runLogs(opts logsOptions) error {
 	if err != nil {
 		return err
 	}
+	// TS's exitWrapper clears the log page on every exit after display/error.
+	defer func() {
+		_, _ = s.dispatch(coreproc.Action{Type: "envkey/client/CLEAR_LOGS"})
+	}()
 
-	pageSize := 100
+	pageSize := logsPageSize(a.auto())
 	payload := map[string]any{
 		"pageNum":  0,
 		"pageSize": pageSize,
@@ -110,6 +220,7 @@ func (a *app) runLogs(opts logsOptions) error {
 	var loggableTypes []string
 	var actionTypes []string
 	var targetIDs []string
+	var userIDs []string
 	if opts.auth {
 		loggableTypes = append(loggableTypes, "authAction")
 	}
@@ -166,7 +277,8 @@ func (a *app) runLogs(opts logsOptions) error {
 		if user == nil {
 			return fmt.Errorf("person not found")
 		}
-		payload["userIds"] = []string{user.ID}
+		userIDs = append(userIDs, user.ID)
+		payload["userIds"] = userIDs
 		targetIDs = append(targetIDs, user.ID)
 	}
 	if opts.app != "" {
@@ -226,7 +338,12 @@ func (a *app) runLogs(opts logsOptions) error {
 		payload["targetIds"] = targetIDs
 	}
 
-	if !s.state.Graph.HasOrgPermission(s.auth.UserID, "org_read_logs") {
+	authzParams := coreproc.LogsAuthzParams{
+		LoggableTypes: loggableTypes,
+		UserIDs:       userIDs,
+		TargetIDs:     targetIDs,
+	}
+	if !s.state.Graph.CanFetchLogs(s.auth.UserID, s.auth.OrgID, authzParams) {
 		return fmt.Errorf("You don't have permission to fetch the logs.")
 	}
 
@@ -288,38 +405,66 @@ func clonePayload(payload map[string]any) map[string]any {
 	return out
 }
 
-// parseLogTime mirrors lib's dateFromRelativeTime for the forms the CLI
-// documents: absolute date-times (RFC3339 / "YYYY-MM-DD HH:MM[:SS]") and
-// relative periods such as 120s, 2m, 1h, 1d. Invalid input is omitted, as in
-// the TS coerceDate.
+// parseLogTime mirrors dateFromRelativeTime in core/src/lib/utils/date.ts:
+// absolute date-times fall back to moment.utc parsing, and relative periods
+// accept decimals, plurals and case-insensitive units. Invalid input is
+// omitted, as in the TS coerceDate.
 func parseLogTime(value string) *int64 {
+	return parseLogTimeAt(value, time.Now())
+}
+
+func parseLogTimeAt(value string, now time.Time) *int64 {
 	value = strings.TrimSpace(value)
-	for _, layout := range []string{
-		time.RFC3339, "2006-01-02 15:04:05", "2006-01-02 15:04", "2006-01-02",
-	} {
-		if t, err := time.ParseInLocation(layout, value, time.Local); err == nil {
-			ms := t.UnixMilli()
-			return &ms
+	if value == "" {
+		return nil
+	}
+	beginPeriod := -1
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
+			beginPeriod = i
+			break
 		}
 	}
-	if len(value) > 1 {
-		unit := value[len(value)-1]
-		if n, err := strconv.Atoi(value[:len(value)-1]); err == nil {
-			var d time.Duration
-			switch unit {
-			case 's':
-				d = time.Duration(n) * time.Second
-			case 'm':
-				d = time.Duration(n) * time.Minute
-			case 'h':
-				d = time.Duration(n) * time.Hour
-			case 'd':
-				d = time.Duration(n) * 24 * time.Hour
-			}
-			if d != 0 {
-				ms := time.Now().Add(-d).UnixMilli()
-				return &ms
-			}
+	if beginPeriod < 0 {
+		return parseAbsoluteLogTime(value)
+	}
+	amount, err := strconv.ParseFloat(value[:beginPeriod], 64)
+	if err != nil || amount == 0 || math.IsNaN(amount) {
+		return parseAbsoluteLogTime(value)
+	}
+	base := now.UTC()
+	var t time.Time
+	switch strings.ToLower(value[beginPeriod:]) {
+	case "mo", "mon", "month", "months":
+		t = base.AddDate(0, -int(math.Round(amount)), 0)
+	case "d", "day", "days":
+		t = base.AddDate(0, 0, -int(math.Round(amount)))
+	case "h", "hr", "hour", "hours":
+		t = base.Add(-time.Duration(amount * float64(time.Hour)))
+	case "m", "min", "mins", "minute", "minutes":
+		t = base.Add(-time.Duration(amount * float64(time.Minute)))
+	case "s", "secs", "second", "seconds":
+		t = base.Add(-time.Duration(amount * float64(time.Second)))
+	default:
+		return parseAbsoluteLogTime(value)
+	}
+	ms := t.UnixMilli()
+	return &ms
+}
+
+// parseAbsoluteLogTime is the moment.utc fallback for non-relative input.
+func parseAbsoluteLogTime(value string) *int64 {
+	for _, layout := range []string{
+		time.RFC3339Nano, time.RFC3339,
+		"2006-01-02 15:04:05.000", "2006-01-02 15:04:05",
+		"2006-01-02T15:04:05", "2006-01-02 15:04",
+		"2006-01-02T15:04", "2006-01-02",
+		time.RFC1123Z, time.RFC1123, time.RFC822Z, time.RFC822,
+	} {
+		if t, err := time.Parse(layout, value); err == nil {
+			ms := t.UnixMilli()
+			return &ms
 		}
 	}
 	return nil

@@ -18,6 +18,7 @@ func (a *app) serversCommand() *cobra.Command {
 		Use:     "servers",
 		Aliases: []string{"server"},
 		Short:   "Commands to manage server ENVKEYs",
+		Args:    cobra.MaximumNArgs(1),
 		RunE:    func(*cobra.Command, []string) error { return a.runServersList("") },
 	}
 	cmd.AddCommand(&cobra.Command{
@@ -61,6 +62,7 @@ func (a *app) runServersList(appArg string) error {
 	if err != nil {
 		return err
 	}
+	appArg = s.defaultAppArg(appArg)
 	var app *coreproc.Obj
 	if appArg != "" {
 		app = s.state.Graph.App(appArg)
@@ -117,6 +119,7 @@ func (a *app) runServersCreate(appArg, environmentArg, branch, serverName string
 	if err != nil {
 		return err
 	}
+	appArg, environmentArg = s.defaultAppArg(appArg), s.defaultEnvArg(environmentArg)
 	userID := s.auth.UserID
 	graph := s.state.Graph
 

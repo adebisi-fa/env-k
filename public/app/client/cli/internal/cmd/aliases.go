@@ -27,6 +27,7 @@ func (a *app) showAliasCommand() *cobra.Command {
 	f := cmd.Flags()
 	f.StringArrayVarP(&branches, "branches", "b", nil, "branches to show")
 	f.StringArrayVarP(&a.showVars, "vars", "k", nil, "which variables to show")
+	f.StringArrayVar(&a.showVars, "keys", nil, "alias for --vars")
 	f.BoolVarP(&localOverride, "local-override", "l", false, "show local overrides for the current user")
 	f.BoolVar(&localOverrides, "local-overrides", false, "show local overrides for the current user")
 	f.StringVarP(&overrideForUser, "override-for-user", "u", "", "show local overrides for another user")

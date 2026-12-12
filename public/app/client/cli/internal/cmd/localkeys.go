@@ -17,6 +17,7 @@ func (a *app) localKeysCommand() *cobra.Command {
 		Use:     "local-keys",
 		Aliases: []string{"local-key"},
 		Short:   "Commands to manage local ENVKEYs",
+		Args:    cobra.MaximumNArgs(1),
 		RunE:    func(*cobra.Command, []string) error { return a.runLocalKeysList("") },
 	}
 	cmd.AddCommand(&cobra.Command{
@@ -63,6 +64,7 @@ func (a *app) runLocalKeysList(appArg string) error {
 	if err != nil {
 		return err
 	}
+	appArg = s.defaultAppArg(appArg)
 	var app *coreproc.Obj
 	if appArg != "" {
 		app = s.state.Graph.App(appArg)
@@ -120,6 +122,7 @@ func (a *app) runLocalKeysCreate(appArg, environmentArg, branch, keyName string,
 	if err != nil {
 		return err
 	}
+	appArg, environmentArg = s.defaultAppArg(appArg), s.defaultEnvArg(environmentArg)
 	userID := s.auth.UserID
 	graph := s.state.Graph
 

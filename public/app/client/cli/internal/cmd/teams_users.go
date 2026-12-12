@@ -15,11 +15,13 @@ func (a *app) usersCommand() *cobra.Command {
 		Use:     "users",
 		Aliases: []string{"user", "people", "person"},
 		Short:   "Manage people and invites",
+		Args:    cobra.NoArgs,
 		RunE:    func(*cobra.Command, []string) error { return a.runUsersList() },
 	}
 	cmd.AddCommand(&cobra.Command{
 		Use:   "list",
 		Short: "List people in the organization",
+		Args:  cobra.NoArgs,
 		RunE:  func(*cobra.Command, []string) error { return a.runUsersList() },
 	})
 	return cmd
@@ -75,11 +77,13 @@ func (a *app) teamsCommand() *cobra.Command {
 		Use:     "teams",
 		Aliases: []string{"team"},
 		Short:   "Manage teams and team access",
+		Args:    cobra.NoArgs,
 		RunE:    func(*cobra.Command, []string) error { return a.runTeamsList() },
 	}
 	cmd.AddCommand(&cobra.Command{
 		Use:   "list",
 		Short: "List teams",
+		Args:  cobra.NoArgs,
 		RunE:  func(*cobra.Command, []string) error { return a.runTeamsList() },
 	})
 	cmd.AddCommand(&cobra.Command{

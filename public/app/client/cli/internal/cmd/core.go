@@ -29,6 +29,7 @@ func (a *app) coreCommand() *cobra.Command {
 		Short: "Commands to manage the EnvKey core process",
 		// TS registers status as ["status", "$0"]: bare `envkey core` is a
 		// status check.
+		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error { return a.runCoreStatus() },
 	}
 	// Flag form of ENVK_CORE_AUTH_MODE (flag wins). Applies to the commands
@@ -39,6 +40,7 @@ func (a *app) coreCommand() *cobra.Command {
 	start := &cobra.Command{
 		Use:   "start",
 		Short: "Start the EnvKey core process.",
+		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			return a.runCoreStart(opts.inline, opts.authMode, opts.allowedOrigins)
 		},
@@ -47,6 +49,7 @@ func (a *app) coreCommand() *cobra.Command {
 	restart := &cobra.Command{
 		Use:   "restart",
 		Short: "Restart the EnvKey core process.",
+		Args:  cobra.NoArgs,
 		RunE:  func(*cobra.Command, []string) error { return a.runCoreRestart(opts.authMode, opts.allowedOrigins) },
 	}
 	serve := &cobra.Command{
@@ -55,6 +58,7 @@ func (a *app) coreCommand() *cobra.Command {
 		// yargs-parity surface clean).
 		Use:    "serve",
 		Hidden: true,
+		Args:   cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			origins, err := resolveAllowedOrigins(opts.allowedOrigins)
 			if err != nil {
@@ -71,10 +75,12 @@ func (a *app) coreCommand() *cobra.Command {
 	cmd.AddCommand(start, &cobra.Command{
 		Use:   "stop",
 		Short: "Stop the EnvKey local server process.",
+		Args:  cobra.NoArgs,
 		RunE:  func(*cobra.Command, []string) error { return a.runCoreStop() },
 	}, &cobra.Command{
 		Use:   "status",
 		Short: "Get EnvKey core process status",
+		Args:  cobra.NoArgs,
 		RunE:  func(*cobra.Command, []string) error { return a.runCoreStatus() },
 	}, restart, &cobra.Command{
 		// Fork addition (no TS counterpart): the pairing token a token-mode
@@ -83,6 +89,7 @@ func (a *app) coreCommand() *cobra.Command {
 		// never printed.
 		Use:   "token",
 		Short: "Print the local core-process pairing token (token-mode clients)",
+		Args:  cobra.NoArgs,
 		RunE:  func(*cobra.Command, []string) error { return a.runCoreToken() },
 	}, &cobra.Command{
 		// Fork addition (no TS counterpart): replace the pairing token with a
@@ -90,16 +97,19 @@ func (a *app) coreCommand() *cobra.Command {
 		// immediately (authenticators reload the secret per request).
 		Use:   "rotate-token",
 		Short: "Replace the core-process pairing token with a fresh one",
+		Args:  cobra.NoArgs,
 		RunE:  func(*cobra.Command, []string) error { return a.runCoreRotateToken() },
 	}, &cobra.Command{
 		// Fork addition (no TS counterpart): per-user service so the core runs
 		// without the desktop shell (systemd user unit / launchd LaunchAgent).
 		Use:   "install-service",
 		Short: "Install a per-user service that runs the core at boot/login",
+		Args:  cobra.NoArgs,
 		RunE:  func(*cobra.Command, []string) error { return a.runCoreInstallService(opts.authMode) },
 	}, &cobra.Command{
 		Use:   "uninstall-service",
 		Short: "Remove the per-user core service",
+		Args:  cobra.NoArgs,
 		RunE:  func(*cobra.Command, []string) error { return a.runCoreUninstallService() },
 	}, serve)
 	return cmd

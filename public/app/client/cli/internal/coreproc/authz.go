@@ -573,6 +573,73 @@ func (g Graph) userExists(userID string) bool {
 	return ok && (u.Type == TypeOrgUser || u.Type == TypeCliUser)
 }
 
+// LogsAuthzParams is the authorization-relevant subset of
+// Api.Net.ApiParamTypes["FetchLogs"].
+type LogsAuthzParams struct {
+	LoggableTypes []string
+	OrgIDs        []string
+	UserIDs       []string
+	DeviceIDs     []string
+	TargetIDs     []string
+}
+
+// CanFetchLogs mirrors authz.canFetchLogs
+// (core/src/lib/graph/authz/authorizers/logs.ts). Target-scoped users with
+// app_read_logs may read the logs for their environment parent; org-scoped
+// requests require org_read_logs.
+func (g Graph) CanFetchLogs(currentUserID, currentOrgID string, params LogsAuthzParams) bool {
+	user, ok := g[currentUserID]
+	if !ok || (user.Type != TypeOrgUser && user.Type != TypeCliUser) ||
+		user.DeactivatedAt != 0 || user.DeletedAt != 0 {
+		return false
+	}
+	role, ok := g[user.OrgRoleID]
+	if !ok || role.Type != TypeOrgRole {
+		return false
+	}
+	orgPerms := g.OrgPermissions(user.OrgRoleID)
+
+	if len(params.LoggableTypes) == 0 {
+		if len(params.OrgIDs) == 0 {
+			return orgPerms["self_hosted_read_host_logs"]
+		}
+		if len(params.OrgIDs) == 1 && params.OrgIDs[0] == currentOrgID {
+			return orgPerms["org_read_logs"]
+		}
+		return orgPerms["self_hosted_read_host_logs"]
+	}
+
+	if orgPerms["org_read_logs"] {
+		return true
+	}
+	if (len(params.UserIDs) > 0 || len(params.DeviceIDs) > 0) && len(params.TargetIDs) == 0 {
+		return false
+	}
+	if len(params.TargetIDs) > 0 {
+		for _, targetID := range params.TargetIDs {
+			target, ok := g[targetID]
+			if !ok {
+				base := strings.SplitN(targetID, "|", 2)[0]
+				target, ok = g[base]
+			}
+			if !ok {
+				return false
+			}
+			switch target.Type {
+			case TypeEnvironment:
+				return g.EnvParentPermissions(target.EnvParentID, currentUserID)["app_read_logs"]
+			case TypeBlock, TypeApp:
+				return g.EnvParentPermissions(targetID, currentUserID)["app_read_logs"]
+			case TypeCliUser, TypeOrgUser:
+				return false
+			default:
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // CanReadLocals mirrors authz.canReadLocals.
 func (g Graph) CanReadLocals(currentUserID, envParentID, localsUserID string) bool {
 	if !g.userExists(currentUserID) {

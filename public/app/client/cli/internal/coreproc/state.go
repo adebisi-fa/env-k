@@ -48,6 +48,7 @@ type Obj struct {
 	AppID                 string           `json:"appId"`
 	BlockID               string           `json:"blockId"`
 	EnvkeyShort           string           `json:"envkeyShort"`
+	EnvkeyIDPartHash      string           `json:"envkeyIdPartHash"`
 	UserID                string           `json:"userId"`
 	GroupID               string           `json:"groupId"`
 	UserGroupID           string           `json:"userGroupId"`

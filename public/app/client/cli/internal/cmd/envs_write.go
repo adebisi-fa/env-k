@@ -25,7 +25,10 @@ func (a *app) envsSetCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "set [app-or-block] [environment] [kv-pairs...]",
 		Short: "Add, edit, or delete environment variables",
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("message") {
+				flags.commit = true
+			}
 			return a.runEnvsSet(args, flags)
 		},
 	}
@@ -71,6 +74,10 @@ func (a *app) envsCommitCommand() *cobra.Command {
 	return cmd
 }
 
+var envsExportFormats = map[string]bool{
+	"json": true, "yaml": true, "env": true, "json-pretty": true,
+}
+
 func (a *app) envsExportCommand() *cobra.Command {
 	var format string
 	cmd := &cobra.Command{
@@ -78,6 +85,9 @@ func (a *app) envsExportCommand() *cobra.Command {
 		Short: "Export environment variables to a file",
 		Args:  cobra.MaximumNArgs(3),
 		RunE: func(_ *cobra.Command, args []string) error {
+			if !envsExportFormats[format] {
+				return fmt.Errorf("invalid export format %q (want json, yaml, env, or json-pretty)", format)
+			}
 			values := make([]string, 3)
 			copy(values, args)
 			return a.runEnvsExport(values[0], values[1], values[2], format)
@@ -117,6 +127,14 @@ func (a *app) envsSet(args []string, flags *envsSetFlags) error {
 		return fmt.Errorf("Create an app before setting config values.")
 	}
 
+	if len(args) == 0 {
+		if detected := s.defaultAppArg(""); detected != "" {
+			args = []string{detected}
+			if envID := s.defaultEnvArg(""); envID != "" {
+				args = append(args, envID)
+			}
+		}
+	}
 	appArg, envArg := "", ""
 	if len(args) > 0 {
 		appArg = args[0]
@@ -138,6 +156,7 @@ func (a *app) envsSet(args []string, flags *envsSetFlags) error {
 	for _, env := range g.EnvironmentsByEnvParentID()[envParent.ID] {
 		name := strings.ToLower(g.EnvName(env.ID))
 		environmentsByName[name] = append(environmentsByName[name], env)
+		environmentsByName[strings.ToLower(env.ID)] = append(environmentsByName[strings.ToLower(env.ID)], env)
 	}
 
 	var environment *coreproc.Obj
@@ -453,6 +472,7 @@ func (a *app) runEnvsExport(appArg, envArg, filePath, format string) error {
 	if err != nil {
 		return err
 	}
+	appArg, envArg = s.defaultAppArg(appArg), s.defaultEnvArg(envArg)
 	g := s.state.Graph
 	if len(g.Apps()) == 0 {
 		a.line("You don't have access to any apps. Apps can be created with envkey apps create.")
@@ -509,6 +529,7 @@ func (a *app) runEnvsImport(appArg, envArg, filePath string) error {
 	if err != nil {
 		return err
 	}
+	appArg, envArg = s.defaultAppArg(appArg), s.defaultEnvArg(envArg)
 	g := s.state.Graph
 	if len(g.AppsPassingEnvTest(s.auth.UserID)) == 0 {
 		a.line("You don't have access to any apps for which environments can be updated.")
@@ -541,7 +562,7 @@ func (a *app) runEnvsImport(appArg, envArg, filePath string) error {
 	if readErr != nil {
 		return fmt.Errorf("Failed reading environment file.%v", readErr)
 	}
-	parsed, ok := parseMultiFormat(string(text), "json", "env")
+	parsed, ok := parseMultiFormat(string(text), "json", "yaml", "env")
 	if !ok {
 		return fmt.Errorf("Failed parsing the environment file, or it is empty: %s", string(text))
 	}

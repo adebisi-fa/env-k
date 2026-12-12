@@ -15,20 +15,24 @@ func (a *app) rbacCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "rbac",
 		Short: "Manage role-based access control",
+		RunE:  func(cmd *cobra.Command, _ []string) error { return a.demandSubcommand(cmd) },
 	}
 	cmd.AddCommand(&cobra.Command{
 		Use:   "org-roles",
 		Short: "List organization user roles",
+		Args:  cobra.NoArgs,
 		RunE:  func(*cobra.Command, []string) error { return a.runRbacOrgRoles() },
 	})
 	cmd.AddCommand(&cobra.Command{
 		Use:   "app-roles",
 		Short: "List app roles",
+		Args:  cobra.NoArgs,
 		RunE:  func(*cobra.Command, []string) error { return a.runRbacAppRoles() },
 	})
 	cmd.AddCommand(&cobra.Command{
 		Use:   "environment-roles",
 		Short: "List environment roles",
+		Args:  cobra.NoArgs,
 		RunE:  func(*cobra.Command, []string) error { return a.runRbacEnvironmentRoles() },
 	})
 	return cmd

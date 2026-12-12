@@ -15,6 +15,7 @@ func (a *app) versionsCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "versions",
 		Short: "Commands to view or revert to previous versions",
+		Args:  cobra.MaximumNArgs(2),
 		RunE:  func(*cobra.Command, []string) error { return a.runVersionsList("", "", "", false, "", nil) },
 	}
 	var (
@@ -61,6 +62,8 @@ func (a *app) runVersionsList(appOrBlockArg, environmentArg, branch string, loca
 	if err != nil {
 		return err
 	}
+	appOrBlockArg = s.defaultAppArg(appOrBlockArg)
+	environmentArg = s.defaultEnvArg(environmentArg)
 	graph := s.state.Graph
 
 	// envParentsByName/ById are keyed exactly as lib/args.ts builds them

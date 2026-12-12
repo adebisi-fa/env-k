@@ -18,6 +18,7 @@ func (a *app) envsCommand() *cobra.Command {
 		Use:     "envs",
 		Aliases: []string{"environments"},
 		Short:   "View and manage environment variables",
+		Args:    cobra.MaximumNArgs(1),
 		RunE:    func(*cobra.Command, []string) error { return a.runEnvsList("") },
 	}
 	cmd.AddCommand(&cobra.Command{
@@ -41,15 +42,20 @@ func (a *app) envsCommand() *cobra.Command {
 	var showCmd = &cobra.Command{
 		Use:   "show [app-or-block] [environments...]",
 		Short: "Show environment variables",
-		Args:  cobra.MinimumNArgs(1),
+		Args:  cobra.ArbitraryArgs,
 		RunE: func(_ *cobra.Command, args []string) error {
-			appArg := args[0]
-			envArgs := args[1:]
+			appArg := ""
+			envArgs := []string{}
+			if len(args) > 0 {
+				appArg = args[0]
+				envArgs = args[1:]
+			}
 			return a.runEnvsShow(appArg, envArgs, branches, localOverride, overrideForUser)
 		},
 	}
 	showCmd.Flags().StringArrayVarP(&branches, "branches", "b", nil, "branches to show")
 	showCmd.Flags().StringArrayVarP(&a.showVars, "vars", "k", nil, "which variables to show")
+	showCmd.Flags().StringArrayVar(&a.showVars, "keys", nil, "alias for --vars")
 	showCmd.Flags().BoolVarP(&localOverride, "local-override", "l", false, "show local overrides for the current user")
 	showCmd.Flags().StringVarP(&overrideForUser, "override-for-user", "u", "", "show local overrides for another user")
 	cmd.AddCommand(showCmd)
@@ -66,6 +72,7 @@ func (a *app) runEnvsList(arg string) error {
 	if err != nil {
 		return err
 	}
+	arg = s.defaultAppArg(arg)
 	var envParent *coreproc.Obj
 	if arg != "" {
 		envParent = s.state.Graph.App(arg)
@@ -150,6 +157,7 @@ func (a *app) runEnvsShow(appArg string, envArgs, branchArgs []string, localOver
 	if localOverride || overrideForUser != "" {
 		return fmt.Errorf("envs show --local-override/--override-for-user is not supported in this build (port pending)")
 	}
+	appArg = s.defaultAppArg(appArg)
 	envParent := s.state.Graph.App(appArg)
 	if envParent == nil {
 		envParent = s.state.Graph.Block(appArg)

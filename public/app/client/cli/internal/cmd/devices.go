@@ -16,6 +16,7 @@ func (a *app) devicesCommand() *cobra.Command {
 		Use:     "devices",
 		Aliases: []string{"device"},
 		Short:   "Manage device access",
+		Args:    cobra.MaximumNArgs(1),
 		RunE:    func(*cobra.Command, []string) error { return a.runDevicesList("", false) },
 	}
 	var mine bool

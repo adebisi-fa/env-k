@@ -27,7 +27,7 @@ func (a *app) initCommand() *cobra.Command {
 }
 
 func (a *app) runInit(appArg string) error {
-	s, err := a.initCore(true)
+	s, err := a.initCoreForced(true)
 	if err != nil {
 		return err
 	}

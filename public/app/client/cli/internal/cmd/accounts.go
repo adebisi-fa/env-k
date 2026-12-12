@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -16,6 +17,7 @@ func (a *app) accountsCommand() *cobra.Command {
 		Use:     "accounts",
 		Aliases: []string{"account"},
 		Short:   "List and manage the EnvKey accounts stored on this device",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.runAccountsList()
 		},
@@ -24,11 +26,13 @@ func (a *app) accountsCommand() *cobra.Command {
 		Use:     "list",
 		Aliases: []string{"ls"},
 		Short:   "List the EnvKey accounts stored on this device",
+		Args:    cobra.NoArgs,
 		RunE:    func(*cobra.Command, []string) error { return a.runAccountsList() },
 	})
 	cmd.AddCommand(&cobra.Command{
 		Use:   "device-settings",
 		Short: "View your device's settings (passphrase, lockouts, default name, etc.)",
+		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			s, err := a.initCore(false)
 			if err != nil {
@@ -124,9 +128,16 @@ func (a *app) listAccounts(st *coreproc.State) {
 		id   string
 		auth coreproc.Auth
 	}
-	accounts := make([]pair, 0, len(st.OrgUserAccounts))
+	accounts := make([]pair, 0, len(st.OrgUserAccounts)+len(st.PendingSelfHosted))
 	for id, auth := range st.OrgUserAccounts {
 		accounts = append(accounts, pair{id, auth})
+	}
+	for i, raw := range st.PendingSelfHosted {
+		var auth coreproc.Auth
+		if json.Unmarshal(raw, &auth) != nil {
+			continue
+		}
+		accounts = append(accounts, pair{fmt.Sprintf("pendingSelfHostedDeployment-%d", i), auth})
 	}
 	sort.SliceStable(accounts, func(i, j int) bool {
 		return accounts[i].auth.OrgName < accounts[j].auth.OrgName
@@ -146,9 +157,12 @@ func (a *app) listAccounts(st *coreproc.State) {
 }
 
 func (a *app) printAccount(st *coreproc.State, id string, acct coreproc.Auth, isDefault bool) {
+	pending := acct.Type == "pendingSelfHostedDeployment"
 	signedIn := acct.Token != ""
 	authStatus := " Signed out"
-	if signedIn {
+	if pending {
+		authStatus = "Pending"
+	} else if signedIn {
 		authStatus = "Signed in"
 	}
 	provider := acct.Provider

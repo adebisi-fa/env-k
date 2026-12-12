@@ -14,6 +14,7 @@ func (a *app) branchCommand() *cobra.Command {
 		Use:     "branch",
 		Aliases: []string{"branches"},
 		Short:   "Manage environment branches",
+		Args:    cobra.MaximumNArgs(2),
 		RunE:    func(*cobra.Command, []string) error { return a.runBranchList("", "") },
 	}
 	cmd.AddCommand(&cobra.Command{
@@ -79,6 +80,10 @@ func (a *app) runBranchList(appArg, parentArg string) error {
 	s, err := a.initCore(true)
 	if err != nil {
 		return err
+	}
+	appArg = s.defaultAppArg(appArg)
+	if parentArg == "" {
+		parentArg = strings.ToLower(s.defaultEnvArg(""))
 	}
 	g := s.state.Graph
 	var envParent *coreproc.Obj

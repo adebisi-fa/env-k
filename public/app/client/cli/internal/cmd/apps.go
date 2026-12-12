@@ -17,12 +17,14 @@ func (a *app) appsCommand() *cobra.Command {
 		Use:     "apps",
 		Aliases: []string{"app"},
 		Short:   "List and manage apps",
+		Args:    cobra.NoArgs,
 		RunE:    func(*cobra.Command, []string) error { return a.runAppsList() },
 	}
 	cmd.AddCommand(&cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ls"},
 		Short:   "List permitted apps",
+		Args:    cobra.NoArgs,
 		RunE:    func(*cobra.Command, []string) error { return a.runAppsList() },
 	})
 	var collaboratorsCmd = &cobra.Command{
@@ -132,6 +134,7 @@ func (a *app) runAppsGrantAccess(appArg, person, appRoleArg string) error {
 	if err != nil {
 		return err
 	}
+	appArg = s.defaultAppArg(appArg)
 	g := s.state.Graph
 
 	var appRole *coreproc.Obj
@@ -311,6 +314,7 @@ func (a *app) runAppsCollaborators(appArg string) error {
 	if err != nil {
 		return err
 	}
+	appArg = s.defaultAppArg(appArg)
 	var app *coreproc.Obj
 	if appArg != "" {
 		app = s.state.Graph.App(appArg)

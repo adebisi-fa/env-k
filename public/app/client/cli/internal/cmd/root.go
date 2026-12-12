@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/envkey/envkey/public/app/client/cli/internal/cliout"
 	"github.com/envkey/envkey/public/app/client/cli/internal/coreproc"
@@ -46,16 +47,19 @@ type app struct {
 	cliEnvkey  string
 	account    string
 	org        string
+	verbose    bool
 
 	// command-specific flags
 	showVars []string
 
-	mode *cliout.Mode
+	detected *detectedProject
+	mode     *cliout.Mode
 }
 
 // Run executes the CLI with args and returns its exit code.
 func Run(opts Options, args []string) int {
 	a := newApp(opts)
+	a.initAutoMode(args)
 	a.root.SetArgs(args)
 	if err := a.root.Execute(); err != nil {
 		if a.mode != nil && a.mode.IsAuto() {
@@ -70,6 +74,27 @@ func Run(opts Options, args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// initAutoMode sets console mode before Cobra parses, so unknown-flag errors
+// are emitted as JSON in --json/--json-pretty/CLI-key mode like yargs failFn.
+func (a *app) initAutoMode(args []string) {
+	pretty := false
+	path := ""
+	for i, arg := range args {
+		switch {
+		case arg == "--json":
+			a.jsonOut = true
+		case arg == "--json-pretty":
+			pretty = true
+		case arg == "--json-path" && i+1 < len(args):
+			path = args[i+1]
+		case strings.HasPrefix(arg, "--json-path="):
+			path = strings.TrimPrefix(arg, "--json-path=")
+		}
+	}
+	enabled := a.jsonOut || pretty || os.Getenv("CLI_ENVKEY") != ""
+	a.mode = cliout.New(a.out, enabled, pretty, path)
 }
 
 func newApp(opts Options) *app {
@@ -92,7 +117,7 @@ func (a *app) buildRoot() {
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return cmd.Help()
+			return a.demandSubcommand(cmd)
 		},
 		PersistentPreRunE: func(*cobra.Command, []string) error {
 			// console_io.ts auto-mode detection: --json, --json-pretty,
@@ -121,6 +146,7 @@ func (a *app) buildRoot() {
 	root.PersistentFlags().StringVar(&a.cliEnvkey, "cli-envkey", "", "Not supported in this build: CLI-key authentication is not ported (errors if set)")
 	root.PersistentFlags().StringVar(&a.account, "account", "", "Your EnvKey account's email")
 	root.PersistentFlags().StringVar(&a.org, "org", "", "Name of organization (if you belong to more than one with the same email)")
+	root.PersistentFlags().BoolVar(&a.verbose, "verbose", false, "Some commands show additional output")
 
 	root.SetOut(a.out)
 	root.SetErr(a.err)
@@ -154,4 +180,13 @@ func (a *app) buildRoot() {
 	root.AddCommand(a.archivesCommand())
 	root.AddCommand(a.orgCommand())
 	a.root = root
+}
+
+// demandSubcommand mirrors yargs demandCommand: a bare group prints help (or
+// a JSON error in auto mode) and exits non-zero.
+func (a *app) demandSubcommand(cmd *cobra.Command) error {
+	if !a.auto() {
+		_ = cmd.Help()
+	}
+	return errors.New("Not enough non-option arguments: got 0, need at least 1")
 }

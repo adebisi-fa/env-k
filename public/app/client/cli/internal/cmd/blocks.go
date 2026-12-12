@@ -24,6 +24,7 @@ func (a *app) blocksCommand() *cobra.Command {
 		Use:     "blocks",
 		Aliases: []string{"block"},
 		Short:   "Manage reusable config blocks",
+		Args:    cobra.MaximumNArgs(1),
 		RunE:    func(*cobra.Command, []string) error { return errBlocksListOracle },
 	}
 	var connected, unconnected, all bool

@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/envkey/envkey/public/app/client/cli/internal/coreproc"
@@ -20,6 +21,23 @@ type session struct {
 	state     *coreproc.State
 	auth      *coreproc.Auth
 	accountID string
+	detected  *detectedProject
+}
+
+// defaultAppArg applies the detected app when the command omitted one.
+func (s *session) defaultAppArg(arg string) string {
+	if arg == "" && s.detected != nil {
+		return s.detected.AppID
+	}
+	return arg
+}
+
+// defaultEnvArg applies the detected environment when omitted.
+func (s *session) defaultEnvArg(arg string) string {
+	if arg == "" && s.detected != nil {
+		return s.detected.EnvironmentID
+	}
+	return arg
 }
 
 // initCore mirrors lib/core.ts initCore for the read commands: start the core
@@ -28,6 +46,16 @@ type session struct {
 // core from initCore; the Go CLI does the same in production. Tests/embeddings
 // that inject CoreURL or ConfigDir own their core server, so they never spawn.
 func (a *app) initCore(requireAuth bool) (*session, error) {
+	return a.initCoreMode(requireAuth, false)
+}
+
+// initCoreForced mirrors initCore(argv, true, true): skip the default-account
+// shortcuts so a multi-account device must choose explicitly (auto mode fails).
+func (a *app) initCoreForced(requireAuth bool) (*session, error) {
+	return a.initCoreMode(requireAuth, true)
+}
+
+func (a *app) initCoreMode(requireAuth, forceChooseAccount bool) (*session, error) {
 	if a.opts.CoreURL == "" && a.opts.ConfigDir == "" {
 		mode, err := a.resolveAuthMode("")
 		if err != nil {
@@ -62,12 +90,21 @@ func (a *app) initCore(requireAuth bool) (*session, error) {
 	if st.Locked {
 		return nil, errLocked
 	}
-	s := &session{client: client, state: st}
+	if a.detected == nil {
+		if cwd, err := os.Getwd(); err == nil {
+			a.detected = detectProject(st, cwd)
+		}
+	}
+	s := &session{client: client, state: st, detected: a.detected}
 	if !requireAuth {
 		return s, nil
 	}
 
-	auth, err := selectAccount(st, a.account, a.org)
+	account := a.account
+	if account == "" && a.org == "" && a.detected != nil && a.detected.AccountID != "" {
+		account = a.detected.AccountID
+	}
+	auth, err := selectAccountMode(st, account, a.org, forceChooseAccount)
 	if err != nil {
 		return nil, err
 	}
@@ -92,6 +129,7 @@ func (a *app) initCore(requireAuth bool) (*session, error) {
 	s.state = st
 	s.auth = auth
 	s.accountID = auth.UserID
+	s.detected = a.detected
 	return s, nil
 }
 
@@ -99,6 +137,16 @@ func (a *app) initCore(requireAuth bool) (*session, error) {
 // --account (disambiguated by --org), defaultAccountId, the only signed-in
 // account, then the only stored account.
 func selectAccount(st *coreproc.State, account, org string) (*coreproc.Auth, error) {
+	return selectAccountMode(st, account, org, false)
+}
+
+// selectAccountForced mirrors authenticate(..., forceChooseAccount): the
+// default account and single-signed-in shortcuts are skipped.
+func selectAccountForced(st *coreproc.State, account, org string) (*coreproc.Auth, error) {
+	return selectAccountMode(st, account, org, true)
+}
+
+func selectAccountMode(st *coreproc.State, account, org string, forceChooseAccount bool) (*coreproc.Auth, error) {
 	accounts := make([]coreproc.Auth, 0, len(st.OrgUserAccounts))
 	for _, a := range st.OrgUserAccounts {
 		accounts = append(accounts, a)
@@ -133,7 +181,7 @@ func selectAccount(st *coreproc.State, account, org string) (*coreproc.Auth, err
 		default:
 			return nil, fmt.Errorf("no account matching %q on this device", account)
 		}
-	} else if st.DefaultAccountID != "" {
+	} else if st.DefaultAccountID != "" && !forceChooseAccount {
 		if a, ok := st.OrgUserAccounts[st.DefaultAccountID]; ok {
 			chosen = &a
 		}
@@ -146,7 +194,7 @@ func selectAccount(st *coreproc.State, account, org string) (*coreproc.Auth, err
 			}
 		}
 		switch {
-		case len(signedIn) == 1:
+		case len(signedIn) == 1 && !forceChooseAccount:
 			chosen = &signedIn[0]
 		case len(accounts) == 1:
 			chosen = &accounts[0]

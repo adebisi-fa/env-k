@@ -17,6 +17,7 @@ func (a *app) archivesCommand() *cobra.Command {
 		Use:     "archives",
 		Aliases: []string{"archive"},
 		Short:   "Export and import org archives",
+		RunE:    func(cmd *cobra.Command, _ []string) error { return a.demandSubcommand(cmd) },
 	}
 	cmd.AddCommand(&cobra.Command{
 		Use:   "export [dir]",

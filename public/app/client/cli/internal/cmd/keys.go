@@ -18,11 +18,13 @@ func (a *app) cliKeysCommand() *cobra.Command {
 		Use:     "cli-keys",
 		Aliases: []string{"cli-key"},
 		Short:   "Commands to manage CLI keys for automation",
+		Args:    cobra.NoArgs,
 		RunE:    func(*cobra.Command, []string) error { return a.runCliKeysList() },
 	}
 	cmd.AddCommand(&cobra.Command{
 		Use:   "list",
 		Short: "List CLI keys",
+		Args:  cobra.NoArgs,
 		RunE:  func(*cobra.Command, []string) error { return a.runCliKeysList() },
 	})
 	cmd.AddCommand(&cobra.Command{
@@ -53,7 +55,7 @@ func (a *app) runCliKeysList() error {
 	}
 	cliUsers := []coreproc.Obj{}
 	for _, u := range s.state.Graph.CliUsersSortedByName() {
-		if u.DeactivatedAt != 0 {
+		if u.DeactivatedAt != 0 || u.DeletedAt != 0 {
 			continue
 		}
 		cliUsers = append(cliUsers, u)

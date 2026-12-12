@@ -15,10 +15,12 @@ func (a *app) orgCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "org",
 		Short: "View and manage organization settings",
+		RunE:  func(cmd *cobra.Command, _ []string) error { return a.demandSubcommand(cmd) },
 	}
 	cmd.AddCommand(&cobra.Command{
 		Use:   "settings",
 		Short: "View this organization's settings",
+		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			s, err := a.initCore(true)
 			if err != nil {
