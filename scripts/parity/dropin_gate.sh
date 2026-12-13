@@ -289,7 +289,7 @@ for _ in $(seq 1 50); do
   docker exec "$CONTAINER" curl -fsS "$BASE_URL/install.sh" >/dev/null 2>&1 && break
   sleep 0.2
 done
-docker exec "$CONTAINER" sh -c "curl -fsSL $BASE_URL/install.sh | ENVKEY_CLI_BASE_URL=$BASE_URL ENVKEY_CLI_VERSION_URL=$BASE_URL/cli-version.txt bash" \
+docker exec "$CONTAINER" sh -c "curl -fsSL $BASE_URL/install.sh | ENVKEY_CLI_BASE_URL=$BASE_URL ENVKEY_CLI_VERSION_URL=$BASE_URL/cli-version.txt ENVKEY_CLI_INSTALL_DIR=/usr/local/bin bash" \
   >"$OUT/install.log" 2>&1 || { tail -30 "$OUT/install.log" >&2; die "installer failed"; }
 
 echo "dropin_gate: asserting the installed executables"
