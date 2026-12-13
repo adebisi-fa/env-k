@@ -39,6 +39,7 @@ export default defineConfig({
             { label: 'Clients', link: '/install/clients/' },
             { label: 'Protect your own app', link: '/guides/solo-developer/' },
             { label: 'Team workflow', link: '/guides/team-workflow/' },
+            { label: 'Migrate with an AI agent', link: '/guides/ai-agents/' },
           ],
         },
         {

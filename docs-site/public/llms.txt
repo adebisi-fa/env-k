@@ -1,0 +1,147 @@
+# envk
+
+> End-to-end encrypted environment variable management (self-hosted fork of EnvKey).
+> This file is for AI agents: how to migrate existing environment variables into envk
+> without exposing secret values.
+
+## Using This File
+
+- Commands work with `envk` or its alias `envkey`.
+- Add `--json` to any command for machine-readable output: `{"ok":true,...}` on success,
+  `{"ok":false,"error":"..."}` on stdout with exit 1.
+- Prompts only work on an interactive terminal. In an agent session (non-TTY stdin),
+  always use `--json` and pass every positional explicitly, or the command fails with
+  `Missing required arguments or flags`.
+
+## Golden Rules for Secrets
+
+1. Never print, cat, echo, or `printenv` secret values. Anything that reaches your
+   transcript counts as exposed.
+2. Never pass a secret as a command-line argument (`envs set KEY=<secret>` puts the
+   value in the transcript and shell history). Use file-based import instead.
+3. Move values only through files and redirects. `envk envs import` reads the file
+   itself; the values never enter your context.
+4. Verify by key names only, never by values.
+5. Delete any temp file you created once the import is committed.
+
+## Preflight
+
+```bash
+envk whoami --json    # expect {"ok":true,...,"signedIn":true}
+envk core status      # commands auto-start the core; headless: envk core start
+envk apps list --json
+envk envs ls <app> --json
+```
+
+- Authentication: a signed-in user account, or a CLI key via `--cli-envkey` /
+  `CLI_ENVKEY` (takes precedence over accounts; conflicts with `--account`/`--org`).
+  Sign-in itself needs a human (tokens and passphrases are prompted on a terminal).
+- The target app and environment must already exist. `envs set`/`envs import` edit
+  existing environments only; create new top-level environments in the web/desktop
+  UI. `envk init <app>` attaches an existing app to a directory, and can create a
+  new app with its initial environments.
+
+## Migration Runbook
+
+### From a `.env` file in the repo
+
+```bash
+# 1. Inventory key names only (values are never printed)
+grep -oE '^[A-Za-z_][A-Za-z0-9_]*' .env | sort
+
+# 2. Import — envk reads the file; values never enter your context.
+#    Accepted formats: .env, JSON, YAML. Takes a file path, not stdin.
+envk envs import <app> <env> ./.env
+
+# 3. Commit (in a non-TTY agent session, --json is required to commit)
+envk envs commit <app> <env> --message "migrate from .env" --json
+```
+
+### From the process environment (dotenvx, fnox, direnv, Doppler, vault CLIs)
+
+Every secrets tool exposes values either as a dotenv/JSON file or by injecting them
+into a child process (`dotenvx run --`, `fnox exec --`). The canonical extraction is
+jq's `$ENV`: it reads the child environment directly, escapes any value (including
+multi-line PEM keys), and only key names ever appear in your transcript.
+
+```bash
+# Replace the key list with the names being migrated (names are not secrets).
+tmp=$(mktemp --suffix=.json)
+jq -n '$ENV | {DATABASE_URL, STRIPE_SECRET_KEY, REDIS_URL}
+  | with_entries(select(.value != null))' > "$tmp"
+envk envs import <app> <env> "$tmp"
+envk envs commit <app> <env> --message "migrate from process env" --json
+rm -f "$tmp"
+```
+
+Per source:
+
+| source | extraction |
+|---|---|
+| plaintext `.env` file | none — `envk envs import <app> <env> ./.env` |
+| dotenvx (encrypted `.env`) | `dotenvx run -- jq -n '$ENV \| {...}' > "$tmp"` (add `-f .env.production` per env file) |
+| fnox | `fnox exec -- jq -n '$ENV \| {...}' > "$tmp"`; or `fnox export -o "$tmp"` (plaintext file — delete after) |
+| direnv, shell exports, CI env | the plain `jq -n '$ENV \| {...}' > "$tmp"` above |
+
+Inventory names first (`fnox list`, `env | cut -d= -f1`) — names are safe to print,
+values are not. Never run a bare `env` or `printenv`.
+
+Do not use `env | grep '^(KEY1|KEY2)=' > tmp` as a shortcut: it truncates multi-line
+values (PEM keys) silently. The jq form is safe for any value.
+
+### From an envkey/envk export file
+
+`envk envs export <app> <env> out.json --format json` writes a file that
+`envs import` round-trips (formats: `json`, `yaml`, `env`).
+
+## Verify Without Exposing Values
+
+`envs import` already prints the imported key names. For a full audit, list key
+names only:
+
+```bash
+envk envs show <app> <env> --json \
+  | jq -r '.envs | to_entries[].value.variables | keys[]' | sort
+```
+
+Compare against the step-1 inventory. Never print `.envs[].value.variables`
+itself — it contains the values.
+
+## Runtime Cutover
+
+After the commit, replace `.env` loading with injection:
+
+```bash
+envk-source -- <your-command>    # alias: envkey-source
+```
+
+Then delete the `.env` file and unset any exported variables.
+
+## Command Reference (migration-relevant)
+
+| task | command |
+|---|---|
+| identity | `envk whoami --json` |
+| list apps / envs | `envk apps list --json`, `envk envs ls <app> --json` |
+| show config | `envk envs show <app> <env> --json` |
+| stage a change (non-secrets only) | `envk envs set <app> <env> KEY=value` |
+| import a file | `envk envs import <app> <env> <file>` |
+| export a file | `envk envs export <app> <env> <file> --format json` |
+| commit pending changes | `envk envs commit <app> <env> --message "..." --json` |
+| version history / revert | `envk versions list <app> <env> --json`, `envk versions revert ...` |
+| attach or create app in directory | `envk init <app>` |
+| run with envs injected | `envk-source -- <command>` |
+
+## Known Limits (this release)
+
+- `envs import` does not read stdin; write a temp file instead.
+- New top-level environments are created in the web/desktop UI, not the CLI.
+- Fork-unsupported (explicit errors): `hosts destroy`, `core report-error`,
+  pending self-hosted deployment sign-in.
+
+## Links
+
+- README: https://github.com/adebisi-fa/env-k (install, CLI overview)
+- CLI engineering record: public/app/client/cli/README.md
+- Core process API: docs/core-process-api.md
+- Docs site: https://env-k.dev

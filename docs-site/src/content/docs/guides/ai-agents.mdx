@@ -1,0 +1,58 @@
+---
+title: Migrate with an AI agent
+description: Hand the migration of a project's environment variables into envk to an AI agent, safely — the agent reads /llms.txt and never sees a secret value.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import Wordmark from '../../../components/Wordmark.astro';
+
+You can run the whole migration from an AI coding agent — Claude Code, Codex,
+or any agent that can fetch a URL and run shell commands. <Wordmark /> publishes
+[llms.txt](/llms.txt), a runbook written for agents: how to move a project's
+environment variables into envk **without a secret value ever entering the
+agent's transcript**.
+
+Paste this prompt into your agent:
+
+```text
+Migrate this project's environment variables into envk.
+
+Start by fetching https://env-k.dev/llms.txt and follow it exactly — it is the
+authoritative runbook. The core rule: secret values must never appear in your
+transcript. Move values only through files and redirects; print key names only.
+
+Steps:
+1. Preflight: `envk whoami --json` must report "signedIn":true. If the CLI is
+   missing, install it: curl -fsSL https://env-k.dev/cli/install.sh | bash
+2. Inventory the key NAMES only (names are not secrets) from .env, dotenvx,
+   fnox, or the process environment — llms.txt has a per-source table.
+3. Ask me which envk app and environment to target; list options with
+   `envk apps list --json` and `envk envs ls <app> --json`.
+4. Extract values to a temp file with the jq $ENV form from llms.txt (never
+   printenv), import with `envk envs import <app> <env> <file>`, then commit:
+   `envk envs commit <app> <env> --message "migrate from <source>" --json`.
+5. Verify by key names only, delete the temp file, switch the run command to
+   `envk-source -- <command>`, and remove the old .env file.
+```
+
+## What the agent follows
+
+[llms.txt](/llms.txt) is the machine-readable companion to these docs. It tells
+the agent:
+
+- **Golden rules** — never `cat`/`printenv` values, never pass a secret as a
+  command-line argument, move values only through files and redirects, verify
+  by key names only.
+- **Runbooks** — plain `.env` files import directly (`envk envs import` accepts
+  `.env`, JSON, and YAML); dotenvx, fnox, direnv, and vault CLIs are extracted
+  through a child process with a `jq $ENV` filter that handles multi-line
+  values like PEM keys.
+- **Machine mode** — every command takes `--json` for parseable output, and the
+  non-TTY rules that go with it.
+- **Verification** — compare imported key names against the inventory without
+  ever printing a value.
+
+<Aside type="caution">
+The agent still needs a way in: a signed-in `envk` device or a CLI key. Sign-in
+itself is interactive by design — tokens and passphrases stay a human step.
+</Aside>
