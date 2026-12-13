@@ -90,3 +90,8 @@ web-dist/
 
 # local compose env (copy .env.example)
 deploy/docker/.env
+# CocoIndex Code (ccc)
+/.cocoindex_code/
+
+# local analysis reports
+/envkey-optimization-report-2026-12-10.md
