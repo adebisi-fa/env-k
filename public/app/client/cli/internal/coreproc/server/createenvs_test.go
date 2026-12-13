@@ -106,6 +106,50 @@ func TestCommitEnvsInitEnvs(t *testing.T) {
 	}
 }
 
+// TestCommitEnvsInitEnvsRepairsMissingChangesetKey: a reused environment that
+// already has config keys but no changeset key is initialized instead of
+// failing the commit (org import reuses base environments).
+func TestCommitEnvsInitEnvsRepairsMissingChangesetKey(t *testing.T) {
+	f := ownerFixture(t)
+	graph := f.store.accountState(testUserID)["graph"].(map[string]any)
+	graph["block-1"] = map[string]any{
+		"type": "block", "id": "block-1", "name": "Shared",
+		"envsOrLocalsUpdatedAt": 100, "localsUpdatedAtByUserId": map[string]any{},
+	}
+	graph["benv-1"] = map[string]any{
+		"type": "environment", "id": "benv-1", "envParentId": "block-1",
+		"environmentRoleId": "env-role-1",
+	}
+	acct := f.store.accountState(testUserID)
+	envs := asMap(acct["envs"])
+	if envs == nil {
+		envs = map[string]any{}
+		acct["envs"] = envs
+	}
+	for _, part := range []string{"env", "meta", "inherits"} {
+		envs[envComposite("benv-1", part)] = map[string]any{
+			"key": "existing-" + part + "-key", "env": map[string]any{},
+		}
+	}
+	// No changeset key for benv-1.
+	f.api.perAction = map[string]map[string]any{
+		"envkey/api/UPDATE_ENVS": {"graphUpdatedAt": json.Number("180"), "diffs": []any{}},
+	}
+
+	if err := f.store.commitEnvs(testUserID, map[string]any{
+		"pendingEnvironmentIds": []any{"benv-1"}, "initEnvs": true,
+	}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	if asString(asMap(asMap(acct["changesets"])["benv-1"])["key"]) == "" {
+		t.Fatal("initEnvs must repair the missing changeset key")
+	}
+	// Existing config keys are reused, not regenerated.
+	if got := asString(f.store.envEntry(testUserID, envComposite("benv-1", "env"))["key"]); got != "existing-env-key" {
+		t.Fatalf("env key = %q, want existing-env-key", got)
+	}
+}
+
 // TestCreateBlockInitializesEnvs: CREATE_BLOCK then COMMIT_ENVS initEnvs for
 // the block's environments.
 func TestCreateBlockInitializesEnvs(t *testing.T) {

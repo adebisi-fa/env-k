@@ -193,9 +193,15 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 		envEntry := s.envEntry(accountID, envComposite(envID, "env"))
 		metaEntry := s.envEntry(accountID, envComposite(envID, "meta"))
 		inheritsEntry := s.envEntry(accountID, envComposite(envID, "inherits"))
-		if initEnvs && envEntry == nil {
-			initIDs = append(initIDs, envID)
-			continue
+		if initEnvs {
+			// initEnvs initializes any requested environment whose config or
+			// changeset key is missing (reused base envs included), matching
+			// envParamsForEnvironments({initEnvs:true}).
+			changesetKey := asString(asMap(asMap(acct["changesets"])[envID])["key"])
+			if envEntry == nil || changesetKey == "" {
+				initIDs = append(initIDs, envID)
+				continue
+			}
 		}
 		if envEntry == nil || metaEntry == nil || inheritsEntry == nil {
 			return fmt.Errorf("environment %s is not fetched (envs need fetch)", envID)
