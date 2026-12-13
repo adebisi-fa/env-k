@@ -23,8 +23,9 @@ intentional unless the source comparison shows an accidental gap.
   unported `DEPLOY_SELF_HOSTED` flow
   ([port tasks](../openspec/changes/archive/2026-12-09-port-cli-to-go/tasks.md)).
 - **Additional core action:** `AUTHENTICATE_CLI_KEY` is ported and stores
-  verified CLI-key auth in `cliKeyAccounts`. The shipped CLI still rejects
-  `--cli-envkey` before dispatch, so this remains outside the frozen corpus.
+  verified CLI-key auth in `cliKeyAccounts`; the shipped CLI accepts
+  `--cli-envkey`/`CLI_ENVKEY` through it. This path stays outside the frozen
+  corpus, which runs with a user account.
 - **Published artifacts:** VERIFIED — `cli-v2.8.3`, `server-v2.5.0`, and
   `web-ui-v1.0.8` are published. The CLI release has a successful workflow run
   and four signed target pairs.
@@ -69,7 +70,7 @@ Medium rows below were fixed with regression tests in
 | **Medium** | `public/app/client/cli/internal/coreproc/server/initenvs.go:147-160,192-305` | `public/app/client/core_process/src/lib/envs/params.ts:441-483` | Optimized empty initialization omits required plaintext empty blobs and does not apply TS empty-value validation. New empty environments can produce incomplete wire state. |
 | **Medium** | `public/app/client/cli/internal/coreproc/server/actions.go:682-690` | `public/app/client/core_process/src/handlers/envs.ts:85-102` | `UPDATE_ENTRY_VAL` does not reject circular inheritance. Go can persist an inheritance loop that TS ignores. |
 | **Medium** | `public/app/client/cli/internal/coreproc/server/commit.go:139-157` | `public/app/client/core_process/src/handlers/envs.ts:419-430` | An explicit empty `pendingEnvironmentIds` list is treated as “all pending” by Go. TS distinguishes an empty selection from an omitted selection. |
-| **Medium** | `public/app/client/cli/internal/coreproc/server/clikeyauth.go`; registration in `actions.go` | `public/app/client/core_process/src/handlers/cli_users.ts:155-279` | Go authenticates a CLI key, verifies its keypair and trusted root, and stores the account in `cliKeyAccounts`. The shipped CLI still rejects `--cli-envkey` before dispatch, but the core action is available to other callers. |
+| **Medium** | `public/app/client/cli/internal/coreproc/server/clikeyauth.go`; registration in `actions.go` | `public/app/client/core_process/src/handlers/cli_users.ts:155-279` | Go authenticates a CLI key, verifies its keypair and trusted root, and stores the account in `cliKeyAccounts`. The CLI now accepts `--cli-envkey`/`CLI_ENVKEY` through this action; the path stays outside the frozen corpus. |
 
 ## Deliberate exclusions
 
@@ -79,11 +80,12 @@ The following are not counted as accidental parity gaps:
   flow is not ported.
 - `LOAD_V1_UPGRADE` and `LOAD_V1_UPGRADE_INVITE`, because they belong to the
   unused v1 migration client and are not dispatched by this fork.
-- CLI-key authentication at the CLI surface, because this build rejects it
-  before dispatch. The separate missing core action remains listed above.
-- Interactive prompts, local overrides, unported command aliases, the frozen
-  `blocks list` crash contract, and the community `teams create` API gap, as documented in the
-  [CLI README](../public/app/client/cli/README.md#unported-in-this-release).
+- CLI-key authentication, interactive prompts, local overrides, the command
+  aliases, and the missing command groups were ported after this audit (see the
+  `complete-cli-port` change); they are no longer deliberate exclusions.
+- The frozen `blocks list` crash contract and the community `teams create` API
+  gap remain as documented in the
+  [CLI README](../public/app/client/cli/README.md#command-surface).
 
 ## CLI command findings outside the frozen corpus
 

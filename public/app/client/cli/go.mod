@@ -10,6 +10,7 @@ require (
 	github.com/spf13/cobra v1.1.3
 	github.com/zalando/go-keyring v0.2.6
 	golang.org/x/crypto v0.0.0-20210513164829-c07d793c2f9a
+	golang.org/x/term v0.0.0-20210220032956-6a3ed077a48d
 )
 
 require (

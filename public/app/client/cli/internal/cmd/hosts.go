@@ -21,6 +21,18 @@ func (a *app) hostsCommand() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE:  func(*cobra.Command, []string) error { return a.runHostsResyncFailover() },
 	})
+	destroy := &cobra.Command{
+		Use:   "destroy",
+		Short: "Completely removes a self-hosted EnvKey installation and all associated resources from an AWS account.",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(*cobra.Command, []string) error {
+			return errors.New("hosts destroy is not supported in this fork: it requires the upstream AWS self-hosted deployment tools, which are not part of this repository")
+		},
+	}
+	destroy.Flags().String("deployment-tag", "", "Manually pass a deployment tag (optional)")
+	destroy.Flags().String("profile", "envkey-host", "Manually pass AWS credentials profile name (optional)")
+	destroy.Flags().String("failover-region", "", "Manually pass a failover region (optional)")
+	cmd.AddCommand(destroy)
 	return cmd
 }
 

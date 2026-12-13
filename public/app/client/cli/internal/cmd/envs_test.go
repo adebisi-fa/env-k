@@ -101,20 +101,20 @@ func TestPendingDiffs(t *testing.T) {
 	}
 }
 
-func TestEnvsShowRejectsUnsupportedOverrides(t *testing.T) {
+func TestEnvsShowLocalOverride(t *testing.T) {
 	cfg := tempConfig(t)
 	srv := fakeCore(t, signedInState())
 	stdout, stderr, code := runWithFakeCore(t, srv.URL, cfg,
 		"envs", "show", "parity-app", "development", "--local-override", "--json")
-	if code != 1 {
-		t.Fatalf("exit = %d, want 1 (stdout %q stderr %q)", code, stdout, stderr)
+	if code != 0 || stderr != "" {
+		t.Fatalf("exit = %d stderr %q (stdout %q)", code, stderr, stdout)
 	}
 	var obj map[string]any
 	if err := json.Unmarshal([]byte(stdout), &obj); err != nil {
 		t.Fatal(err)
 	}
-	msg, _ := obj["error"].(string)
-	if !strings.Contains(msg, "not supported in this build") {
-		t.Fatalf("error = %q", msg)
+	envs, _ := obj["envs"].(map[string]any)
+	if _, ok := envs["a1|u1"]; !ok {
+		t.Fatalf("locals environment missing: %v", envs)
 	}
 }

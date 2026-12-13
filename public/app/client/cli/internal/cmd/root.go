@@ -14,11 +14,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// errCLIKeyUnsupported is the controller ruling for the `--cli-envkey` flag
-// and CLI_ENVKEY environment variable: the TS CLI used them as access-key
-// authentication, which this build does not port. They must fail loudly
-// instead of being silently reduced to auto mode.
-const errCLIKeyUnsupported = "CLI-key authentication is not supported in this build; use a user account"
+// cliKey is the CLI access key from --cli-envkey or CLI_ENVKEY (flag wins).
+func (a *app) cliKey() string {
+	if a.cliEnvkey != "" {
+		return a.cliEnvkey
+	}
+	return os.Getenv("CLI_ENVKEY")
+}
 
 // Options are the injectable seams for tests and embedding.
 type Options struct {
@@ -26,9 +28,12 @@ type Options struct {
 	ConfigDir string
 	// Keyring overrides the OS credential-store lookup (nil: SystemKeyring).
 	Keyring state.Keyring
-	// Out/Err default to os.Stdout/os.Stderr.
+	// In/Out/Err default to os.Stdin/os.Stdout/os.Stderr.
+	In  io.Reader
 	Out io.Writer
 	Err io.Writer
+	// Prompt overrides the terminal prompter (tests); nil uses the terminal.
+	Prompt Prompter
 	// CoreURL overrides the main core-process URL (tests); production uses
 	// http://localhost:19047.
 	CoreURL string
@@ -125,11 +130,14 @@ func (a *app) buildRoot() {
 			enabled := a.jsonOut || a.jsonPretty || a.cliEnvkey != "" ||
 				os.Getenv("CLI_ENVKEY") != ""
 			a.mode = cliout.New(a.out, enabled, a.jsonPretty, a.jsonPath)
-			// CLI-key authentication is not ported: the flag/env used to be
-			// silently reduced to auto mode, which lied about authentication.
-			// Refuse before any command work.
-			if a.cliEnvkey != "" || os.Getenv("CLI_ENVKEY") != "" {
-				return errors.New(errCLIKeyUnsupported)
+			// yargs conflicts: --cli-envkey conflicts with --account and --org.
+			if a.cliKey() != "" {
+				if a.account != "" {
+					return errors.New("Arguments cli-envkey and account are mutually exclusive")
+				}
+				if a.org != "" {
+					return errors.New("Arguments cli-envkey and org are mutually exclusive")
+				}
 			}
 			return nil
 		},
@@ -143,7 +151,7 @@ func (a *app) buildRoot() {
 	root.PersistentFlags().BoolVar(&a.jsonOut, "json", false, "Output JSON data on success and disable interactive prompts")
 	root.PersistentFlags().BoolVar(&a.jsonPretty, "json-pretty", false, "Same as --json but formatted for readability")
 	root.PersistentFlags().StringVar(&a.jsonPath, "json-path", "", "Filter --json output with a path; example: 'apps[0].name'")
-	root.PersistentFlags().StringVar(&a.cliEnvkey, "cli-envkey", "", "Not supported in this build: CLI-key authentication is not ported (errors if set)")
+	root.PersistentFlags().StringVar(&a.cliEnvkey, "cli-envkey", "", "Access key for automating the CLI (can also use CLI_ENVKEY environment variable)")
 	root.PersistentFlags().StringVar(&a.account, "account", "", "Your EnvKey account's email")
 	root.PersistentFlags().StringVar(&a.org, "org", "", "Name of organization (if you belong to more than one with the same email)")
 	root.PersistentFlags().BoolVar(&a.verbose, "verbose", false, "Some commands show additional output")
@@ -179,6 +187,18 @@ func (a *app) buildRoot() {
 	root.AddCommand(a.logsCommand())
 	root.AddCommand(a.archivesCommand())
 	root.AddCommand(a.orgCommand())
+	// Top-level aliases (commands/aliases.ts). Each reuses the group
+	// subcommand's handler and flags.
+	addTopLevelAlias(root, a.accountsCommand(), "sign-in", "login", "authenticate", "auth")
+	addTopLevelAlias(root, a.accountsCommand(), "sign-out", "logout")
+	addTopLevelAlias(root, a.accountsCommand(), "accept-invite")
+	addTopLevelAlias(root, a.accountsCommand(), "lock")
+	addTopLevelAlias(root, a.accountsCommand(), "unlock")
+	addTopLevelAlias(root, a.envsCommand(), "pending")
+	addTopLevelAlias(root, a.envsCommand(), "reset")
+	addTopLevelAlias(root, a.branchCommand(), "checkout")
+	addTopLevelAlias(root, a.usersCommand(), "invite")
+	root.AddCommand(a.authorizeDeviceAliasCommand())
 	a.root = root
 }
 

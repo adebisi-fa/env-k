@@ -62,6 +62,8 @@ func (a *app) envsCommand() *cobra.Command {
 
 	cmd.AddCommand(a.envsSetCommand())
 	cmd.AddCommand(a.envsCommitCommand())
+	cmd.AddCommand(a.envsPendingCommand())
+	cmd.AddCommand(a.envsResetCommand())
 	cmd.AddCommand(a.envsExportCommand())
 	cmd.AddCommand(a.envsImportCommand())
 	return cmd
@@ -154,9 +156,6 @@ func (a *app) runEnvsShow(appArg string, envArgs, branchArgs []string, localOver
 	if err != nil {
 		return err
 	}
-	if localOverride || overrideForUser != "" {
-		return fmt.Errorf("envs show --local-override/--override-for-user is not supported in this build (port pending)")
-	}
 	appArg = s.defaultAppArg(appArg)
 	envParent := s.state.Graph.App(appArg)
 	if envParent == nil {
@@ -165,6 +164,19 @@ func (a *app) runEnvsShow(appArg string, envArgs, branchArgs []string, localOver
 	if envParent == nil {
 		// TS prompts for an app/block when the argument does not resolve.
 		return errMissingArguments
+	}
+	localsUserID := ""
+	if localOverride {
+		localsUserID = s.auth.UserID
+	} else if overrideForUser != "" {
+		user := findOverrideUser(s.state.Graph, overrideForUser)
+		if user == nil {
+			return fmt.Errorf("User not found for override.")
+		}
+		localsUserID = user.ID
+		if !s.state.Graph.CanReadLocals(s.auth.UserID, envParent.ID, localsUserID) {
+			return fmt.Errorf("You don't have permission to read the environment for that user.")
+		}
 	}
 
 	environments := s.state.Graph.EnvironmentsByEnvParentID()[envParent.ID]
@@ -218,10 +230,15 @@ func (a *app) runEnvsShow(appArg string, envArgs, branchArgs []string, localOver
 	for _, env := range environments {
 		envIDs = append(envIDs, env.ID)
 	}
+	pendingEnvIDs := envIDs
+	if localsUserID != "" {
+		a.line("Fetching user overrides...")
+		envIDs = []string{localsEnvID(envParent.ID, localsUserID)}
+	}
 	output, envsJSON := showEnvs(s.state, envParent, envIDs, entryKeys)
 	a.line(output, "\n")
 
-	pending, hasPending := pendingDiffs(s.state, envParent.ID, envIDs, entryKeys)
+	pending, hasPending := pendingDiffs(s.state, envParent.ID, pendingEnvIDs, entryKeys)
 	if hasPending {
 		a.line("You have", "changes pending", "for some of these variables. Use", "envkey pending", "for details.\n")
 	}
@@ -437,9 +454,16 @@ func showEnvsTable(st *coreproc.State, envParent *coreproc.Obj, envIDs []string,
 	keySet := map[string]bool{}
 	envs := cliout.Object{}
 	for _, envID := range envIDs {
-		name := strings.ToLower(st.Graph.EnvName(envID))
-		if env, ok := st.Graph[envID]; ok && env.IsSub {
-			name = strings.ToLower(st.Graph.EnvName(env.ParentEnvironmentID)) + " > " + name
+		name := ""
+		if strings.Contains(envID, "|") {
+			// Override environments: the column is the user's full name
+			// (lib/envs.ts getShowEnvsTable).
+			name = overrideEnvDisplayName(st.Graph, envID)
+		} else {
+			name = strings.ToLower(st.Graph.EnvName(envID))
+			if env, ok := st.Graph[envID]; ok && env.IsSub {
+				name = strings.ToLower(st.Graph.EnvName(env.ParentEnvironmentID)) + " > " + name
+			}
 		}
 		title = append(title, clitable.Cell{Content: name, HAlign: clitable.AlignCenter, SetHAlign: true})
 

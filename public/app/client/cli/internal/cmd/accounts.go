@@ -42,6 +42,112 @@ func (a *app) accountsCommand() *cobra.Command {
 			return a.succeed()
 		},
 	})
+
+	var inviteToken, encryptionToken, deviceName string
+	var acceptInviteCmd = &cobra.Command{
+		Use:   "accept-invite",
+		Short: "Join an organization or authorize a device",
+		Args:  cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			return a.runAccountsAcceptInvite(inviteToken, encryptionToken, deviceName)
+		},
+	}
+	acceptInviteCmd.Flags().StringVarP(&inviteToken, "invite-token", "i", "", "Invite token, sent by EnvKey to your email")
+	acceptInviteCmd.Flags().StringVarP(&encryptionToken, "encryption-token", "e", "", "Encryption token, sent by the user who invited you or authorized your device")
+	acceptInviteCmd.Flags().StringVar(&deviceName, "name", "", "Name for the newly authorized device")
+	cmd.AddCommand(acceptInviteCmd)
+
+	var orgID string
+	var signInCmd = &cobra.Command{
+		Use:     "sign-in",
+		Aliases: []string{"login", "authenticate", "auth"},
+		Short:   "Sign in to an EnvKey account stored on this device",
+		Args:    cobra.NoArgs,
+		RunE:    func(*cobra.Command, []string) error { return a.runAccountsSignIn(orgID) },
+	}
+	signInCmd.Flags().StringVar(&orgID, "org-id", "", "Sign in to a specific org")
+	_ = signInCmd.Flags().MarkHidden("org-id")
+	cmd.AddCommand(signInCmd)
+
+	cmd.AddCommand(&cobra.Command{
+		Use:     "sign-out",
+		Aliases: []string{"logout"},
+		Short:   "Sign out of an account on this device",
+		Args:    cobra.NoArgs,
+		RunE:    func(*cobra.Command, []string) error { return a.runAccountsSignOut() },
+	})
+
+	cmd.AddCommand(&cobra.Command{
+		Use:   "lock",
+		Short: "Lock all EnvKey accounts on this device",
+		Args:  cobra.NoArgs,
+		RunE:  func(*cobra.Command, []string) error { return a.runAccountsLock() },
+	})
+	cmd.AddCommand(&cobra.Command{
+		Use:   "unlock",
+		Short: "Unlock EnvKey",
+		Args:  cobra.NoArgs,
+		RunE:  func(*cobra.Command, []string) error { return a.runAccountsUnlock() },
+	})
+
+	var removePassphrase bool
+	var setPassphraseCmd = &cobra.Command{
+		Use:   "set-passphrase",
+		Short: "Set a new passphrase for this device",
+		Args:  cobra.NoArgs,
+		RunE:  func(*cobra.Command, []string) error { return a.runAccountsSetPassphrase(removePassphrase) },
+	}
+	setPassphraseCmd.Flags().BoolVar(&removePassphrase, "remove", false, "remove passphrase")
+	cmd.AddCommand(setPassphraseCmd)
+
+	var removeLockout bool
+	var setLockoutCmd = &cobra.Command{
+		Use:   "set-lockout [minutes]",
+		Short: "Set minutes of inactivity before EnvKey locks on this device",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			minutes := ""
+			if len(args) > 0 {
+				minutes = args[0]
+			}
+			return a.runAccountsSetLockout(minutes, removeLockout)
+		},
+	}
+	setLockoutCmd.Flags().BoolVar(&removeLockout, "remove", false, "remove lockout requirement")
+	cmd.AddCommand(setLockoutCmd)
+
+	cmd.AddCommand(&cobra.Command{
+		Use:   "set-default [account]",
+		Short: "Set the default account when using the CLI",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			accountArg := ""
+			if len(args) > 0 {
+				accountArg = args[0]
+			}
+			return a.runAccountsSetDefault(accountArg)
+		},
+	})
+
+	cmd.AddCommand(&cobra.Command{
+		Use:   "set-default-device-name [name]",
+		Short: "Set the default name of this device when creating or joining an organization",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			name := ""
+			if len(args) > 0 {
+				name = args[0]
+			}
+			return a.runAccountsSetDefaultDeviceName(name)
+		},
+	})
+
+	cmd.AddCommand(&cobra.Command{
+		Use:   "forget",
+		Short: "Revoke device access and remove the account from this device",
+		Args:  cobra.NoArgs,
+		RunE:  func(*cobra.Command, []string) error { return a.runAccountsForget() },
+	})
 	return cmd
 }
 

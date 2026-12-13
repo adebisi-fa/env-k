@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/envkey/envkey/public/app/client/cli/internal/coreproc"
@@ -70,19 +71,35 @@ func detectedFromDotenvkey(st *coreproc.State, path string) *detectedProject {
 	if json.Unmarshal(raw, &file) != nil || file.AppID == "" || file.OrgID == "" {
 		return nil
 	}
-	accountID := ""
-	for id, auth := range st.OrgUserAccounts {
-		if auth.OrgID == file.OrgID {
-			accountID = id
-			break
-		}
-	}
+	accountID := accountForOrg(st, file.OrgID)
 	if accountID == "" {
 		return nil
 	}
 	return &detectedProject{
 		AccountID: accountID, AppID: file.AppID, DotenvkeyFile: path,
 	}
+}
+
+// accountForOrg picks the account for a detected org deterministically: the
+// device default when it matches, else the lowest account id. TS relies on
+// object insertion order; Go maps have none.
+func accountForOrg(st *coreproc.State, orgID string) string {
+	if st.DefaultAccountID != "" {
+		if auth, ok := st.OrgUserAccounts[st.DefaultAccountID]; ok && auth.OrgID == orgID {
+			return st.DefaultAccountID
+		}
+	}
+	ids := []string{}
+	for id, auth := range st.OrgUserAccounts {
+		if auth.OrgID == orgID {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return ""
+	}
+	sort.Strings(ids)
+	return ids[0]
 }
 
 func detectedFromEnvkey(st *coreproc.State, envkey string) *detectedProject {
@@ -98,9 +115,13 @@ func detectedFromEnvkey(st *coreproc.State, envkey string) *detectedProject {
 		}
 		accountID := st.DefaultAccountID
 		if accountID == "" {
+			ids := make([]string, 0, len(st.OrgUserAccounts))
 			for id := range st.OrgUserAccounts {
-				accountID = id
-				break
+				ids = append(ids, id)
+			}
+			sort.Strings(ids)
+			if len(ids) > 0 {
+				accountID = ids[0]
 			}
 		}
 		detected := &detectedProject{

@@ -54,6 +54,36 @@ func (a *app) serversCommand() *cobra.Command {
 	}
 	create.Flags().StringVarP(&branch, "branch", "b", "", "branch when environment is a parent")
 	cmd.AddCommand(create)
+	cmd.AddCommand(&cobra.Command{
+		Use:   "delete [app] [server]",
+		Short: "Delete a server ENVKEY",
+		Args:  cobra.MaximumNArgs(2),
+		RunE: func(_ *cobra.Command, args []string) error {
+			app, serverName := "", ""
+			if len(args) > 0 {
+				app = args[0]
+			}
+			if len(args) > 1 {
+				serverName = args[1]
+			}
+			return a.runServersDelete(app, serverName)
+		},
+	})
+	cmd.AddCommand(&cobra.Command{
+		Use:   "regen [app] [server]",
+		Short: "Regenerate a server ENVKEY",
+		Args:  cobra.MaximumNArgs(2),
+		RunE: func(_ *cobra.Command, args []string) error {
+			app, serverName := "", ""
+			if len(args) > 0 {
+				app = args[0]
+			}
+			if len(args) > 1 {
+				serverName = args[1]
+			}
+			return a.runServersRegen(app, serverName)
+		},
+	})
 	return cmd
 }
 
@@ -263,4 +293,207 @@ func (a *app) runServersCreate(appArg, environmentArg, branch, serverName string
 		Payload: map[string]any{"keyableParentId": newServer.ID},
 	})
 	return err
+}
+
+func keysxServerNamedArg(g coreproc.Graph, arg string) bool {
+	for _, k := range g.Servers() {
+		if k.Name == arg || k.ID == arg {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *app) runServersDelete(appArg, serverName string) error {
+	s, err := a.initCore(true)
+	if err != nil {
+		return err
+	}
+	g := s.state.Graph
+
+	app, shifted, err := a.keysxResolveKeyApp(s, appArg, func(arg string) bool {
+		return keysxServerNamedArg(g, arg)
+	}, nil, "")
+	if err != nil {
+		return err
+	}
+	if shifted != "" {
+		serverName = shifted
+	}
+	if len(g.Servers()) == 0 {
+		return fmt.Errorf("No servers exist for the app %s.", app.Name)
+	}
+	if serverName == "" {
+		serverName, err = a.keysxSelect("Server name:", keysxKeyableChoices(g, g.Servers(), app.ID), 0)
+		if err != nil {
+			return err
+		}
+	}
+
+	server := keysxFindServer(g, app.ID, serverName)
+	if server == nil {
+		return fmt.Errorf("Server %s not found for app %s, or you don't have access.", serverName, app.Name)
+	}
+	if !keysxCanDeleteServer(g, s.auth.UserID, server.ID) {
+		return errors.New("You don't have permission to delete the server.")
+	}
+	ok, err := a.keysxConfirmAutoSkip(fmt.Sprintf("Delete %s? This action cannot be reversed. Consider revoking or renewing the key.", server.Name))
+	if err != nil {
+		return err
+	}
+	if !ok {
+		a.line("Server deletion aborted.")
+		return nil
+	}
+
+	res, err := s.dispatch(coreproc.Action{
+		Type:    "envkey/api/DELETE_SERVER",
+		Payload: map[string]any{"id": server.ID},
+	})
+	if err != nil {
+		return err
+	}
+	if !res.Success {
+		return actionFailure(res, "Deleting the server failed.")
+	}
+
+	a.line(fmt.Sprintf("Server %s (%s) was deleted.", server.Name, server.ID))
+	return a.writeOut(cliout.Object{})
+}
+
+func (a *app) runServersRegen(appArg, serverName string) error {
+	s, err := a.initCore(true)
+	if err != nil {
+		return err
+	}
+	g := s.state.Graph
+
+	app, shifted, err := a.keysxResolveKeyApp(s, appArg, func(arg string) bool {
+		return keysxServerNamedArg(g, arg)
+	}, nil, "")
+	if err != nil {
+		return err
+	}
+	if shifted != "" {
+		serverName = shifted
+	}
+
+	serverChoices := keysxKeyableChoices(g, g.Servers(), app.ID)
+	if len(serverChoices) == 0 {
+		return fmt.Errorf("No servers exist for the app %s.", app.Name)
+	}
+	if serverName == "" {
+		serverName, err = a.keysxSelect("Server name:", serverChoices, 0)
+		if err != nil {
+			return err
+		}
+	}
+
+	server := keysxFindServer(g, app.ID, serverName)
+	if server == nil {
+		return fmt.Errorf("Server %s not found for app %s, or you don't have access.", serverName, app.Name)
+	}
+	existingKey := keysxActiveGeneratedEnvkey(g, server.ID)
+	oldKeyDisplay := keysxGeneratedEnvkeyDisplay(existingKey)
+
+	if !keysxCanGenerateKey(g, s.auth.UserID, server.ID) {
+		return errors.New("You don't have permission to renew the server key.")
+	}
+	if existingKey == nil {
+		if err := keysxServerRenewLimitError(g, s.auth.UserID, time.Now().UnixMilli()); err != nil {
+			return err
+		}
+	}
+	ok, err := a.keysxConfirmAutoSkip(fmt.Sprintf("Renew the key for server %s?", server.Name))
+	if err != nil {
+		return err
+	}
+	if !ok {
+		a.line("Server renew aborted.")
+		return nil
+	}
+
+	res, err := s.dispatch(coreproc.Action{
+		Type: "envkey/client/GENERATE_KEY",
+		Payload: map[string]any{
+			"appId":             app.ID,
+			"keyableParentId":   server.ID,
+			"keyableParentType": server.Type,
+		},
+	})
+	if err != nil {
+		return err
+	}
+	if !res.Success {
+		return actionFailure(res, "Renewing the server key failed.")
+	}
+
+	parts, ok := s.state.GeneratedEnvkeys[server.ID]
+	if !ok {
+		return fmt.Errorf("Error fetching new server key.")
+	}
+	fullKey := keyableFullKey(parts, s.auth)
+
+	table := &clitable.Table{ColWidths: []int{15, 60}}
+	table.Rows = [][]clitable.Cell{
+		{{Content: "Name:"}, {Content: server.Name}},
+		{{Content: "App:"}, {Content: app.Name}},
+		{{Content: "Environment:"}, {Content: s.state.Graph.EnvName(server.EnvironmentID)}},
+		{{Content: "Old Key:"}, {Content: "ENVKEY=" + oldKeyDisplay}},
+	}
+	a.line("Server key renewed. It won't be shown again, so be sure to save it somewhere safe.")
+	a.line(table.String())
+	a.line("New Server Key:", "\nENVKEY="+fullKey)
+	if err := a.writeOut(cliout.Object{
+		{Key: "serverKey", Value: fullKey},
+		{Key: "id", Value: server.ID},
+		{Key: "appId", Value: app.ID},
+	}); err != nil {
+		return err
+	}
+
+	_, err = s.dispatch(coreproc.Action{
+		Type:    "envkey/client/CLEAR_GENERATED_ENVKEY",
+		Payload: map[string]any{"keyableParentId": server.ID},
+	})
+	return err
+}
+
+// keysxServerRenewLimitError mirrors serverkeys_cmd/renew.ts's license gate for
+// a server with no active generated key.
+func keysxServerRenewLimitError(g coreproc.Graph, userID string, now int64) error {
+	org := g.Org()
+	license := g.License()
+	if org == nil || license == nil {
+		return nil
+	}
+	licenseExpired := license.ExpiresAt != -1 && now > license.ExpiresAt
+	limitReached := license.MaxServerEnvkeys != -1 && org.ServerEnvkeyCount >= license.MaxServerEnvkeys
+	if !limitReached && !licenseExpired {
+		return nil
+	}
+	var message string
+	if licenseExpired {
+		provisional := ""
+		if license.Provisional {
+			provisional = "provisional "
+		}
+		message = fmt.Sprintf("Your org's %slicense has expired.", provisional)
+	} else {
+		plural := "s"
+		if license.MaxServerEnvkeys == 1 {
+			plural = ""
+		}
+		message = fmt.Sprintf("Your org has reached its limit of %d ENVKEY%s.", license.MaxServerEnvkeys, plural)
+	}
+	action := "upgrade"
+	if licenseExpired {
+		action = "renew"
+	}
+	if g.HasOrgPermission(userID, "org_manage_billing") {
+		message += fmt.Sprintf("\nTo generate a new ENVKEY, %s your org's license.", action)
+	} else {
+		message += fmt.Sprintf("\nTo generate a new ENVKEY, ask an admin to %s your org's license.", action)
+	}
+	return errors.New(message)
 }

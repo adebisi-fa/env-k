@@ -472,6 +472,31 @@ var stateOnlyActions = map[string]func(s *stateStore, clientID, accountID string
 	"envkey/client/SET_DEFAULT_DEVICE_NAME": func(s *stateStore, _, _ string, payload map[string]any, _ any) {
 		setOrDelete(s.proc, "defaultDeviceName", payload["name"])
 	},
+	"envkey/client/SELECT_DEFAULT_ACCOUNT": func(s *stateStore, clientID, accountID string, payload map[string]any, _ any) {
+		// TS resets the account + client slices to defaults and sets
+		// proc.defaultAccountId (handlers/sessions.ts).
+		acct := s.ensureAccount(accountID)
+		if defaults, err := deepCopyJSON(s.defaults.Account); err == nil {
+			fresh := asMap(defaults)
+			for k := range acct {
+				delete(acct, k)
+			}
+			for k, v := range fresh {
+				acct[k] = v
+			}
+		}
+		client := s.clientSlice(clientID)
+		if defaults, err := deepCopyJSON(s.defaults.Client); err == nil {
+			fresh := asMap(defaults)
+			for k := range client {
+				delete(client, k)
+			}
+			for k, v := range fresh {
+				client[k] = v
+			}
+		}
+		setOrDelete(s.proc, "defaultAccountId", payload["accountId"])
+	},
 	"envkey/client/SKIP_SELF_HOSTED_UPGRADE_FOR_NOW": func(s *stateStore, _, _ string, _ map[string]any, _ any) {
 		s.proc["skippedSelfHostedUpgradeAt"] = nowMillis()
 	},

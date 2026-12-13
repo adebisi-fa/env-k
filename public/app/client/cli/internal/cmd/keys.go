@@ -10,6 +10,7 @@ import (
 	"github.com/envkey/envkey/public/app/client/cli/internal/cliout"
 	"github.com/envkey/envkey/public/app/client/cli/internal/clitable"
 	"github.com/envkey/envkey/public/app/client/cli/internal/coreproc"
+	"github.com/envkey/envkey/public/app/client/cli/internal/prompt"
 	"github.com/spf13/cobra"
 )
 
@@ -42,7 +43,149 @@ func (a *app) cliKeysCommand() *cobra.Command {
 			return a.runCliKeysCreate(name, role)
 		},
 	})
+	cmd.AddCommand(&cobra.Command{
+		Use:   "rename [cli-key] [new-name]",
+		Short: "Rename a CLI key",
+		Args:  cobra.MaximumNArgs(2),
+		RunE: func(_ *cobra.Command, args []string) error {
+			key, name := "", ""
+			if len(args) > 0 {
+				key = args[0]
+			}
+			if len(args) > 1 {
+				name = args[1]
+			}
+			return a.runCliKeysRename(key, name)
+		},
+	})
+	cmd.AddCommand(&cobra.Command{
+		Use:   "delete [cli-key]",
+		Short: "Remove a CLI key",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			key := ""
+			if len(args) > 0 {
+				key = args[0]
+			}
+			return a.runCliKeysDelete(key)
+		},
+	})
 	return cmd
+}
+
+func (a *app) runCliKeysRename(keyArg, newName string) error {
+	s, err := a.initCore(true)
+	if err != nil {
+		return err
+	}
+	g := s.state.Graph
+
+	keyName := keyArg
+	if keyName == "" {
+		options := []prompt.Option{}
+		for _, u := range keysxRenameableCliUsers(g, s.auth.UserID) {
+			options = append(options, prompt.Option{Value: u.ID, Label: u.Name})
+		}
+		keyName, err = a.keysxSelect("CLI key to rename:", options, 0)
+		if err != nil {
+			return err
+		}
+	}
+
+	cliUser := keysxFindCliUser(g, keyName)
+	if cliUser == nil {
+		return errors.New("CLI key not found")
+	}
+
+	name := newName
+	if name == "" {
+		p, err := a.prompter()
+		if err != nil {
+			return err
+		}
+		name, err = p.Text("New CLI key name:", "")
+		if err != nil {
+			return err
+		}
+	}
+	for _, u := range g.CliUsers() {
+		if u.DeactivatedAt == 0 && u.Name == name {
+			return errors.New("A CLI Key already exists with that name.")
+		}
+	}
+	if !keysxCanRenameCliUser(g, s.auth.UserID, cliUser.ID) {
+		return errors.New("You don't have permission to delete the CLI key.")
+	}
+
+	res, err := s.dispatch(coreproc.Action{
+		Type: "envkey/api/RENAME_CLI_USER",
+		Payload: map[string]any{
+			"id":   cliUser.ID,
+			"name": name,
+		},
+	})
+	if err != nil {
+		return err
+	}
+	if !res.Success {
+		return actionFailure(res, fmt.Sprintf("Renaming the CLI key %s failed", cliUser.Name))
+	}
+
+	a.line(fmt.Sprintf("The CLI key was renamed to %s.", name))
+	return a.writeOut(cliout.Object{
+		{Key: "id", Value: cliUser.ID},
+		{Key: "name", Value: name},
+	})
+}
+
+func (a *app) runCliKeysDelete(keyArg string) error {
+	s, err := a.initCore(true)
+	if err != nil {
+		return err
+	}
+	g := s.state.Graph
+
+	keyName := keyArg
+	if keyName == "" {
+		options := []prompt.Option{}
+		for _, u := range keysxDeletableCliUsers(g, s.auth.UserID) {
+			options = append(options, prompt.Option{Value: u.ID, Label: u.Name})
+		}
+		keyName, err = a.keysxSelect("CLI key to remove:", options, 0)
+		if err != nil {
+			return err
+		}
+	}
+
+	cliUser := keysxFindCliUser(g, keyName)
+	if cliUser == nil {
+		return errors.New("CLI key not found.")
+	}
+	if !keysxCanDeleteCliUser(g, s.auth.UserID, cliUser.ID) {
+		return errors.New("You don't have permission to delete the CLI key.")
+	}
+	ok, err := a.keysxConfirmAutoSkip(fmt.Sprintf("Delete CLI key %s? This action cannot be reversed.", cliUser.Name))
+	if err != nil {
+		return err
+	}
+	if !ok {
+		a.line("CLI key deletion aborted.")
+		return nil
+	}
+
+	res, err := s.dispatch(coreproc.Action{
+		Type:    "envkey/api/DELETE_CLI_USER",
+		Payload: map[string]any{"id": cliUser.ID},
+	})
+	if err != nil {
+		return err
+	}
+	if !res.Success {
+		return actionFailure(res, fmt.Sprintf("Deleting the CLI key %s failed.", cliUser.Name))
+	}
+
+	a.line(fmt.Sprintf("Deleting the CLI key %s was successful.", cliUser.Name))
+	return a.writeOut(cliout.Object{})
 }
 
 func (a *app) runCliKeysList() error {

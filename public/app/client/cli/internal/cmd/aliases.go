@@ -1,6 +1,32 @@
 package cmd
 
-import "github.com/spf13/cobra"
+import (
+	"strings"
+
+	"github.com/spf13/cobra"
+)
+
+// topLevelAlias mirrors commands/aliases.ts: the same subcommand handler and
+// flags registered at the top level under another name.
+func topLevelAlias(group *cobra.Command, name string, aliases ...string) *cobra.Command {
+	for _, sub := range group.Commands() {
+		if sub.Name() != name {
+			continue
+		}
+		alias := *sub
+		alias.Use = strings.Replace(sub.Use, sub.Name(), name, 1)
+		alias.Aliases = aliases
+		return &alias
+	}
+	return nil
+}
+
+// addTopLevelAlias registers the alias when the source subcommand exists.
+func addTopLevelAlias(root, group *cobra.Command, name string, aliases ...string) {
+	if alias := topLevelAlias(group, name, aliases...); alias != nil {
+		root.AddCommand(alias)
+	}
+}
 
 // showAliasCommand mirrors the top-level `show` registration in
 // commands/aliases.ts: the same handler as `envs show`.

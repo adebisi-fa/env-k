@@ -58,17 +58,17 @@ where the CLI's install directory (for example `~/bin`) precedes the app on
   binds 127.0.0.1 only and speaks the same loopback HTTP protocol, so the HTTP
   clients are unchanged.
 - Same `--json` auto mode, output shapes, config files, and crypto. Exit codes
-  match on the ported non-interactive paths; interactive prompts are not ported
-  yet. Commands that prompt in the TypeScript CLI exit 1 instead: `envs commit`
-  without `--json` prints its pending changes, while others (for example
-  `apps create` with no name) exit 1 without pending output.
+  match on the ported paths. Outside auto mode the CLI prompts for missing
+  names/choices, email or invite tokens, passphrases, and commit/reset
+  confirmations; auto mode (`--json`, `--json-pretty`, or a CLI key) disables
+  prompts and exits with the TS auto-mode prompt error instead.
 - State writes are TypeScript-compatible and proven both directions: the core
   persists the same encrypted `local-state` file, a `local-state` written by Go
   decrypts with the TS reader, pending edits survive a core restart, and a
   committed edit does not come back after a restart.
-- CLI-key authentication is not ported. `--cli-envkey` and `CLI_ENVKEY` fail
-  before any command work ("CLI-key authentication is not supported in this
-  build; use a user account") instead of silently authenticating.
+- CLI-key authentication is ported. `--cli-envkey` and `CLI_ENVKEY` authenticate
+  through the core process's `AUTHENTICATE_CLI_KEY` action, take precedence over
+  signed-in account selection, and conflict with `--account`/`--org`.
 - Write-path crypto is wired for the recorded session and the ported core
   tiers: env fetch/edit/commit, key rotation (`REENCRYPT_ENVS`), invites and
   device grants, recovery keys (`CREATE`/`LOAD`/`REDEEM`), app/block/environment
@@ -84,14 +84,14 @@ where the CLI's install directory (for example `~/bin`) precedes the app on
 
 ## What is not in this release
 
-The unported subcommands are listed in the
-[cli-go README](../public/app/client/cli/README.md#unported-in-this-release):
-`completion install`/`uninstall`, `core report-error`, `hosts destroy`, the
-interactive `init` create-app flow, most `versions` subcommands, and the
-top-level aliases for unported commands (`sign-in`, `sign-out`,
-`accept-invite`, `lock`, `unlock`, `pending`, `reset`, `checkout`, `invite`,
-`authorize-device`). Local overrides (`--local-override`/`--override-user`) are
-rejected until locals are ported; missing positionals fail instead of prompting.
+The Go CLI ports the full 2.5.0 command tree, including `accounts`, `apps`,
+`blocks`, `branch`, `cli-keys`, `completion`, `devices`, `envs` (pending/reset
+and local overrides), `init` create, `local-keys`, `org`, `servers`, `teams`,
+`users`, `versions` history, and the top-level aliases. Two capabilities need
+infrastructure this fork does not ship and fail with an explicit error:
+`hosts destroy` (upstream AWS deployment tooling) and `core report-error`
+(upstream `error-reports.envkey.com` upload); pending self-hosted deployment
+sign-in is also unsupported.
 
 Supported targets in this release: linux/amd64, darwin/amd64, darwin/arm64, and
 windows/amd64. **linux/arm64 and windows/arm64 are not built.**

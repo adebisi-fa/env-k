@@ -461,9 +461,9 @@ func TestBlocksListOracleContract(t *testing.T) {
 	}
 }
 
-func TestEnvsOverrideFlagAliasesRejectedBeforeCore(t *testing.T) {
-	// Dead core URL: reaching initCore would produce the core-not-running
-	// error instead of the documented rejection.
+func TestEnvsOverrideFlagAliasesReachCore(t *testing.T) {
+	// Dead core URL: the flags must reach initCore instead of failing as an
+	// unported capability.
 	const deadCore = "http://127.0.0.1:1"
 	cases := [][]string{
 		{"envs", "set", "parity-app", "development", "A=1", "--local-override"},
@@ -489,8 +489,8 @@ func TestEnvsOverrideFlagAliasesRejectedBeforeCore(t *testing.T) {
 			if stdout != "" {
 				t.Fatalf("%v: unexpected stdout %q", args, stdout)
 			}
-			if !strings.Contains(stderr, "not supported in this build") {
-				t.Fatalf("%v: stderr = %q, want the explicit rejection", args, stderr)
+			if !strings.Contains(stderr, "core process is not running") {
+				t.Fatalf("%v: stderr = %q, want the core-not-running error", args, stderr)
 			}
 		})
 	}

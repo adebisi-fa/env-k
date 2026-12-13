@@ -169,4 +169,8 @@ func TestAuthenticateCLIKey(t *testing.T) {
 	if len(asMap(acct["graph"])) == 0 || len(asMap(acct["trustedRoot"])) == 0 {
 		t.Fatal("CLI-key auth must store the verified graph/trusted root")
 	}
+	rawAcct := f.store.accountState(cliKey)
+	if len(asMap(rawAcct["graph"])) == 0 || len(asMap(rawAcct["trustedRoot"])) == 0 {
+		t.Fatal("CLI-key auth must store the account slice under the raw key")
+	}
 }

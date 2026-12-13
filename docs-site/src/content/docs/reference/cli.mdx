@@ -19,7 +19,7 @@ at runtime.
 | `--json-path <path>` | — | — | Filter `--json` output, e.g. `apps[0].name`. Does not enable auto mode by itself. |
 | `--account <email>` | — | device default | Select the account by email. |
 | `--org <name>` | — | — | Select the organization when the account belongs to more than one. |
-| `--cli-envkey <key>` | `CLI_ENVKEY` | — | **Unsupported in this build.** Setting it errors before any command runs. |
+| `--cli-envkey <key>` | `CLI_ENVKEY` | — | CLI-key authentication through the core process's `AUTHENTICATE_CLI_KEY`; takes precedence over signed-in accounts. Conflicts with `--account`/`--org`. |
 | `--version`, `-v` | — | — | Print the bare CLI version. The desktop shell parses this line. |
 | `--help`, `-h` | — | — | Help for the command. |
 
@@ -44,7 +44,7 @@ installation.
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `CLI_ENVKEY` | — | CLI-key auth from the TS era. **Unsupported**: errors before any command. |
+| `CLI_ENVKEY` | — | CLI-key authentication, same as `--cli-envkey` when the flag is absent. |
 | `ENVK_CORE_AUTH_MODE` | `token` | Core auth mode when `--auth-mode` is absent. |
 | `ENVK_CORE_ALLOWED_ORIGINS` | empty | Browser origin allowlist when `--allowed-origins` is absent. |
 | `ENVK_CORE_PROC_MAIN_PORT` | `19047` | Core HTTP port. |
@@ -211,6 +211,44 @@ the running `envk` in place; a running core keeps the old version until
 | `--override-user <user>` | Versions for another user's local overrides. |
 | `--overrides-for-user` | Alias for `--override-user`. |
 
+### `versions show`, `versions diffs`, `versions commit-diffs`, `versions revert`
+
+All four take `--branch`, `--local-override`/`-l`, `--override-user`/`-u`
+(plus the `--local-overrides`, `--override-for-user`, `--overrides-for-user`
+aliases); `show`, `diffs`, and `revert` also take `--vars`/`-k`/`--keys`.
+
+| Command | Extra flags |
+| --- | --- |
+| `versions show [app] [environment] [version]` | — |
+| `versions diffs [app] [environment] [version]` | — |
+| `versions commit-diffs [app] [environment] [commit]` | — |
+| `versions revert [app] [environment] [version]` | `--commit <n>`, `--ignore-pending` |
+
+### `envs pending` and `envs reset`
+
+| Flag | Description |
+| --- | --- |
+| `--local-override`, `-l` | Reset the current user's local overrides. |
+| `--override-for-user <user>`, `-u` | Reset another user's local overrides. |
+| `--vars <list>`, `-k` | Variables to reset (`--keys` alias). |
+
+### `accounts` device and auth flags
+
+| Command | Flags |
+| --- | --- |
+| `accounts accept-invite` | `--invite-token`/`-i`, `--encryption-token`/`-e`, `--name` |
+| `accounts sign-in` | `--org-id` (hidden) |
+| `accounts set-passphrase` / `org require-passphrase` | `--remove` |
+| `accounts set-lockout` / `org require-lockout` | `--remove` |
+
+### Other command flags
+
+| Command | Flags |
+| --- | --- |
+| `apps duplicate` | `--dir <path>` |
+| `branch delete` | `--force` |
+| `users invite` | `--saml` |
+
 ## Examples
 
 ```bash
@@ -228,6 +266,9 @@ envk completion --shell zsh
 ```
 
 <Aside type="note" title="Aliases">
-  The top-level `commit`, `export`, `import`, `set`, and `show` commands are
-  aliases for their `envs` counterparts. Their flags are identical.
+  Top-level `sign-in` (`login`/`authenticate`/`auth`), `sign-out` (`logout`),
+  `accept-invite`, `lock`, `unlock`, `pending`, `reset`, `checkout`, `invite`,
+  `authorize-device`, `commit`, `export`, `import`, `set`, and `show` reuse
+  their group subcommands' handlers and flags. `completion` also accepts the
+  action as a positional (`envk completion install`).
 </Aside>

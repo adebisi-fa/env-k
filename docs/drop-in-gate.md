@@ -89,14 +89,15 @@ candidate against an already-running core; the full replay stays green.
   fields) with the device key in the same encrypted file-store format. Pending
   edits survive a core restart; a committed edit does not resurrect; the gate
   proves the frozen TS reader accepts the Go-written file.
-- **Write-path scope.** Key rotation, signed grants and recovery flows are
-  library-proven but not yet wired into the core's write paths beyond the
-  recorded session; creating new environments and granting keys are not
-  end-to-end proven. A follow-up entry in the change's `tasks.md` tracks the
-  wiring.
-- **CLI-key auth.** `--cli-envkey`/`CLI_ENVKEY` fail with an explicit error in
-  this build ("CLI-key authentication is not supported in this build; use a
-  user account"); the drop-in gate uses a user account, like the desktop app.
+- **Write-path scope.** Superseded by the port's 7.3b–7.3d clusters: the
+  write-path crypto (key rotation, signed grants, recovery flows, and
+  `initEnvs` key initialization for app/block/environment creation) is now
+  wired into the core's write paths beyond the recorded session and gated by
+  TypeScript-generated fixtures; the recorded-session replay above remains
+  this gate's runtime proof. See `cli-migration.md`.
+- **CLI-key auth.** `--cli-envkey`/`CLI_ENVKEY` authenticate through the core's
+  `AUTHENTICATE_CLI_KEY` action and take precedence over signed-in accounts; the
+  recorded gate itself still runs with a user account, like the desktop app.
 
 ## macOS — PENDING-HOST
 

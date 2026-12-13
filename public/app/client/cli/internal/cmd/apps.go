@@ -59,6 +59,76 @@ func (a *app) appsCommand() *cobra.Command {
 	cmd.AddCommand(createCmd)
 
 	cmd.AddCommand(&cobra.Command{
+		Use:   "delete [app]",
+		Short: "Delete an app and all its environments",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			appArg := ""
+			if len(args) > 0 {
+				appArg = args[0]
+			}
+			return a.runAppsDelete(appArg)
+		},
+	})
+
+	var currentShort bool
+	var currentCmd = &cobra.Command{
+		Use:   "current",
+		Short: "Show the app detected from an ENVKEY, .env file, or .envkey config file",
+		Args:  cobra.NoArgs,
+		RunE:  func(*cobra.Command, []string) error { return a.runAppsCurrent(currentShort) },
+	}
+	currentCmd.Flags().BoolVar(&currentShort, "short", false, "print only org and app name")
+	cmd.AddCommand(currentCmd)
+
+	cmd.AddCommand(&cobra.Command{
+		Use:   "cli-keys [app]",
+		Short: "List CLI keys with access to a specific app",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			appArg := ""
+			if len(args) > 0 {
+				appArg = args[0]
+			}
+			return a.runAppsCliKeys(appArg)
+		},
+	})
+
+	cmd.AddCommand(&cobra.Command{
+		Use:   "revoke-access [app] [person-or-team]",
+		Short: "Revoke app access",
+		Args:  cobra.MaximumNArgs(2),
+		RunE: func(_ *cobra.Command, args []string) error {
+			values := make([]string, 2)
+			copy(values, args)
+			return a.runAppsRevokeAccess(values[0], values[1])
+		},
+	})
+
+	cmd.AddCommand(&cobra.Command{
+		Use:   "update-access [app] [person-or-team] [app-role]",
+		Short: "Update app access level",
+		Args:  cobra.MaximumNArgs(3),
+		RunE: func(_ *cobra.Command, args []string) error {
+			values := make([]string, 3)
+			copy(values, args)
+			return a.runAppsUpdateAccess(values[0], values[1], values[2])
+		},
+	})
+
+	var duplicateDir string
+	var duplicateCmd = &cobra.Command{
+		Use:   "duplicate <app>",
+		Short: "Duplicate an app's environments and values to a new app",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			return a.runAppsDuplicate(args[0], duplicateDir)
+		},
+	}
+	duplicateCmd.Flags().StringVar(&duplicateDir, "dir", "", "root directory of app (to create .envkey file)")
+	cmd.AddCommand(duplicateCmd)
+
+	cmd.AddCommand(&cobra.Command{
 		Use:   "grant-access [app] [person-or-team] [app-role]",
 		Short: "Grant access to an app",
 		Args:  cobra.MaximumNArgs(3),
@@ -76,53 +146,10 @@ func (a *app) runAppsCreate(name, dir string) error {
 	if err != nil {
 		return err
 	}
-	if !s.state.Graph.CanCreateApp(s.auth.UserID) {
-		return fmt.Errorf("You don't have permission to create an app.")
-	}
-	if name == "" {
-		return errMissingArguments
-	}
-	for _, app := range s.state.Graph.Apps() {
-		if app.Name == name {
-			return fmt.Errorf("An app with that name already exists.")
-		}
-	}
-
-	payload := map[string]any{
-		"name":     name,
-		"settings": map[string]any{},
-	}
-	if dir != "" {
-		payload["path"] = dir
-	}
-	res, err := s.dispatch(coreproc.Action{Type: "envkey/client/CREATE_APP", Payload: payload})
+	newApp, err := a.appxCreateApp(s, name, dir, false, false)
 	if err != nil {
 		return err
 	}
-	if !res.Success {
-		return actionFailure(res, fmt.Sprintf("Creating the app %s failed.", name))
-	}
-
-	newApp := s.state.Graph.App(name)
-	if newApp == nil {
-		return fmt.Errorf("App not found after create")
-	}
-	role := s.state.Graph.AppRoleForUser(newApp.ID, s.auth.UserID)
-	roleName := ""
-	if role != nil {
-		roleName = role.Name
-	}
-
-	a.line("App created.\n")
-	table := &clitable.Table{ColWidths: []int{15, 40}}
-	table.Rows = append(table.Rows,
-		[]clitable.Cell{{Content: "App Name"}, {Content: newApp.Name}},
-		[]clitable.Cell{{Content: "Your Role"}, {Content: roleName}},
-		[]clitable.Cell{{Content: "Environments"}, {Content: environmentTree(s.state.Graph, newApp.ID)}},
-	)
-	a.line(table.String())
-	a.line("")
-	a.line("Use envkey set to set config values or envkey apps grant to give users access.")
 	return a.writeOut(cliout.Object{
 		{Key: "name", Value: newApp.Name},
 		{Key: "id", Value: newApp.ID},

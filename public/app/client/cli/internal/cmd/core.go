@@ -72,6 +72,18 @@ func (a *app) coreCommand() *cobra.Command {
 		c.Flags().StringVar(&opts.allowedOrigins, "allowed-origins", "",
 			"comma-separated browser origins allowed to reach the core (scheme optional, defaults to https)")
 	}
+	reportError := &cobra.Command{
+		Use:   "report-error",
+		Short: "Report an EnvKey error and upload recent logs.",
+		Args:  cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			return errors.New("core report-error is not supported in this fork: the command uploads logs to the upstream error-reports.envkey.com service, which this fork does not operate")
+		},
+	}
+	reportError.Flags().String("message", "", "Error message")
+	reportError.Flags().String("user", "", "User ID")
+	reportError.Flags().String("email", "", "User email")
+	cmd.AddCommand(reportError)
 	cmd.AddCommand(start, &cobra.Command{
 		Use:   "stop",
 		Short: "Stop the EnvKey local server process.",

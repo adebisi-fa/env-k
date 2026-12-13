@@ -116,9 +116,9 @@ envk core start
 
 Device state lives in the original CLI's config directory — `$XDG_CONFIG_HOME/envkey` or `~/.config/envkey` on Linux, `~/Library/Preferences/envkey` on macOS, `%APPDATA%\envkey\Config` on Windows — with the device key in the OS keyring (macOS/Windows) or the Linux keystore fallback file. A device registered by the TypeScript CLI is read as-is.
 
-State writes are TypeScript-compatible: the core process persists the same encrypted `local-state` file and crypto envelope, so a pending edit survives a core restart and a committed edit cannot come back after a restart. Key rotation, signed grants and recovery flows are library-proven but not yet wired into the core's write paths beyond the recorded session; creating a new environment and granting keys are not end-to-end proven in this release.
+State writes are TypeScript-compatible: the core process persists the same encrypted `local-state` file and crypto envelope, so a pending edit survives a core restart and a committed edit cannot come back after a restart. The write-path crypto is wired beyond the recorded session: key rotation, invites and device grants, recovery keys, app/block/environment creation, key generation, access grants, and org archive export/import are ported and gated by TypeScript-generated fixtures. New top-level environments are created in the web/desktop UI; `envs set` edits existing environments only, matching the TypeScript CLI.
 
-**Auto mode.** `--json` makes results machine-readable, disables prompts, and reports errors as `{"ok":false,"error":"..."}`. `--json-pretty` indents the same output; `--json-path` filters it. `--cli-envkey`/`CLI_ENVKEY` (the TypeScript CLI's access-key authentication) are **not supported in this build**; setting either fails with an explicit error, and commands must use a signed-in user account.
+**Auto mode.** `--json` makes results machine-readable, disables prompts, and reports errors as `{"ok":false,"error":"..."}`. `--json-pretty` indents the same output; `--json-path` filters it. `--cli-envkey`/`CLI_ENVKEY` (the TypeScript CLI's access-key authentication) authenticate through the core process's `AUTHENTICATE_CLI_KEY` action and take precedence over signed-in accounts; they are mutually exclusive with `--account`/`--org`.
 
 ```bash
 envk apps list --json
@@ -134,7 +134,7 @@ envk envs set my-app development LOG_LEVEL=debug
 envk envs commit my-app development --message "set LOG_LEVEL" --json
 ```
 
-`envs set` stages a pending change and `envs commit` commits it. This release is non-interactive: `envs commit` requires `--json` to commit; without it the command prints the pending changes and exits 1. Interactive prompts are a documented gap. App and environment names are positional; `envk init <app>` writes a `.envkey` file for tools that detect the app from the current directory (attaching an existing app only in this release).
+`envs set` stages a pending change and `envs commit` commits it. Auto mode (`--json`) is non-interactive; on a terminal the CLI prompts for missing names, choices, tokens, and passphrases, and asks before committing or resetting pending changes. App and environment names are positional; `envk init` writes a `.envkey` file for tools that detect the app from the current directory, and can create the app when one does not exist.
 
 **Core-process lifecycle.**
 
@@ -144,7 +144,7 @@ envk core restart
 envk core stop
 ```
 
-Not every subcommand is ported yet — see the [unported list](public/app/client/cli/README.md#unported-in-this-release). The TypeScript CLI is no longer shipped; its source stays as the parity oracle.
+The Go CLI implements the full 2.5.0 command tree; only `hosts destroy`, `core report-error`, and pending self-hosted sign-in are fork-unsupported. See the [CLI README](public/app/client/cli/README.md#command-surface). The TypeScript CLI is no longer shipped; its source stays as the parity oracle.
 
 ## Docs
 

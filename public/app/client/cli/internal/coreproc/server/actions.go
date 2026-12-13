@@ -71,6 +71,8 @@ var recordedActionSubset = map[string]actionSpec{
 	"envkey/api/DELETE_EXTERNAL_AUTH_PROVIDER":              {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/DELETE_LOCAL_KEY":                           {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/DELETE_SERVER":                              {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/REVOKE_INVITE":                              {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/SELF_HOSTED_RESYNC_FAILOVER":                {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/FORGET_DEVICE":                              {kind: actionAsync, loggableType: "authAction", graphAction: false},
 	"envkey/api/LIST_INVITABLE_SCIM_USERS":                  {kind: actionAsync, loggableType: "authAction", graphAction: false},
 	"envkey/api/RBAC_DELETE_ENVIRONMENT_ROLE":               {kind: actionAsync, loggableType: "orgAction", graphAction: true},
@@ -117,6 +119,7 @@ var recordedActionSubset = map[string]actionSpec{
 	// Tier B state-only client actions (stateOnlyActions in clientactions.go).
 	"envkey/client/SET_UI_LAST_SELECTED_ACCOUNT_ID":  {kind: actionClient},
 	"envkey/client/SET_DEFAULT_DEVICE_NAME":          {kind: actionClient},
+	"envkey/client/SELECT_DEFAULT_ACCOUNT":           {kind: actionClient},
 	"envkey/client/SKIP_SELF_HOSTED_UPGRADE_FOR_NOW": {kind: actionClient},
 	"envkey/client/CLEAR_THROTTLE_ERROR":             {kind: actionClient},
 	"envkey/client/CLEAR_GENERATED_CLI_USERS":        {kind: actionClient},
@@ -582,7 +585,8 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	case actionAuthenticateCliKey:
 		successPayload, actionErr = store.authenticateCLIKey(clientID, payload, client, s.api)
 		if actionErr == nil {
-			resultAccountID = asString(asMap(successPayload)["userId"])
+			// The CLI key is the account context for later calls.
+			resultAccountID = asString(payload["cliKey"])
 		}
 		resultAction = successAction(actionType, action, successPayload)
 	default:

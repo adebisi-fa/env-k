@@ -111,11 +111,6 @@ func (a *app) envsImportCommand() *cobra.Command {
 }
 
 func (a *app) envsSet(args []string, flags *envsSetFlags) error {
-	// Every TS alias spelling lands in the same bound field, so all of them
-	// reject before touching the core process.
-	if flags.localOverride || flags.overrideForUser != "" {
-		return fmt.Errorf("envs set --local-override/--override-user is not supported in this build (port pending)")
-	}
 	s, err := a.initCore(true)
 	if err != nil {
 		return err
@@ -151,6 +146,22 @@ func (a *app) envsSet(args []string, flags *envsSetFlags) error {
 
 	if envParent == nil {
 		return errMissingArguments
+	}
+	localsUserID := ""
+	if flags.localOverride {
+		localsUserID = s.auth.UserID
+		if !g.CanUpdateLocals(s.auth.UserID, envParent.ID, localsUserID) {
+			return fmt.Errorf("You don't have permission to modify %s.", envOrLocalsName(g, localsEnvID(envParent.ID, localsUserID)))
+		}
+	} else if flags.overrideForUser != "" {
+		user := findOverrideUser(g, flags.overrideForUser)
+		if user == nil {
+			return fmt.Errorf("User not found for override.")
+		}
+		localsUserID = user.ID
+		if !g.CanUpdateLocals(s.auth.UserID, envParent.ID, localsUserID) {
+			return fmt.Errorf("You don't have permission to modify %s.", envOrLocalsName(g, localsEnvID(envParent.ID, localsUserID)))
+		}
 	}
 	environmentsByName := map[string][]coreproc.Obj{}
 	for _, env := range g.EnvironmentsByEnvParentID()[envParent.ID] {
@@ -203,11 +214,13 @@ func (a *app) envsSet(args []string, flags *envsSetFlags) error {
 		}
 	}
 
-	if environment == nil {
-		return errMissingArguments
-	}
-	if !g.CanUpdateEnv(s.auth.UserID, environment.ID) {
-		return fmt.Errorf("You don't have permission to modify %s.", g.EnvName(environment.ID))
+	if localsUserID == "" {
+		if environment == nil {
+			return errMissingArguments
+		}
+		if !g.CanUpdateEnv(s.auth.UserID, environment.ID) {
+			return fmt.Errorf("You don't have permission to modify %s.", g.EnvName(environment.ID))
+		}
 	}
 
 	kvArgs := []string{}
@@ -253,7 +266,12 @@ func (a *app) envsSet(args []string, flags *envsSetFlags) error {
 		return err
 	}
 
-	envID := environment.ID
+	envID := ""
+	if localsUserID != "" {
+		envID = localsEnvID(envParent.ID, localsUserID)
+	} else {
+		envID = environment.ID
+	}
 	for _, key := range kv.Keys {
 		value := kv.Vals[key]
 		update := map[string]any{}
@@ -293,7 +311,11 @@ func (a *app) envsSet(args []string, flags *envsSetFlags) error {
 		}
 	}
 
-	a.line("Environment:", g.EnvName(environment.ID))
+	if localsUserID != "" {
+		a.line("Environment:", envOrLocalsName(g, envID))
+	} else {
+		a.line("Environment:", g.EnvName(environment.ID))
+	}
 
 	if flags.commit {
 		summary, table, _, hasPending := getPendingOutput(s.state, nil)
@@ -363,10 +385,6 @@ func (a *app) runEnvsSet(args []string, flags *envsSetFlags) error {
 }
 
 func (a *app) runEnvsCommit(appArg, envArg string, localOverride bool, overrideForUser, message string) error {
-	// All TS alias spellings share these bound fields; reject before core work.
-	if localOverride || overrideForUser != "" {
-		return fmt.Errorf("envs commit --local-override/--override-for-user is not supported in this build (port pending)")
-	}
 	s, err := a.initCore(true)
 	if err != nil {
 		return err
@@ -377,39 +395,54 @@ func (a *app) runEnvsCommit(appArg, envArg string, localOverride bool, overrideF
 	var envParent, environment *coreproc.Obj
 	var filter *pendingFilter
 	var pendingEnvironmentIDs []string
+	overrideUser := ""
+	if localOverride {
+		overrideUser = s.auth.UserID
+	} else if overrideForUser != "" {
+		overrideUser = overrideForUser
+	}
 	if !shouldCommitAll {
 		envParent = findEnvParent(g, appArg)
 		if envParent == nil {
 			return fmt.Errorf("Invalid app-or-block.")
 		}
-		pendingChoices := []coreproc.Obj{}
-		for _, env := range g.EnvironmentsByEnvParentID()[envParent.ID] {
-			if _, _, _, pending := getPendingOutput(s.state, &pendingFilter{
+		if overrideUser != "" {
+			user := findOverrideUser(g, overrideUser)
+			if user == nil {
+				return fmt.Errorf("User not found.")
+			}
+			localsID := localsEnvID(envParent.ID, user.ID)
+			filter = &pendingFilter{
 				envParentIDs:   map[string]bool{envParent.ID: true},
-				environmentIDs: map[string]bool{env.ID: true},
-			}); pending {
-				pendingChoices = append(pendingChoices, env)
+				environmentIDs: map[string]bool{localsID: true},
 			}
-		}
-		if len(pendingChoices) == 0 {
-			message := fmt.Sprintf("No environments for %s have pending updates.", envParent.Name)
-			if _, otherTable, _, otherPending := getPendingOutput(s.state, nil); otherPending {
-				message += "Other environments do have pending updates:\n" + otherTable
+			pendingEnvironmentIDs = []string{localsID}
+		} else {
+			pendingChoices := []coreproc.Obj{}
+			for _, env := range g.EnvironmentsByEnvParentID()[envParent.ID] {
+				if _, _, _, pending := getPendingOutput(s.state, &pendingFilter{
+					envParentIDs:   map[string]bool{envParent.ID: true},
+					environmentIDs: map[string]bool{env.ID: true},
+				}); pending {
+					pendingChoices = append(pendingChoices, env)
+				}
 			}
-			return fmt.Errorf("%s", message)
+			if len(pendingChoices) == 0 {
+				message := fmt.Sprintf("No environments for %s have pending updates.", envParent.Name)
+				if _, otherTable, _, otherPending := getPendingOutput(s.state, nil); otherPending {
+					message += "Other environments do have pending updates:\n" + otherTable
+				}
+				return fmt.Errorf("%s", message)
+			}
+			if environment, err = a.resolvePendingEnvironment(s, envParent, envArg); err != nil {
+				return err
+			}
+			filter = &pendingFilter{
+				envParentIDs:   map[string]bool{envParent.ID: true},
+				environmentIDs: map[string]bool{environment.ID: true},
+			}
+			pendingEnvironmentIDs = []string{environment.ID}
 		}
-		if envArg == "" {
-			return errMissingArguments
-		}
-		environment = g.FindEnvironment(envParent.ID, envArg)
-		if environment == nil {
-			return fmt.Errorf("Environment %s does not exist, or you don't have access.", envArg)
-		}
-		filter = &pendingFilter{
-			envParentIDs:   map[string]bool{envParent.ID: true},
-			environmentIDs: map[string]bool{environment.ID: true},
-		}
-		pendingEnvironmentIDs = []string{environment.ID}
 	}
 
 	envParentIDs := []string{}
@@ -437,7 +470,23 @@ func (a *app) runEnvsCommit(appArg, envArg string, localOverride bool, overrideF
 	}
 	a.line(summary, "\n"+table)
 	if !a.auto() {
-		return errMissingArguments
+		p, err := a.prompter()
+		if err != nil {
+			return err
+		}
+		label := "Commit all changes?"
+		if envParent != nil && environment != nil {
+			label = fmt.Sprintf("Commit %s %s changes?", envParent.Name, g.EnvName(environment.ID))
+		} else if envParent != nil && overrideUser != "" {
+			label = fmt.Sprintf("Commit %s local override changes?", envParent.Name)
+		}
+		ok, err := p.Confirm(label, false)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fmt.Errorf("Commit aborted.")
+		}
 	}
 
 	payload := map[string]any{"message": message}

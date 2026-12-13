@@ -53,7 +53,13 @@ func (a *app) versionsCommand() *cobra.Command {
 	f.StringVar(&overridesForUser, "overrides-for-user", "", "View versions for the local overrides of another user")
 	f.StringSliceVarP(&vars, "vars", "k", nil, "List versions for a specific variable or set of variables")
 	f.StringSliceVar(&vars, "keys", nil, "List versions for a specific variable or set of variables")
-	cmd.AddCommand(list)
+	cmd.AddCommand(
+		list,
+		a.versionsDiffsCommand(),
+		a.versionsCommitDiffsCommand(),
+		a.versionsShowCommand(),
+		a.versionsRevertCommand(),
+	)
 	return cmd
 }
 
@@ -62,58 +68,13 @@ func (a *app) runVersionsList(appOrBlockArg, environmentArg, branch string, loca
 	if err != nil {
 		return err
 	}
-	appOrBlockArg = s.defaultAppArg(appOrBlockArg)
-	environmentArg = s.defaultEnvArg(environmentArg)
-	graph := s.state.Graph
-
-	// envParentsByName/ById are keyed exactly as lib/args.ts builds them
-	// (lowercased names/ids, looked up with the raw argument).
-	envParent := lookupEnvParent(graph, appOrBlockArg)
-	if envParent == nil {
-		return errMissingArguments
+	target, err := a.resolveVersionTarget(s, appOrBlockArg, environmentArg, branch, localOverride, overrideUser)
+	if err != nil {
+		return err
 	}
-	if localOverride || overrideUser != "" {
-		return fmt.Errorf("versions list --local-override/--override-user is not supported in this build (port pending)")
-	}
-
-	var appEnv *coreproc.Obj
-	if environmentArg != "" && branch != "" {
-		// lib/args.ts selectPrereqsForVersionCommands branch path: the branch
-		// argument must resolve to some environment of the app, and a sub
-		// environment under the matched parent must exist. (TS does not compare
-		// the resolved branch to the chosen sub; it picks the first sub.)
-		parent := findEnvironment(graph, envParent.ID, environmentArg, false, nil)
-		branchEnv := findEnvironment(graph, envParent.ID, branch, false, nil)
-		if parent != nil && branchEnv != nil {
-			for _, sub := range graph.EnvironmentsByEnvParentID()[envParent.ID] {
-				if sub.IsSub && sub.ParentEnvironmentID == parent.ID {
-					copy := sub
-					appEnv = &copy
-					break
-				}
-			}
-		}
-		if appEnv == nil {
-			kind := "app"
-			if envParent.Type == coreproc.TypeBlock {
-				kind = "block"
-			}
-			return fmt.Errorf("The branch does not exist, or it did not match the parent environment for the %s.", kind)
-		}
-	} else if environmentArg != "" {
-		appEnv = findEnvironment(graph, envParent.ID, environmentArg, false, nil)
-		if appEnv == nil {
-			return fmt.Errorf("Invalid environment")
-		}
-	} else {
-		return errMissingArguments
-	}
-	// envTest is applied after resolution for both the branch and the regular
-	// environment path (lib/args.ts:806-811).
-	if !graph.CanReadEnv(s.auth.UserID, appEnv.ID) {
-		return fmt.Errorf("You lack permission to perform the action for that environment.")
-	}
-	envDescription := "- " + displayFullEnvName(graph, appEnv.ID)
+	envParent := target.envParent
+	envID := target.environmentID
+	envDescription := target.envDescription
 
 	if s.state.ChangesetsNeedFetch(envParent.ID) {
 		a.spinnerStart("Fetching and decrypting...")
@@ -131,7 +92,7 @@ func (a *app) runVersionsList(appOrBlockArg, environmentArg, branch string, loca
 		_ = res // TS ignores fetch errors here (TODO in fetchChangesetsIfNeeded)
 	}
 
-	changesets := s.state.EnvChangesets(envParent.ID, appEnv.ID, vars)
+	changesets := s.state.EnvChangesets(envParent.ID, envID, vars)
 	if len(changesets) == 0 {
 		a.line(fmt.Sprintf("There are no versions for %s %s", envParent.Name, envDescription))
 		return a.succeed()

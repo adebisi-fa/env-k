@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -90,6 +92,11 @@ func (a *app) initCoreMode(requireAuth, forceChooseAccount bool) (*session, erro
 	if st.Locked {
 		return nil, errLocked
 	}
+	// CLI-key auth (lib/auth.ts authenticate): the key takes precedence over
+	// account selection and disables app detection.
+	if key := a.cliKey(); key != "" {
+		return a.initCLIKeySession(client, st, key)
+	}
 	if a.detected == nil {
 		if cwd, err := os.Getwd(); err == nil {
 			a.detected = detectProject(st, cwd)
@@ -130,6 +137,54 @@ func (a *app) initCoreMode(requireAuth, forceChooseAccount bool) (*session, erro
 	s.auth = auth
 	s.accountID = auth.UserID
 	s.detected = a.detected
+	return s, nil
+}
+
+// cliKeyHash is sha256(key) hex, the cliKeyAccounts map key.
+func cliKeyHash(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:])
+}
+
+// initCLIKeySession authenticates a CLI key through the core process and uses
+// the key as the account context, mirroring lib/auth.ts + lib/core.ts initCore.
+func (a *app) initCLIKeySession(client *coreproc.Client, st *coreproc.State, key string) (*session, error) {
+	client.AccountID = key
+	hash := cliKeyHash(key)
+	auth, ok := st.CliKeyAccounts[hash]
+	if !ok {
+		res, err := client.Dispatch(coreproc.Action{
+			Type:    "envkey/client/AUTHENTICATE_CLI_KEY",
+			Payload: map[string]any{"cliKey": key},
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !res.Success {
+			return nil, fmt.Errorf("EnvKey CLI initialization error: %s", res.FailureReason())
+		}
+		st = res.State
+		auth, ok = st.CliKeyAccounts[hash]
+		if !ok {
+			return nil, errors.New("EnvKey CLI initialization error: CLI key authentication failed")
+		}
+	}
+	s := &session{client: client, state: st, auth: &auth, accountID: key}
+	// TS initCore re-dispatches AUTHENTICATE_CLI_KEY when the fetched state has
+	// no graph (fresh device or stale cache).
+	if st.GraphUpdatedAt == nil {
+		res, err := client.Dispatch(coreproc.Action{
+			Type:    "envkey/client/AUTHENTICATE_CLI_KEY",
+			Payload: map[string]any{"cliKey": key},
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !res.Success {
+			return nil, fmt.Errorf("EnvKey CLI initialization error: %s", res.FailureReason())
+		}
+		s.state = res.State
+	}
 	return s, nil
 }
 

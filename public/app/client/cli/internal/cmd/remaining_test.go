@@ -318,13 +318,6 @@ func TestRemainingErrorPaths(t *testing.T) {
 			wantOut:  "",
 		},
 		{
-			name:       "completion unsupported action",
-			args:       []string{"completion", "install"},
-			wantCode:   1,
-			wantPrefix: "Using ",
-			wantErr:    "completion install is not supported in this build (port pending)",
-		},
-		{
 			name:     "init unknown app is a silent prompt failure in auto",
 			args:     []string{"init", "nope", "--json", "--account", "parity-owner@parity.local"},
 			wantCode: 1,

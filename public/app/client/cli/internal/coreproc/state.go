@@ -7,24 +7,25 @@ import (
 
 // Auth is the persisted subset of Client.ClientUserAuth the read commands use.
 type Auth struct {
-	Type               string          `json:"type"`
-	Token              string          `json:"token"`
-	UserID             string          `json:"userId"`
-	OrgID              string          `json:"orgId"`
-	Email              string          `json:"email"`
-	FirstName          string          `json:"firstName"`
-	LastName           string          `json:"lastName"`
-	Provider           string          `json:"provider"`
-	DeviceID           string          `json:"deviceId"`
-	Privkey            json.RawMessage `json:"privkey"`
-	OrgName            string          `json:"orgName"`
-	DeviceName         string          `json:"deviceName"`
-	HostURL            string          `json:"hostUrl"`
-	HostType           string          `json:"hostType"`
-	DeploymentTag      string          `json:"deploymentTag"`
-	RequiresPassphrase bool            `json:"requiresPassphrase"`
-	RequiresLockout    bool            `json:"requiresLockout"`
-	LockoutMs          int64           `json:"lockoutMs"`
+	Type                   string          `json:"type"`
+	Token                  string          `json:"token"`
+	UserID                 string          `json:"userId"`
+	OrgID                  string          `json:"orgId"`
+	Email                  string          `json:"email"`
+	FirstName              string          `json:"firstName"`
+	LastName               string          `json:"lastName"`
+	Provider               string          `json:"provider"`
+	DeviceID               string          `json:"deviceId"`
+	Privkey                json.RawMessage `json:"privkey"`
+	OrgName                string          `json:"orgName"`
+	DeviceName             string          `json:"deviceName"`
+	HostURL                string          `json:"hostUrl"`
+	HostType               string          `json:"hostType"`
+	ExternalAuthProviderID string          `json:"externalAuthProviderId"`
+	DeploymentTag          string          `json:"deploymentTag"`
+	RequiresPassphrase     bool            `json:"requiresPassphrase"`
+	RequiresLockout        bool            `json:"requiresLockout"`
+	LockoutMs              int64           `json:"lockoutMs"`
 }
 
 // HasPrivkey reports whether the account can decrypt org data.
@@ -56,6 +57,8 @@ type Obj struct {
 	AppGroupBlockID       string           `json:"appGroupBlockId"`
 	BlockGroupID          string           `json:"blockGroupId"`
 	ObjectID              string           `json:"objectId"`
+	CreatorID             string           `json:"creatorId"`
+	InvitedByID           string           `json:"invitedById"`
 	InviteeID             string           `json:"inviteeId"`
 	GranteeID             string           `json:"granteeId"`
 	KeyableParentID       string           `json:"keyableParentId"`
@@ -124,10 +127,13 @@ type GeneratedCliUser struct {
 	CliKey string `json:"cliKey"`
 }
 
-// ChangesetAction is one replayable env-update action inside a changeset. Only
-// meta is needed to list versions.
+// ChangesetAction is one replayable env-update action inside a changeset.
 type ChangesetAction struct {
-	Type string `json:"type"`
+	Type    string `json:"type"`
+	Payload struct {
+		Diffs   json.RawMessage `json:"diffs"`
+		Reverse json.RawMessage `json:"reverse"`
+	} `json:"payload"`
 	Meta struct {
 		EnvParentID   string   `json:"envParentId"`
 		EnvironmentID string   `json:"environmentId"`
@@ -155,6 +161,7 @@ type ChangesetsBlob struct {
 type State struct {
 	Locked                  bool                       `json:"locked"`
 	OrgUserAccounts         map[string]Auth            `json:"orgUserAccounts"`
+	CliKeyAccounts          map[string]Auth            `json:"cliKeyAccounts"`
 	DefaultAccountID        string                     `json:"defaultAccountId"`
 	DefaultDeviceName       string                     `json:"defaultDeviceName"`
 	RequiresPassphrase      bool                       `json:"requiresPassphrase"`
@@ -167,6 +174,12 @@ type State struct {
 	ChangesetsFetchedAt     map[string]int64           `json:"changesetsFetchedAt"`
 	GeneratedEnvkeys        map[string]GeneratedEnvkey `json:"generatedEnvkeys"`
 	GeneratedCliUsers       []GeneratedCliUser         `json:"generatedCliUsers"`
+	GeneratedRecoveryKey    json.RawMessage            `json:"generatedRecoveryKey"`
+	GeneratedInvites        []json.RawMessage          `json:"generatedInvites"`
+	GeneratedDeviceGrants   []json.RawMessage          `json:"generatedDeviceGrants"`
+	LoadedInvite            json.RawMessage            `json:"loadedInvite"`
+	LoadedDeviceGrant       json.RawMessage            `json:"loadedDeviceGrant"`
+	CompletedExternalAuth   json.RawMessage            `json:"completedExternalAuth"`
 	PendingEnvUpdates       []json.RawMessage          `json:"pendingEnvUpdates"`
 	LoggedActionsWithTxnIDs []json.RawMessage          `json:"loggedActionsWithTransactionIds"`
 	LogsTotalCount          *int64                     `json:"logsTotalCount"`

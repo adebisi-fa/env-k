@@ -20,69 +20,77 @@ it is a plan-mandated fork addition. Its compatibility proof is a state
 snapshot created by the TS CLI and read by Go, not a differential stdout
 capture.
 
-## Commands ported (tasks 3.2 – 3.4)
+## Command surface
 
-| group | commands | parity fixtures |
-|-------|----------|-----------------|
-| accounts | `accounts list` (aliases `accounts`, `account`), `accounts device-settings` | `accounts/{list,list-json,device-settings}` |
-| org | `org settings` | `org/settings` |
-| apps | `apps list`, `apps collaborators` (alias `people`), `apps create [name] --dir`, `apps grant-access [app] [person-or-team] [app-role]` | `apps/{list,list-json,create,create-json,collaborators,collaborators-json,grant-access-json}` |
-| blocks | `blocks create [name]`; `blocks list` matches the oracle's crash contract (see gaps) | `blocks/{list,create,create-json}` |
-| branch | `branch list [app-or-block] [parent-environment]`, `branch create [app-or-block] [parent-environment] [name]` (aliases `branches`) | `branch/{list,list-json,create}` |
-| envs writes | `envs set`, `envs commit`, `envs export`, `envs import` | `envs/{set,commit,export,import,import-json}` |
-| envs reads | `envs list`, `envs show` | `envs/{ls,ls-json,show,show-json}` |
-| teams | `teams list` (aliases `teams`, `team`), `teams create` (no community-API handler; gap) | `teams/{list,list-json}` |
-| users | `users list` (aliases `users`, `user`, `people`, `person`) | `users/{list,list-json}` |
-| devices | `devices list [person] --mine` (aliases `devices`, `device`) | `devices/{list,list-json}` |
-| rbac | `rbac org-roles`, `rbac app-roles`, `rbac environment-roles` | `rbac/{org-roles,org-roles-json,app-roles,environment-roles}` |
-| logs | `logs` (`--auth`, `--host`, page/filter flags) | `logs/{auth-json,host-logs}` |
-| archives | `archives export` | `archives/{export,export-json}` |
-| aliases | top-level `show` (same handler as `envs show`), plus `set`/`commit`/`export`/`import` for the ported env commands | `aliases/{show,show-json}` |
-| cli-keys | `cli-keys list` (aliases `cli-keys`, `cli-key`), `cli-keys create [name] [role]` | `cli-keys/{list,list-json,create}` |
-| completion | `completion check` | `completion/check` |
-| core | `core start`, `core stop`, `core status`, `core restart`, `core token`, `core install-service`, `core uninstall-service` (fork additions) | `core/status` |
-| hosts | `hosts resync-failover` (alias `host`) | `hosts/resync-failover` |
-| init | `init [app]` (attach existing app) | `init/{attach-app,attach-app-json}` |
-| local-keys | `local-keys list [app]`, `local-keys create [app] [environment] [key-name]` (alias `local-key`) | `local-keys/{list,list-json,create}` |
-| servers | `servers list [app]`, `servers create [app] [environment] [server-name]` (alias `server`) | `servers/{list,list-json,create}` |
-| versions | `versions list [app-or-block] [environment]` | `versions/{list,list-json}` |
+The Go CLI ports the full 2.5.0 command tree. `envk <group> --help` is the
+authoritative command/flag list:
 
-`accounts accept-invite` is still unported; parity setup runs it with the TS
-oracle (the oracle is not shipped).
+- **accounts** — list, device settings, accept-invite, sign-in (email or SAML),
+  sign-out, lock, unlock, set/clear passphrase, set/clear lockout, set default
+  account, set default device name, forget.
+- **apps** — list, collaborators, create, current, delete, duplicate, cli-keys,
+  grant-access, update-access, revoke-access.
+- **archives** — export. **blocks** — list, create, connect, disconnect, delete.
+  **branch** — list, create, checkout, delete.
+- **cli-keys** — list, create, rename, delete. **completion** — check, install,
+  uninstall. **core** — status, start, stop, restart, token, rotate-token,
+  install-service, uninstall-service.
+- **devices** — list, authorize, pending, revoke-pending, revoke.
+- **envs** — list, show, set, commit, pending, reset, export, import, with local
+  override flags.
+- **hosts** — resync-failover. **init** — attach an existing app or create one.
+  **local-keys** — list, create, delete, regen.
+- **logs**, **org** (settings, require-lockout, require-passphrase, delete),
+  **rbac** (org/app/environment roles).
+- **servers** — list, create, delete, regen.
+- **teams** — list, create, delete, members, apps, add-member, remove-member.
+- **users** — list, invite, revoke-invite, delete, update-org-role.
+- **versions** — list, show, diffs, commit-diffs, revert.
+- **top-level aliases** — sign-in (login/authenticate/auth), sign-out (logout),
+  accept-invite, lock, unlock, pending, reset, checkout, invite,
+  authorize-device, set, show, commit, export, import.
 
-## Unported in this release
+Behavior is still gated by the recorded parity corpus plus TS-generated fixtures
+for the ported command paths.
 
-The corpus-gated surface is complete, but the Go CLI is not yet a full
-replacement. Explicitly unported:
+Local overrides: `envs show|set|commit --local-override`/`-l` read, stage, and
+commit the current user's locals (`envParentId|userId`); the
+`--override-user` (show/set) and `--override-for-user` (commit) forms target
+another org or CLI user and are permission-checked. `versions list
+--local-override` lists local override versions. Pending local overrides
+survive a core restart and are committed with `COMMIT_ENVS`; shared values are
+never modified by these flags.
 
-- `completion install` / `uninstall` (yargs' generated script rewrites shell rc
-  files; only the read-only `check` is ported);
-- `core report-error` (external log upload; the lifecycle commands are ported);
-- `hosts destroy` (only `hosts resync-failover`);
-- the interactive `init` create-new-app / choose-app flow (only attaching an
-  existing app);
-- `versions show` / `revert` / `diffs` / `commit-diffs` (only `versions
-  list`);
-- the top-level aliases that map to unported commands: `sign-in`, `sign-out`,
-  `accept-invite`, `lock`, `unlock`, `pending`, `reset`, `checkout`,
-  `invite`, `authorize-device` (`show`, `set`, `commit`, `export`, `import`
-  are registered);
-- other members of the gated groups not listed above (for example `apps
-  delete`, `blocks connect`, `branch delete`, `teams add-member`, `users
-  invite`, `devices authorize`) remain later clusters;
-- local-override/override-user paths (`envs show/set/commit`, `versions list`)
-  are rejected explicitly until locals are ported; prompts are
-  non-interactive (missing positionals fail with the TS auto-mode prompt
-  error);
-- CLI-key authentication (`--cli-envkey` / `CLI_ENVKEY`): the flags exist for
-  parity but fail before any work — "CLI-key authentication is not supported in
-  this build; use a user account";
-- write-path crypto beyond the recorded session: the 2.x envelope,
-  signed-payload, key-rotation, signed-grant and recovery primitives are
-  library-proven, but the core's write paths only wire the recorded session
-  (env fetch/edit/commit). Creating new environments and granting keys are not
-  end-to-end proven; a follow-up entry in `tasks.md` tracks wiring the
-  envelope/signed payloads into the core write paths.
+Prompts: outside auto mode, commands that need a missing name, choice, token, or
+passphrase prompt on the terminal (passwords are not echoed). In auto mode
+(`--json`, `--json-pretty`, or a CLI key) prompts are disabled and the command
+exits with the TS auto-mode prompt error.
+
+## Fork-unsupported
+
+These require infrastructure this fork does not ship. They fail with an explicit
+error:
+
+- `hosts destroy` — the upstream AWS self-hosted deployment/destroy tooling is
+  not in this repository;
+- `core report-error` — uploads logs to the upstream
+  `error-reports.envkey.com` service, which this fork does not operate;
+- pending self-hosted deployment sign-in (`SIGN_IN_PENDING_SELF_HOSTED`).
+
+CLI-key authentication (`--cli-envkey` / `CLI_ENVKEY`) is supported: the key
+authenticates through the core process's `AUTHENTICATE_CLI_KEY` action and takes
+precedence over signed-in account selection. It conflicts with `--account` and
+`--org`.
+
+Creating a new top-level environment with `envs set` is not possible (as in the
+TypeScript CLI): create environments in the web/desktop UI. `envk init` can
+create a new app and its initial environments.
+
+The write-path crypto is wired beyond the recorded session: key rotation,
+invites and device grants, recovery keys, app/block/environment creation
+(`COMMIT_ENVS {initEnvs:true}` key initialization), key generation, access
+grants, and org archive export/import are ported and gated by
+TypeScript-generated fixtures (see `docs/cli-migration.md`).
 
 ## Core-process architecture
 

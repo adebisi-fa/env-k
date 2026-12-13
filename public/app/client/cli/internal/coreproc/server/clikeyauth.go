@@ -82,6 +82,14 @@ func (s *stateStore) authenticateCLIKey(clientID string, payload map[string]any,
 	acct["graphUpdatedAt"] = res["graphUpdatedAt"]
 	acct["signedTrustedRoot"] = res["signedTrustedRoot"]
 	acct["trustedRoot"] = trustedRoot
+	// TS stores the authenticated slice under the raw key
+	// (handler.ts accountStates[action.meta.accountIdOrCliKey]); later
+	// /state and action calls pass the raw key.
+	cliAcct := s.ensureAccount(cliKey)
+	cliAcct["graph"] = res["graph"]
+	cliAcct["graphUpdatedAt"] = res["graphUpdatedAt"]
+	cliAcct["signedTrustedRoot"] = res["signedTrustedRoot"]
+	cliAcct["trustedRoot"] = trustedRoot
 
 	result := map[string]any{
 		"type":       "clientCliAuth",
