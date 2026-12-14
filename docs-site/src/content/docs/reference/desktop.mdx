@@ -60,10 +60,12 @@ The desktop passes this allowlist to the `envk-cli` sidecar:
 
 ## First launch
 
-The desktop installs `envk` and `envk-source` into `~/bin` (with
-`envkey`/`envkey-source` aliases) when they are missing, then uses the bundled
-sidecars as the fallback. The CLI and source installers verify release
-signatures before installing.
+The desktop installs `envk` and `envk-source` into `~/.local/bin` (with
+`envkey`/`envkey-source` aliases) when they are missing or outdated, then uses
+the bundled sidecars as the fallback. A tool installed into `~/.local/bin`
+retires its legacy `~/bin` copies; a current or newer install in `~/bin` is
+still detected. The CLI and source installers verify release signatures before
+installing.
 
 ## Limits
 

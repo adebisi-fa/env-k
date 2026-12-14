@@ -9,7 +9,10 @@
 //! TS semantics ported (cli_tools.ts line refs):
 //! - Locating a binary is a fixed candidate-path check, not a PATH scan
 //!   (`getBinPath`, :281-314): darwin/linux `/usr/local/bin`, win32
-//!   `~/bin` (`getWindowsBin`, :463). The fork installs the `envk` /
+//!   `~/bin` (`getWindowsBin`, :463). The fork installs into `~/.local/bin`
+//!   on every platform (matching the shell installers and the CLI
+//!   self-upgrade) and keeps `~/bin` as a legacy candidate and cleanup
+//!   source. The fork installs the `envk` /
 //!   `envk-source` names; the TS-era `envkey` / `envkey-source` names are
 //!   compatibility symlinks created beside each install (never overwriting a
 //!   real file), so the TS `-v2` collision tier is not needed — the new
@@ -32,9 +35,10 @@
 //!   Unparseable / failing `--version` is `Unknown` (the TS would reinstall
 //!   over it); 5.4 decides what to do with `Unknown`.
 //! - Divergence (controller ruling, replaces the TS first-existing
-//!   `getBinPath` scan): with the fork's two-dir model (system dir + `~/bin`
-//!   install target) first-existing spawns an unbounded family of
-//!   Outdated→install→Outdated loops — a stale or v1 candidate in the dir
+//!   `getBinPath` scan): with the fork's multi-dir model (system dir +
+//!   `~/.local/bin` install target + legacy `~/bin`) first-existing spawns an
+//!   unbounded family of Outdated→install→Outdated loops — a stale or v1
+//!   candidate in the dir
 //!   that wins the scan outranks the fresh install forever. `check_status`
 //!   is version-major instead: `--version` on ALL existing candidates, the
 //!   NEWEST decides the verdict, tie → earlier candidate (system dir first);
@@ -49,13 +53,16 @@
 //!   `Current` verdict — including a *newer* installed version — and
 //!   `Unknown` never touch the filesystem. Porting TS's `status != Current`
 //!   would silently reintroduce the downgrade.
-//! - Target dir: `~/bin` on ALL platforms — deliberate deviation from the
-//!   TS `install` switch (:364-377, darwin/linux `/usr/local/bin`): the task
-//!   text says "user bin dir" and non-root users cannot sudo into
-//!   `/usr/local/bin` (controller ruling). `candidate_paths` keeps
+//! - Target dir: `~/.local/bin` on ALL platforms — matches the shell
+//!   installers and the CLI self-upgrade's realignment (the TS used
+//!   darwin/linux `/usr/local/bin`, which needs sudo for non-root users;
+//!   older fork builds wrote `~/bin`). `candidate_paths` keeps
 //!   `/usr/local/bin` first on unix so existing system installs still win,
-//!   and includes the user bin dir so a completed install flips the next
-//!   check to `Current` (no Missing→install→Missing loop).
+//!   and includes the user bin dir and legacy `~/bin` so a completed install
+//!   flips the next check to `Current` (no Missing→install→Missing loop) and
+//!   a standalone install in `~/.local/bin` is seen. Installing a tool into
+//!   `~/.local/bin` removes its legacy `~/bin` copies (the replacement must
+//!   exist; symlink aliases must point back into `~/bin`).
 //! - Compat aliases (replaces the TS v1-collision rule, `install`
 //!   :353-362): after each install, `envkey` -> `envk` and
 //!   `envkey-source` -> `envk-source` are created in the bin dir unless
@@ -152,17 +159,31 @@ pub fn bundled_version(tool: Tool) -> &'static str {
     raw.trim()
 }
 
-/// User bin dir `~/bin` — TS `getWindowsBin` (:463) on win32
-/// (`os.homedir()` reads USERPROFILE there); the fork's unix install
-/// target too (controller ruling: task text "user bin dir", no sudo
-/// dependency).
-fn user_bin_dir() -> PathBuf {
+/// Home directory (`USERPROFILE` first on Windows, `HOME` elsewhere).
+fn home_dir() -> PathBuf {
     let home = if cfg!(windows) {
         std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))
     } else {
         std::env::var_os("HOME")
     };
-    home.map_or_else(|| PathBuf::from("bin"), |h| PathBuf::from(h).join("bin"))
+    home.map_or_else(|| PathBuf::from("."), PathBuf::from)
+}
+
+/// User bin dir `~/.local/bin` — the shell installers' and the CLI
+/// self-upgrade's default target on every platform (Windows:
+/// `%USERPROFILE%\.local\bin`). Matching that default keeps one install
+/// location, so the startup check sees a standalone CLI install and never
+/// reinstalls bundled copies beside it.
+fn user_bin_dir() -> PathBuf {
+    home_dir().join(".local").join("bin")
+}
+
+/// Legacy user bin dir `~/bin` — where older desktop builds and installers
+/// wrote the tools. Kept as a check candidate (a current or newer install
+/// there still counts) and cleaned up once the tool is installed into
+/// `user_bin_dir()`.
+fn legacy_bin_dir() -> PathBuf {
+    home_dir().join("bin")
 }
 
 /// Candidate dirs for the check. Dev-only override `ENVK_CANDIDATE_DIRS`
@@ -176,18 +197,22 @@ fn candidate_dirs() -> Vec<PathBuf> {
         return std::env::split_paths(&dirs).collect();
     }
     if cfg!(windows) {
-        vec![user_bin_dir()]
+        vec![user_bin_dir(), legacy_bin_dir()]
     } else {
-        vec![PathBuf::from("/usr/local/bin"), user_bin_dir()]
+        vec![
+            PathBuf::from("/usr/local/bin"),
+            user_bin_dir(),
+            legacy_bin_dir(),
+        ]
     }
 }
 
 /// Candidate locations (TS `getBinPath` :281-314 + `getWindowsBin` :463):
-/// unix `/usr/local/bin` then the user bin install target (controller
-/// ruling); win32 `~/bin`. Since `check_status` is version-major, this
-/// order is only the TIE-BREAK: system dir first within each name tier
-/// (equal-version system installs still win), `-v2` tier before the plain
-/// tier (TS :286-307).
+/// unix `/usr/local/bin`, then the user bin install target (`~/.local/bin`),
+/// then the legacy `~/bin`; win32 `~/.local/bin` then `~/bin`. Since
+/// `check_status` is version-major, this order is only the TIE-BREAK:
+/// system dir first within each name tier (equal-version system installs
+/// still win), `-v2` tier before the plain tier (TS :286-307).
 pub fn candidate_paths(tool: Tool) -> Vec<PathBuf> {
     let dirs = candidate_dirs();
     let ext = if cfg!(windows) { ".exe" } else { "" };
@@ -401,11 +426,10 @@ fn sidecar_path_in(
     None
 }
 
-/// Install target dir — `~/bin` on all platforms (controller ruling: the
-/// task text says "user bin dir"; the TS darwin/linux `/usr/local/bin`
-/// switch (:364-377) would need sudo for non-root users — see module docs).
-/// Always among the `candidate_paths` check locations, so a completed
-/// install flips the next check to `Current`.
+/// Install target dir — `~/.local/bin` on all platforms, matching the shell
+/// installers and the CLI self-upgrade (no sudo dependency). Always among
+/// the `candidate_paths` check locations, so a completed install flips the
+/// next check to `Current`.
 pub fn install_bin_dir() -> PathBuf {
     user_bin_dir()
 }
@@ -517,6 +541,112 @@ fn install_tool_scanned(
     Ok(Some(target))
 }
 
+/// Canonical path as a comparable string (symlinks resolved; lowercased on
+/// Windows so case variants compare equal). `None` when the path is missing.
+fn canon_path(path: &Path) -> Option<String> {
+    let resolved = std::fs::canonicalize(path).ok()?;
+    let s = resolved.to_string_lossy().into_owned();
+    Some(if cfg!(windows) { s.to_lowercase() } else { s })
+}
+
+/// True when both paths resolve to the same file (guards deleting the file
+/// the installer just wrote when directories are spellings of each other).
+fn same_path(a: &Path, b: &Path) -> bool {
+    match (canon_path(a), canon_path(b)) {
+        (Some(ca), Some(cb)) => ca == cb,
+        _ => false,
+    }
+}
+
+/// True when `link` is a symlink whose immediate target lives in `dir`
+/// (the envkey -> envk compat alias). A symlink pointing elsewhere is not
+/// ours and is left alone.
+fn symlink_points_within(link: &Path, dir: &Path) -> bool {
+    let Ok(target) = std::fs::read_link(link) else {
+        return false;
+    };
+    let target = if target.is_absolute() {
+        target
+    } else {
+        link.parent().unwrap_or(Path::new(".")).join(target)
+    };
+    let target_dir = target.parent().unwrap_or(Path::new(""));
+    match (canon_path(target_dir), canon_path(dir)) {
+        (Some(a), Some(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// Remove the copies of `tool` an older desktop build or installer left in
+/// the legacy `~/bin` once the tool is installed in `current_dir`
+/// (`~/.local/bin`). Requires the tool's replacement to already exist in
+/// `current_dir`; per file: only regular files or symlinks, never a
+/// directory; a real file only when a distinct replacement of the same name
+/// exists (same-file guard), and a symlink only when it points back into the
+/// legacy dir. Returns the removed paths.
+fn cleanup_legacy_tool_in(legacy: &Path, current_dir: &Path, tool: Tool) -> Vec<PathBuf> {
+    let Some(legacy_canon) = canon_path(legacy) else {
+        return Vec::new();
+    };
+    if Some(legacy_canon) == canon_path(current_dir) {
+        return Vec::new();
+    }
+    let ext = if cfg!(windows) { ".exe" } else { "" };
+    let names: Vec<String> = match tool {
+        Tool::Cli => vec![install_name(tool), alias_name(tool)],
+        Tool::EnvkeySource => vec![
+            install_name(tool),
+            alias_name(tool),
+            format!("es{ext}"),
+        ],
+    };
+    let mut removed = Vec::new();
+    // Never touch legacy files unless the tool's replacement is already in
+    // the new dir — otherwise the legacy copy may be the only one.
+    if std::fs::symlink_metadata(current_dir.join(install_name(tool))).is_err() {
+        return removed;
+    }
+    for name in names {
+        let old = legacy.join(&name);
+        let Ok(meta) = std::fs::symlink_metadata(&old) else {
+            continue;
+        };
+        if meta.is_dir() {
+            continue;
+        }
+        if meta.file_type().is_symlink() {
+            // A compat alias is ours only when it points back into the
+            // legacy dir (envkey -> envk); anything else is left alone.
+            if !symlink_points_within(&old, legacy) {
+                continue;
+            }
+        } else {
+            // A real file: only when a distinct replacement exists in the
+            // new dir (same-file guard for directory aliases/spellings).
+            let new = current_dir.join(&name);
+            if std::fs::symlink_metadata(&new).is_err() || same_path(&old, &new) {
+                continue;
+            }
+        }
+        match std::fs::remove_file(&old) {
+            Ok(()) => {
+                println!("[envk] removed legacy install {}", old.display());
+                removed.push(old);
+            }
+            Err(err) => eprintln!(
+                "[envk] could not remove legacy install {}: {err}",
+                old.display()
+            ),
+        }
+    }
+    removed
+}
+
+/// [`cleanup_legacy_tool_in`] against the real `~/bin` legacy dir.
+fn cleanup_legacy_tool(tool: Tool, current_dir: &Path) -> Vec<PathBuf> {
+    cleanup_legacy_tool_in(&legacy_bin_dir(), current_dir, tool)
+}
+
 /// Port of TS `which("es")` (:390-398): does `name` resolve to a runnable
 /// file on `path_var`? (Windows mirrors `which`'s PATHEXT handling with the
 /// common executable extensions.)
@@ -599,9 +729,9 @@ fn make_link(target: &Path, link: &Path) -> Option<PathBuf> {
 /// PATH handling (brief: "mirror the TS"). The TS edits no shell rc files
 /// and never touches PATH: it installed to `/usr/local/bin` (already on
 /// every shell's PATH), so it needed no guidance. The fork installs to
-/// `~/bin` (controller ruling), which is commonly off PATH on unix and
-/// win32 alike — so: no rc mutation anywhere, and when the install dir is
-/// not on `path_var`, return guidance text for the user.
+/// `~/.local/bin` (usually already added by the distro's `~/.profile`, but
+/// not everywhere) — so: no rc mutation anywhere, and when the install dir
+/// is not on `path_var`, return guidance text for the user.
 pub fn path_guidance(bin_dir: &Path, path_var: Option<&OsStr>) -> Option<String> {
     let on_path = std::env::split_paths(path_var.unwrap_or_default()).any(|p| p == bin_dir);
     (!on_path).then(|| {
@@ -625,8 +755,8 @@ pub struct InstallOutcome {
     /// Binaries written this run (empty when everything was `Current`).
     pub installed: Vec<PathBuf>,
     /// Set when something was installed and the bin dir is not on PATH —
-    /// text for the UI (`~/bin` is commonly off PATH; the TS never needed
-    /// this because it installed to `/usr/local/bin`).
+    /// text for the UI (`~/.local/bin` is usually on PATH, but not always;
+    /// the TS never needed this because it installed to `/usr/local/bin`).
     pub path_guidance: Option<String>,
 }
 
@@ -641,7 +771,17 @@ pub fn install_bundled_tools(
     let bin_dir = install_bin_dir();
     let mut installed = Vec::new();
     for (tool, status) in [(Tool::Cli, cli), (Tool::EnvkeySource, envkeysource)] {
-        installed.extend(install_tool(tool, status, &bin_dir)?);
+        if let Some(path) = install_tool(tool, status, &bin_dir)? {
+            // A fresh install into ~/.local/bin retires the same tool's
+            // legacy ~/bin copies (old desktop/installer location). Only
+            // the tools just installed are cleaned: a current/newer tool
+            // still living in ~/bin is left alone (verdict Current never
+            // touches the filesystem).
+            if canon_path(&bin_dir) == canon_path(&user_bin_dir()) {
+                cleanup_legacy_tool(tool, &bin_dir);
+            }
+            installed.push(path);
+        }
     }
     // guidance only matters right after a write into a dir the user's
     // terminals cannot see yet
@@ -1038,14 +1178,16 @@ mod tests {
             return; // win32 dirs depend on USERPROFILE; logic is the same shape
         }
         let home = PathBuf::from(std::env::var_os("HOME").expect("HOME set for tests"));
-        // system dir first (existing installs win), then the fork's user bin
-        // install target appended (controller ruling). The fork names only:
+        // system dir first (existing installs win), then the user bin install
+        // target (~/.local/bin, matching the shell installers), then legacy
+        // ~/bin from older desktop builds/installers. The fork names only:
         // a legacy envkey-source install reads Missing and heals via the
         // new name instead of shadowing the fresh install forever.
         assert_eq!(
             candidate_paths(Tool::Cli),
             [
                 PathBuf::from("/usr/local/bin/envk"),
+                home.join(".local/bin/envk"),
                 home.join("bin/envk"),
             ]
         );
@@ -1053,6 +1195,7 @@ mod tests {
             candidate_paths(Tool::EnvkeySource),
             [
                 PathBuf::from("/usr/local/bin/envk-source"),
+                home.join(".local/bin/envk-source"),
                 home.join("bin/envk-source"),
             ]
         );
@@ -1194,14 +1337,80 @@ mod tests {
         if cfg!(windows) {
             return; // win32 dir depends on USERPROFILE; shape is the same
         }
-        // controller ruling: user bin dir on all platforms (task text
-        // "copy to user bin dir"; no sudo dependency)
+        // ~/.local/bin on all platforms, matching the shell installers and
+        // the CLI self-upgrade realignment (no sudo dependency)
         let home = PathBuf::from(std::env::var_os("HOME").expect("HOME set for tests"));
-        assert_eq!(install_bin_dir(), home.join("bin"));
+        assert_eq!(install_bin_dir(), home.join(".local/bin"));
         assert_eq!(install_name(Tool::Cli), "envk");
         assert_eq!(install_name(Tool::EnvkeySource), "envk-source");
         assert_eq!(alias_name(Tool::Cli), "envkey");
         assert_eq!(alias_name(Tool::EnvkeySource), "envkey-source");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn legacy_bin_copies_removed_after_install_into_local_bin() {
+        let legacy = temp_dir("legacy-clean");
+        let current = temp_dir("legacy-clean-current");
+        // Legacy ~/bin: real binaries + aliases created by older builds.
+        std::fs::write(legacy.join("envk"), "old envk").unwrap();
+        std::os::unix::fs::symlink(legacy.join("envk"), legacy.join("envkey")).unwrap();
+        std::fs::write(legacy.join("envk-source"), "old source").unwrap();
+        std::os::unix::fs::symlink(legacy.join("envk-source"), legacy.join("envkey-source")).unwrap();
+        std::os::unix::fs::symlink(legacy.join("envk-source"), legacy.join("es")).unwrap();
+        // Replacements in the new dir.
+        std::fs::write(current.join("envk"), "new envk").unwrap();
+        std::fs::write(current.join("envk-source"), "new source").unwrap();
+
+        let removed = cleanup_legacy_tool_in(&legacy, &current, Tool::Cli);
+        assert_eq!(
+            removed,
+            [legacy.join("envk"), legacy.join("envkey")]
+        );
+        assert!(!legacy.join("envk").exists());
+        assert!(!legacy.join("envkey").exists());
+        // envk-source's files are untouched by the CLI cleanup.
+        assert!(legacy.join("envk-source").exists());
+
+        let removed = cleanup_legacy_tool_in(&legacy, &current, Tool::EnvkeySource);
+        assert_eq!(
+            removed,
+            [
+                legacy.join("envk-source"),
+                legacy.join("envkey-source"),
+                legacy.join("es")
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn legacy_cleanup_skips_foreign_alias_symlink() {
+        let legacy = temp_dir("legacy-alien");
+        let current = temp_dir("legacy-alien-current");
+        std::fs::write(legacy.join("envk"), "old").unwrap();
+        std::os::unix::fs::symlink("/bin/true", legacy.join("envkey")).unwrap();
+        std::fs::write(current.join("envk"), "new").unwrap();
+        std::fs::write(current.join("envkey"), "new alias").unwrap();
+        let removed = cleanup_legacy_tool_in(&legacy, &current, Tool::Cli);
+        assert_eq!(removed, [legacy.join("envk")]);
+        assert!(legacy.join("envkey").exists(), "foreign symlink left alone");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn legacy_cleanup_keeps_files_without_a_replacement() {
+        let legacy = temp_dir("legacy-keep");
+        let current = temp_dir("legacy-keep-current");
+        std::fs::write(legacy.join("envk"), "only copy").unwrap();
+        std::os::unix::fs::symlink(legacy.join("envk"), legacy.join("envkey")).unwrap();
+        // No envk in current dir: nothing may be deleted from the only copy.
+        assert!(cleanup_legacy_tool_in(&legacy, &current, Tool::Cli).is_empty());
+        assert!(legacy.join("envk").exists());
+        assert!(legacy.join("envkey").exists());
+        // Same dir on both sides: no-op.
+        assert!(cleanup_legacy_tool_in(&legacy, &legacy, Tool::Cli).is_empty());
+        assert!(legacy.join("envk").exists());
     }
 
     #[test]

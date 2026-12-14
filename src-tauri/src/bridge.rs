@@ -12,7 +12,8 @@
 //! - `ui_logger.ts` — batch-entry transform, `[ui-console]` prefix, and the
 //!   uncaught-UI-error dialog (10-minute throttle, 1 s report delay).
 //! - `cli_tools.ts getCliBinPath` — installed CLI preferred
-//!   (`/usr/local/bin/envk`, `~/bin/envk.exe` on Windows, `envkey` compat
+//!   (`/usr/local/bin/envk`, then `~/.local/bin/envk` and legacy `~/bin/envk`
+//!   on unix; the user dirs only on Windows; `envkey` compat
 //!   fallback); per the brief the bundled sidecar is the fallback.
 //! - `core/src/lib/utils/logger.ts` — one-line JSON log shape
 //!   `{ts, proc, msg, ...data}` (`ts` ISO-8601 UTC, `proc` "main"), file
@@ -383,29 +384,36 @@ fn report_error_args(msg: Option<&str>, user: Option<&str>, email: Option<&str>)
 }
 
 /// `cli_tools.ts getBinPath("cli")`: the installed CLI — the fork name first,
-/// the TS-era `envkey` name as compat fallback.
-fn installed_cli_path(app: &AppHandle) -> Option<PathBuf> {
-    #[cfg(windows)]
-    let candidates: Vec<PathBuf> = app
-        .path()
-        .home_dir()
-        .ok()
-        .map(|home| {
-            vec![
-                home.join("bin").join("envk.exe"),
-                home.join("bin").join("envkey.exe"),
-            ]
-        })
-        .unwrap_or_default();
-    #[cfg(not(windows))]
-    let candidates: Vec<PathBuf> = {
-        let _ = app;
-        vec![
-            PathBuf::from("/usr/local/bin/envk"),
-            PathBuf::from("/usr/local/bin/envkey"),
-        ]
+/// the TS-era `envkey` name as compat fallback. Unix checks the system dir
+/// first, then the user dirs: `~/.local/bin` (shell installer + CLI
+/// self-upgrade default), then legacy `~/bin` from older desktop builds.
+/// Windows has only the user dirs.
+fn installed_cli_candidates(home: Option<&Path>) -> Vec<PathBuf> {
+    let (new_name, alias_name) = if cfg!(windows) {
+        ("envk.exe", "envkey.exe")
+    } else {
+        ("envk", "envkey")
     };
-    candidates.into_iter().find(|p| p.exists())
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if !cfg!(windows) {
+        let system = PathBuf::from("/usr/local/bin");
+        candidates.push(system.join(new_name));
+        candidates.push(system.join(alias_name));
+    }
+    if let Some(home) = home {
+        for dir in [home.join(".local").join("bin"), home.join("bin")] {
+            candidates.push(dir.join(new_name));
+            candidates.push(dir.join(alias_name));
+        }
+    }
+    candidates
+}
+
+fn installed_cli_path(app: &AppHandle) -> Option<PathBuf> {
+    let home = app.path().home_dir().ok();
+    installed_cli_candidates(home.as_deref())
+        .into_iter()
+        .find(|p| p.exists())
 }
 
 /// Bundled-sidecar fallback (brief), resolved through the shell plugin's
@@ -739,6 +747,28 @@ mod tests {
             PathBuf::from("/sidecar/envk-cli")
         );
         assert_eq!(pick(None, None).unwrap_err(), "Couldn't find CLI");
+    }
+
+    #[test]
+    fn installed_cli_candidates_cover_local_and_legacy_bins() {
+        let home = PathBuf::from("/home/u");
+        let user_new = |name: &str| {
+            let exe = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
+            exe
+        };
+        let got = installed_cli_candidates(Some(&home));
+        let local = home.join(".local").join("bin");
+        let legacy = home.join("bin");
+        let mut want: Vec<PathBuf> = Vec::new();
+        if !cfg!(windows) {
+            want.push(PathBuf::from("/usr/local/bin").join(user_new("envk")));
+            want.push(PathBuf::from("/usr/local/bin").join(user_new("envkey")));
+        }
+        for dir in [local, legacy] {
+            want.push(dir.join(user_new("envk")));
+            want.push(dir.join(user_new("envkey")));
+        }
+        assert_eq!(got, want);
     }
 
     #[test]

@@ -120,5 +120,6 @@ jobs:
             echo "::error::release ${release} already exists — refusing to overwrite"; exit 1
           fi
           gh release create "$release" "$archive" "$archive.minisig" \
+            --latest=false \
             --title "envk web UI ${version}" \
             --notes "Signed prebuilt web UI bundle ${version}. Extract with \`curl -fsSL https://env-k.dev/web-ui/install.sh | bash\` and deploy the folder to any static host. Verify with minisign-fork.pub before deploying."

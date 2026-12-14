@@ -197,5 +197,6 @@ jobs:
           fi
           mapfile -t assets < "$RUNNER_TEMP/assets.txt"
           gh release create "$release" "${assets[@]}" \
+            --latest=false \
             --title "envk server ${version}" \
             --notes "Signed envk-server release ${version}. Verify downloads with minisign-server.pub before running them."

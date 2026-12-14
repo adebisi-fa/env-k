@@ -134,5 +134,6 @@ jobs:
           fi
           mapfile -t assets < "$RUNNER_TEMP/assets.txt"
           gh release create "$release" "${assets[@]}" \
+            --latest=false \
             --title "envk-source ${version}" \
             --notes "Signed envk-source release ${version}, built from this repo and verified against minisign-fork.pub. The \`envkey-source\` name is installed as a compatibility alias."
