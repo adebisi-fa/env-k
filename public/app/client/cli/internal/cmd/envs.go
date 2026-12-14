@@ -83,9 +83,14 @@ func (a *app) runEnvsList(arg string) error {
 		}
 	}
 	if envParent == nil {
-		// TS prompts for an app/block when the argument does not resolve; this
-		// build cannot prompt (silent failure in auto mode).
-		return errMissingArguments
+		// TS prompts for an app/block when the argument does not resolve.
+		var perr error
+		if envParent, perr = a.envsSelectAppOrBlock(s, "Choose an app or block (type to search):"); perr != nil {
+			return perr
+		}
+		if envParent == nil {
+			return errMissingArguments
+		}
 	}
 
 	tree := environmentTree(s.state.Graph, envParent.ID)
@@ -163,7 +168,13 @@ func (a *app) runEnvsShow(appArg string, envArgs, branchArgs []string, localOver
 	}
 	if envParent == nil {
 		// TS prompts for an app/block when the argument does not resolve.
-		return errMissingArguments
+		var perr error
+		if envParent, perr = a.envsSelectAppOrBlock(s, "Choose an app or block (type to search):"); perr != nil {
+			return perr
+		}
+		if envParent == nil {
+			return errMissingArguments
+		}
 	}
 	localsUserID := ""
 	if localOverride {

@@ -123,7 +123,14 @@ func (a *app) runBranchList(appArg, parentArg string) error {
 		}
 	}
 	if envParent == nil {
-		return errMissingArguments
+		// TS prompts for an app/block when the argument does not resolve.
+		var perr error
+		if envParent, perr = a.envsSelectAppOrBlock(s, "Select app or block:"); perr != nil {
+			return perr
+		}
+		if envParent == nil {
+			return errMissingArguments
+		}
 	}
 
 	var developmentEnvironment *coreproc.Obj
@@ -146,6 +153,14 @@ func (a *app) runBranchList(appArg, parentArg string) error {
 		if parentEnvironment != nil && parentEnvironment.IsSub {
 			parentEnvironment = g.FindEnvironment(envParent.ID, parentEnvironment.ParentEnvironmentID)
 		}
+	}
+	if parentEnvironment == nil {
+		// TS prompts for the parent environment when the argument does not resolve.
+		env, perr := a.envsSelectEnvironment(s, envParent.ID, "Select parent environment:", false)
+		if perr != nil {
+			return perr
+		}
+		parentEnvironment = env
 	}
 	if parentEnvironment == nil {
 		return errMissingArguments

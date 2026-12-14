@@ -973,6 +973,14 @@ func (a *app) runAccountsSetLockout(minutesArg string, remove bool) error {
 	if remove && minutesArg != "" {
 		return fmt.Errorf("Arguments minutes and remove are mutually exclusive")
 	}
+	if minutesArg == "" && !remove {
+		// TS prompts for the minutes when no argument was given.
+		n, perr := a.envsPromptNumber("Minutes of inactivity before lockout:")
+		if perr != nil {
+			return perr
+		}
+		minutesArg = strconv.Itoa(n)
+	}
 	s, err := a.initCore(false)
 	if err != nil {
 		return err

@@ -100,7 +100,14 @@ func (a *app) runLocalKeysList(appArg string) error {
 		app = s.state.Graph.App(appArg)
 	}
 	if app == nil {
-		return errMissingArguments
+		// TS prompts for the app when the argument does not resolve.
+		var perr error
+		if app, perr = a.envsSelectApp(s, "Select app:"); perr != nil {
+			return perr
+		}
+		if app == nil {
+			return errMissingArguments
+		}
 	}
 
 	localKeys := []coreproc.Obj{}

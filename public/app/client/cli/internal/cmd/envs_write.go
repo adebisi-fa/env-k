@@ -145,7 +145,15 @@ func (a *app) envsSet(args []string, flags *envsSetFlags) error {
 	}
 
 	if envParent == nil {
-		return errMissingArguments
+		// TS prompts for an app/block when the argument does not resolve.
+		var perr error
+		if envParent, perr = a.envsSelectAppOrBlock(s, "Choose an app or block (type to search):"); perr != nil {
+			return perr
+		}
+		if envParent == nil {
+			return errMissingArguments
+		}
+		arg1Type = "envParent"
 	}
 	localsUserID := ""
 	if flags.localOverride {
@@ -216,6 +224,14 @@ func (a *app) envsSet(args []string, flags *envsSetFlags) error {
 
 	if localsUserID == "" {
 		if environment == nil {
+			// TS prompts for an environment within the resolved env parent.
+			env, perr := a.envsSelectEnvironment(s, envParent.ID, "Choose an environment (type to search):", true)
+			if perr != nil {
+				return perr
+			}
+			environment = env
+		}
+		if environment == nil {
 			return errMissingArguments
 		}
 		if !g.CanUpdateEnv(s.auth.UserID, environment.ID) {
@@ -241,7 +257,19 @@ func (a *app) envsSet(args []string, flags *envsSetFlags) error {
 		}
 	}
 	if len(nonEmptyArgs) == 0 && flags.empty == "" && flags.remove == "" {
-		return errMissingArguments
+		// TS prompts for the KEY=val string when no pair was given.
+		p, perr := a.prompter()
+		if perr != nil {
+			return perr
+		}
+		kvString, perr := p.Text("Set variables in KEY=val format", "")
+		if perr != nil {
+			return perr
+		}
+		if strings.TrimSpace(kvString) == "" {
+			return errMissingArguments
+		}
+		nonEmptyArgs = append(nonEmptyArgs, kvString)
 	}
 	kv := newKVPairs()
 	for _, arg := range nonEmptyArgs {
@@ -532,22 +560,44 @@ func (a *app) runEnvsExport(appArg, envArg, filePath, format string) error {
 		app = g.App(appArg)
 	}
 	if app == nil {
-		// TS: an app argument skips the prompt and renders "App not found.";
-		// only a missing argument reaches the (silent, non-interactive) prompt.
-		if appArg == "" {
+		// TS prompts for the app when the argument is missing; an argument
+		// that does not resolve renders "App not found." without prompting.
+		if appArg != "" {
+			return fmt.Errorf("App not found.")
+		}
+		var perr error
+		if app, perr = a.envsSelectApp(s, "App:"); perr != nil {
+			return perr
+		}
+		if app == nil {
 			return errMissingArguments
 		}
-		return fmt.Errorf("App not found.")
 	}
+	var appEnv *coreproc.Obj
 	if envArg == "" {
-		return errMissingArguments
+		// TS prompts for the environment when the argument is missing.
+		var perr error
+		if appEnv, perr = a.envsSelectEnvironment(s, app.ID, "Select app environment:", true); perr != nil {
+			return perr
+		}
+	} else {
+		appEnv = g.FindEnvironment(app.ID, envArg)
 	}
-	appEnv := g.FindEnvironment(app.ID, envArg)
 	if appEnv == nil || !g.CanReadEnv(s.auth.UserID, appEnv.ID) {
 		return fmt.Errorf("Environment %s for %s is not available for export.", envArg, app.Name)
 	}
 	if filePath == "" {
-		return errMissingArguments
+		// TS prompts for the output path when the argument is missing.
+		p, perr := a.prompter()
+		if perr != nil {
+			return perr
+		}
+		if filePath, perr = p.Text(fmt.Sprintf("Output file path (%s):", format), ""); perr != nil {
+			return perr
+		}
+		if filePath == "" {
+			return errMissingArguments
+		}
 	}
 	filePath = coreproc.NormalizeFilePath(filePath)
 
@@ -589,21 +639,44 @@ func (a *app) runEnvsImport(appArg, envArg, filePath string) error {
 		app = g.App(appArg)
 	}
 	if app == nil {
-		if appArg == "" {
+		// TS prompts for the app when the argument is missing.
+		if appArg != "" {
+			return fmt.Errorf("App not found.")
+		}
+		var perr error
+		if app, perr = a.envsSelectApp(s, "App:"); perr != nil {
+			return perr
+		}
+		if app == nil {
 			return errMissingArguments
 		}
-		return fmt.Errorf("App not found.")
 	}
 
+	var appEnv *coreproc.Obj
 	if envArg == "" {
-		return errMissingArguments
+		// TS prompts for the environment when the argument is missing.
+		var perr error
+		if appEnv, perr = a.envsSelectEnvironment(s, app.ID, "Select app environment:", true); perr != nil {
+			return perr
+		}
+	} else {
+		appEnv = g.FindEnvironment(app.ID, envArg)
 	}
-	appEnv := g.FindEnvironment(app.ID, envArg)
 	if appEnv == nil || !g.CanReadEnv(s.auth.UserID, appEnv.ID) {
 		return fmt.Errorf("Environment %s for %s is not available for import.", envArg, app.Name)
 	}
 	if filePath == "" {
-		return errMissingArguments
+		// TS prompts for the import path when the argument is missing.
+		p, perr := a.prompter()
+		if perr != nil {
+			return perr
+		}
+		if filePath, perr = p.Text("Import file path:", ""); perr != nil {
+			return perr
+		}
+		if filePath == "" {
+			return errMissingArguments
+		}
 	}
 	filePath = coreproc.NormalizeFilePath(filePath)
 

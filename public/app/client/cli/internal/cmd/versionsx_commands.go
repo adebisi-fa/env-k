@@ -31,7 +31,14 @@ func (a *app) resolveVersionTarget(s *session, appOrBlockArg, environmentArg, br
 
 	envParent := lookupEnvParent(graph, appOrBlockArg)
 	if envParent == nil {
-		return nil, errMissingArguments
+		// TS prompts for an app/block when the argument does not resolve.
+		var perr error
+		if envParent, perr = a.envsSelectAppOrBlock(s, "Choose an app or block (type to search):"); perr != nil {
+			return nil, perr
+		}
+		if envParent == nil {
+			return nil, errMissingArguments
+		}
 	}
 	target := &versionTarget{envParent: envParent}
 
@@ -86,7 +93,15 @@ func (a *app) resolveVersionTarget(s *session, appOrBlockArg, environmentArg, br
 			return nil, fmt.Errorf("Invalid environment")
 		}
 	} else {
-		return nil, errMissingArguments
+		// TS prompts for an environment when no environment argument resolves.
+		env, perr := a.envsSelectEnvironment(s, envParent.ID, "Choose an environment (type to search):", true)
+		if perr != nil {
+			return nil, perr
+		}
+		if env == nil {
+			return nil, errMissingArguments
+		}
+		appEnv = env
 	}
 
 	if appEnv != nil {
