@@ -20,9 +20,13 @@ import (
 
 // AllowedOriginsEnv lists the web origins permitted to talk to a token-mode
 // core, comma-separated (e.g. "https://envk.example.com"). A missing scheme
-// defaults to https. Unset means no origin is allowed: every token-mode
-// request is rejected 403, fail closed.
+// defaults to https. Unset or empty defaults to DefaultAllowedOrigin
+// (https://cloud.env-k.dev, the hosted web UI).
 const AllowedOriginsEnv = "ENVK_CORE_ALLOWED_ORIGINS"
+
+// DefaultAllowedOrigin is the browser origin allowed when neither
+// --allowed-origins nor ENVK_CORE_ALLOWED_ORIGINS is set: the hosted web UI.
+const DefaultAllowedOrigin = "https://cloud.env-k.dev"
 
 // Failed-token rate limit: more than tokenFailLimit invalid tokens within
 // tokenFailWindow on one listener turns subsequent unauthenticated requests

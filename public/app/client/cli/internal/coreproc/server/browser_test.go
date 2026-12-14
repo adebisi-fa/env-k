@@ -214,6 +214,11 @@ func TestParseAllowedOrigins(t *testing.T) {
 	if got := DefaultConfig().AllowedOrigins; len(got) != 1 || got[0] != "https://x.test" {
 		t.Fatalf("DefaultConfig allowlist = %v", got)
 	}
+	// Nothing configured (env unset or empty): the hosted web UI is allowed.
+	t.Setenv(AllowedOriginsEnv, "")
+	if got := DefaultConfig().AllowedOrigins; len(got) != 1 || got[0] != DefaultAllowedOrigin {
+		t.Fatalf("DefaultConfig default allowlist = %v, want [%s]", got, DefaultAllowedOrigin)
+	}
 }
 
 func TestParseAllowedOriginsFlag(t *testing.T) {

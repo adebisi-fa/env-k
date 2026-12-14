@@ -176,7 +176,8 @@ takes `?token=<token>` (or the same header). The local CLI and desktop UA
 token is also accepted in token mode (browsers cannot set `User-Agent`), so
 CLI commands keep working; browser requests need an allowlisted `Origin`
 (`--allowed-origins` on `core start`/`restart`/`serve`, or
-`ENVK_CORE_ALLOWED_ORIGINS`). The flag takes a comma-separated list and a
+`ENVK_CORE_ALLOWED_ORIGINS`). Unset defaults to the hosted web UI,
+`https://cloud.env-k.dev`. The flag takes a comma-separated list and a
 missing scheme defaults to https:
 
 ```bash

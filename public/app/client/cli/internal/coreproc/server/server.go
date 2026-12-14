@@ -63,8 +63,9 @@ type Config struct {
 	// AuthMode is "token" (default) or "ua"; empty means token.
 	AuthMode string
 	// AllowedOrigins are the web origins permitted in token mode
-	// (ENVK_CORE_ALLOWED_ORIGINS). Empty means no origin is allowed —
-	// token-mode requests fail closed with 403.
+	// (ENVK_CORE_ALLOWED_ORIGINS). DefaultConfig defaults empty to
+	// DefaultAllowedOrigin (https://cloud.env-k.dev); a Config passed
+	// directly to New with no origins still fails closed with 403.
 	AllowedOrigins []string
 	// LogFilePath receives POST /log batches (empty:
 	// ~/.envkey/logs/core.log, the desktop daemon log).
@@ -91,8 +92,17 @@ func DefaultConfig() Config {
 		StatusPort:     ports.Status,
 		Version:        coreproc.CLIVersion,
 		AuthMode:       mode,
-		AllowedOrigins: parseAllowedOrigins(os.Getenv(AllowedOriginsEnv)),
+		AllowedOrigins: allowedOriginsOrDefault(os.Getenv(AllowedOriginsEnv)),
 	}
+}
+
+// allowedOriginsOrDefault parses the environment allowlist and falls back to
+// DefaultAllowedOrigin when nothing usable is configured.
+func allowedOriginsOrDefault(raw string) []string {
+	if origins := parseAllowedOrigins(raw); len(origins) > 0 {
+		return origins
+	}
+	return []string{DefaultAllowedOrigin}
 }
 
 // Server is a started core-process listener set.

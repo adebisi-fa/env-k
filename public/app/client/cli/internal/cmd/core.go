@@ -70,7 +70,7 @@ func (a *app) coreCommand() *cobra.Command {
 	// Flag form of ENVK_CORE_ALLOWED_ORIGINS on the commands that start a core.
 	for _, c := range []*cobra.Command{start, restart, serve} {
 		c.Flags().StringVar(&opts.allowedOrigins, "allowed-origins", "",
-			"comma-separated browser origins allowed to reach the core (scheme optional, defaults to https)")
+			"comma-separated browser origins allowed to reach the core (scheme optional, defaults to https; unset allows "+server.DefaultAllowedOrigin+")")
 	}
 	reportError := &cobra.Command{
 		Use:   "report-error",
