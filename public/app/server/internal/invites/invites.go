@@ -4,6 +4,7 @@ package invites
 
 import (
 	"encoding/json"
+	"log"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/envkey/envkey/public/app/server/internal/blob"
 	"github.com/envkey/envkey/public/app/server/internal/crypto"
 	"github.com/envkey/envkey/public/app/server/internal/db"
+	srvmail "github.com/envkey/envkey/public/app/server/internal/email"
 	"github.com/envkey/envkey/public/app/server/internal/graph"
 	"github.com/envkey/envkey/public/app/server/internal/graphaction"
 	"github.com/envkey/envkey/public/app/server/internal/graphkey"
@@ -249,6 +251,23 @@ var CreateInvite = graphaction.Handler{
 			Body: map[string]any{"type": "invitePointer", "inviteId": inviteID,
 				"orgId": orgID, "createdAt": now, "updatedAt": now},
 		})
+
+		// Email the invite token after the invite transaction commits. The
+		// accept link is the deployment's own UI (UI_BASE_URL, else this
+		// server's /ui/ mount) — never upstream. The encryption token stays
+		// with the inviter (split trust). SCIM/import rows skip the mail.
+		if c.Env != nil && c.Env.Email != nil && email != "" && p.User.ImportId == "" {
+			expirationHours := (orgSettingMs(g[orgID], "inviteExpirationMs") + 3599999) / 3600000
+			subject, body := srvmail.InviteEmail(
+				inviterDisplayName(g[c.UserID()]), bodyStr(g[orgID], "name"),
+				emailToken, inviteUIBase(c.Env, c.Host), expirationHours)
+			mailer, to := c.Env.Email, email
+			c.PostCommit = append(c.PostCommit, func() {
+				if err := mailer.Send(to, subject, body); err != nil {
+					log.Printf("invite email to %s failed: %v", to, err)
+				}
+			})
+		}
 
 		// user lookups by email / provider uid (register's rows)
 		res.Items.Puts = append(res.Items.Puts, db.Put{
@@ -549,6 +568,30 @@ func orgSettingMs(org *db.Object, key string) int64 {
 	settings, _ := org.Body["settings"].(map[string]any)
 	authSettings, _ := settings["auth"].(map[string]any)
 	return numOf(authSettings[key])
+}
+
+// inviteUIBase is the canonical web UI base for emailed invite links:
+// UI_BASE_URL when set, else the server's own /ui/ mount on the request host.
+func inviteUIBase(env *api.Env, host string) string {
+	if env != nil {
+		if base := strings.TrimSpace(env.UIBaseURL); base != "" {
+			return strings.TrimRight(base, "/")
+		}
+	}
+	return "https://" + host + "/ui"
+}
+
+// inviterDisplayName renders the inviting org user for the email copy:
+// "First Last", else the email on file.
+func inviterDisplayName(u *db.Object) string {
+	if u == nil {
+		return ""
+	}
+	name := strings.TrimSpace(strings.TrimSpace(bodyStr(u, "firstName")) + " " + strings.TrimSpace(bodyStr(u, "lastName")))
+	if name != "" {
+		return name
+	}
+	return bodyStr(u, "email")
 }
 
 // RevokeInvite handles REVOKE_INVITE: removes the pending invitee and its

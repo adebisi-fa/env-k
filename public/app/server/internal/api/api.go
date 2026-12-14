@@ -55,6 +55,10 @@ type Env struct {
 	// FailoverSigningPubkey is FAILOVER_SIGNING_PUBKEY (base64 ed25519): signed
 	// source IPs from the failover proxy are verified against it.
 	FailoverSigningPubkey string
+	// UIBaseURL is UI_BASE_URL: the canonical web UI base for emailed invite
+	// links (e.g. https://envk.example.com/ui). Empty derives
+	// https://<request host>/ui, the server's own mount.
+	UIBaseURL string
 	// Email sends transactional mail after commit; nil disables sending.
 	Email *email.Sender
 }

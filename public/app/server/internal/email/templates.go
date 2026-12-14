@@ -29,6 +29,38 @@ func VerificationEmail(authType, email, token string, validHours int64) (string,
 		token, hours)
 }
 
+// InviteEmail returns the subject and body for an organization invitation:
+// the invite token plus a link to the deployment's own UI accept page. The
+// Encryption Token deliberately stays out — the inviter delivers it
+// separately (split trust), as the accept form instructs.
+func InviteEmail(inviter, orgName, emailToken, uiBaseURL string, validHours int64) (string, string) {
+	inviter = strings.TrimSpace(inviter)
+	if inviter == "" {
+		inviter = "An admin"
+	}
+	orgName = strings.TrimSpace(orgName)
+	if orgName == "" {
+		orgName = "an envk organization"
+	}
+	if validHours <= 0 {
+		validHours = 24 * 7
+	}
+	window := fmt.Sprintf("%d hours", validHours)
+	if validHours == 1 {
+		window = "1 hour"
+	} else if validHours%24 == 0 {
+		window = fmt.Sprintf("%d days", validHours/24)
+	}
+	return fmt.Sprintf("%s invited you to join %s on envk", inviter, orgName), fmt.Sprintf(
+		"Hi,\n\n%s has invited you to join %s on envk.\n\n"+
+			"Open this link to accept:\n\n%s/#/accept-invite\n\n"+
+			"Your Invite Token:\n\n%s\n\n"+
+			"Paste the token there. You will also need the Encryption Token, "+
+			"which %s will send you separately.\n\n"+
+			"This invitation expires in %s.\n",
+		inviter, orgName, strings.TrimRight(uiBaseURL, "/"), emailToken, inviter, window)
+}
+
 // RecoveryEmail returns the subject and body for the account-recovery email
 // confirmation token (TS recovery_keys.ts emailAction, envk-branded).
 func RecoveryEmail(firstName, orgName, token string) (string, string) {

@@ -30,6 +30,9 @@ Identical to the TS server: `NODE_ENV`, `COMMUNITY_AUTH_HASH`,
 `SMTP_TRANSPORT_JSON` (nodemailer-shaped) + `SENDER_EMAIL` enable transactional
 email (verification and recovery tokens); without them the server boots with
 email disabled and tokens are read from the verification rows.
+`UI_BASE_URL` sets the canonical web UI base used in emailed invitation links
+(e.g. `https://envk.example.com/ui`); unset derives `https://<request host>/ui`,
+the server's own `/ui/` mount.
 `FAILOVER_SIGNING_PUBKEY` (base64 ed25519) enables verification of the
 `signedSourceIp` query parameter on `/fetch`; set it when a failover proxy signs
 source IPs.
@@ -46,6 +49,7 @@ exposes their fields directly.
 | `-port` | listen port (default 3000) |
 | `-socket-port` | `SOCKET_PORT` |
 | `-ui-dist` | `ENVK_UI_DIST` |
+| `-ui-base-url` | `UI_BASE_URL` |
 | `-node-env` | `NODE_ENV` |
 | `-community-auth-hash` | `COMMUNITY_AUTH_HASH` |
 | `-deployment-tag` | `DEPLOYMENT_TAG` |

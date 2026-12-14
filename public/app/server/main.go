@@ -153,6 +153,8 @@ func main() {
 		"port for the WebSocket listener (SOCKET_PORT)")
 	uiDist := fs.String("ui-dist", getenv("ENVK_UI_DIST", ""),
 		"directory with the web UI bundle to serve at /ui/ (ENVK_UI_DIST); empty disables it")
+	uiBaseURL := fs.String("ui-base-url", os.Getenv("UI_BASE_URL"),
+		"canonical web UI base for emailed invite links (UI_BASE_URL); empty derives https://<host>/ui")
 	nodeEnv := fs.String("node-env", getenv("NODE_ENV", "development"),
 		"runtime environment (NODE_ENV)")
 	communityAuthHash := fs.String("community-auth-hash", os.Getenv("COMMUNITY_AUTH_HASH"),
@@ -186,6 +188,7 @@ func main() {
 		DeploymentTag:          *deploymentTag,
 		EmailTokenExpirationMs: *emailTokenExpirationMs,
 		FailoverSigningPubkey:  *failoverSigningPubkey,
+		UIBaseURL:              *uiBaseURL,
 	}
 	mailer, err := email.FromValues(smtpf.values(fs), *senderEmail, *nodeEnv)
 	if err != nil {

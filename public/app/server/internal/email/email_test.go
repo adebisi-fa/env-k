@@ -186,6 +186,34 @@ func TestTemplates(t *testing.T) {
 	}
 }
 
+func TestInviteEmail(t *testing.T) {
+	sub, body := InviteEmail("Ada Lovelace", "Acme",
+		"i_abc_XYZ", "https://envk.example.com/ui/", 7*24)
+	if !strings.Contains(sub, "Ada Lovelace") || !strings.Contains(sub, "Acme") {
+		t.Fatalf("subject: %q", sub)
+	}
+	for _, want := range []string{
+		"https://envk.example.com/ui/#/accept-invite",
+		"i_abc_XYZ",
+		"Encryption Token",
+		"7 days",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("body missing %q:\n%s", want, body)
+		}
+	}
+	// The link must be the deployment's UI, never upstream.
+	if strings.Contains(body, "envkey.com") {
+		t.Fatalf("invite body points upstream:\n%s", body)
+	}
+	// Defaults: no inviter name, no org, no expiry.
+	sub, body = InviteEmail("", "", "i_x_Y", "https://ui.test", 0)
+	if !strings.Contains(sub, "An admin") || !strings.Contains(body, "an envk organization") ||
+		!strings.Contains(body, "7 days") {
+		t.Fatalf("defaults: %q %q", sub, body)
+	}
+}
+
 func TestFromValuesFlatOnly(t *testing.T) {
 	s, err := FromValues(Values{
 		HostSet: true, Host: "smtp.example.com",
