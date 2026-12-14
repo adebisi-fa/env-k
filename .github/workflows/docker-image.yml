@@ -49,6 +49,8 @@ jobs:
         startsWith(github.event.workflow_run.head_branch, 'web-ui-v')))
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      image-tag: ${{ steps.v.outputs.image-tag }}
     steps:
       - uses: actions/checkout@v4
 
@@ -141,3 +143,60 @@ jobs:
           echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker push "$REGISTRY/envk-web:$v"
           docker push "$REGISTRY/envk-web:latest"
+
+  # Deploy the freshly pushed server image to CapRover (app envk-cloud). Uses
+  # the app deployment token so only that app can be deployed; CapRover pulls
+  # the public ghcr.io image (the tag is pinned to this build, not :latest).
+  # Deploys are detached: after CapRover accepts the deployment, poll the
+  # public URL until the app answers.
+  deploy-server:
+    needs: server-image
+    if: needs.server-image.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check CapRover configuration
+        id: cfg
+        env:
+          SERVER: ${{ vars.CAPROVER_SERVER }}
+          APP: ${{ vars.CAPROVER_APP }}
+          TOKEN: ${{ secrets.CAPROVER_APP_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SERVER" ] || [ -z "$APP" ] || [ -z "$TOKEN" ]; then
+            echo "::notice::CapRover deploy skipped: set CAPROVER_SERVER and CAPROVER_APP repository variables and the CAPROVER_APP_TOKEN secret"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploying ghcr.io/adebisi-fa/envk-server:${{ needs.server-image.outputs.image-tag }} to $SERVER (app $APP)"
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy envk-server to CapRover
+        if: steps.cfg.outputs.enabled == 'true'
+        uses: caprover/deploy-from-github@v2
+        with:
+          server: ${{ vars.CAPROVER_SERVER }}
+          app: ${{ vars.CAPROVER_APP }}
+          token: ${{ secrets.CAPROVER_APP_TOKEN }}
+          image: ghcr.io/adebisi-fa/envk-server:${{ needs.server-image.outputs.image-tag }}
+
+      - name: Wait for the deployed app to become healthy
+        if: steps.cfg.outputs.enabled == 'true'
+        env:
+          PUBLIC_URL: ${{ vars.ENVK_PUBLIC_URL }}
+        run: |
+          set -euo pipefail
+          url="${PUBLIC_URL:-https://cloud.env-k.dev}"
+          # CapRover accepts the deploy asynchronously; give the rollout a
+          # moment, then poll /health and /db-health (bounded).
+          sleep 15
+          for _ in $(seq 1 36); do
+            if curl -fsS --max-time 5 "$url/health" >/dev/null 2>&1 &&
+               curl -fsS --max-time 5 "$url/db-health" >/dev/null 2>&1; then
+              echo "healthy: $url"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::$url did not become healthy within 180s after the CapRover deploy"
+          exit 1
