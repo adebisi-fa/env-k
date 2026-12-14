@@ -58,7 +58,11 @@ All core listeners bind `127.0.0.1` only. The API server binds `:3000` and
 ## Installer environment
 
 The install scripts take the same shape: a base URL, an explicit version, and a
-plain-text version URL for mirrors.
+plain-text version URL for mirrors. With no version supplied they resolve the
+newest release from `https://env-k.dev/<component>/version.txt`, falling back
+to the GitHub release list (set `GITHUB_TOKEN` to lift its unauthenticated
+60/hour-per-IP limit) and finally to the version stamped into the script when
+it was deployed — a rate-limited network still gets a working, signed install.
 
 | Installer | Base URL | Pin | Version URL |
 | --- | --- | --- | --- |

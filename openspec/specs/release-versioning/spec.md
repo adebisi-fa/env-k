@@ -34,14 +34,27 @@ SHALL NOT be the gate, since those can agree while the artifact disagrees.
 
 ### Requirement: Latest-version resolution from the release list
 Any consumer that must know the newest version before a binary can be executed
-SHALL resolve it from the repository's release list by tag prefix, not from a
-committed or pushed pointer file — publishing a release SHALL be the only write
-that changes what "latest" means. Explicit pins and mirror URLs SHALL still be
-accepted for hermetic installs.
+SHALL resolve it from the repository's release list by tag prefix — via the API
+or through a pointer file regenerated from the release list and never
+hand-edited — so publishing a release SHALL remain the only write that changes
+what "latest" means. Explicit pins and mirror URLs SHALL still be accepted for
+hermetic installs.
 
 #### Scenario: Installer finds the newest release
 - **WHEN** an installer runs with no version supplied
 - **THEN** it resolves the newest release carrying its component's tag prefix and installs that version
+
+#### Scenario: Pointer file preferred over the rate-limited API
+- **WHEN** an installer resolves a version with no overrides
+- **THEN** it reads the pointer file served from the product domain first and only calls the GitHub API (honoring `GITHUB_TOKEN` when present) if that fetch fails, because the unauthenticated API allows 60 requests per hour per IP while artifact downloads are not rate limited
+
+#### Scenario: Shared network exhausts the GitHub rate limit
+- **WHEN** the unauthenticated API quota for the caller's IP is spent and the pointer file is unreachable
+- **THEN** the installer still installs the version stamped when it was deployed, warning on stderr, rather than failing
+
+#### Scenario: Pointer file is stale
+- **WHEN** a release has been published but the pointer file has not yet been regenerated
+- **THEN** the installer installs the pointer's version, which is a published, signature-verified release, and the next regeneration (release event or hourly schedule) corrects it
 
 #### Scenario: Nothing published yet
 - **WHEN** no release matching the component's tag prefix exists and no explicit version was supplied
