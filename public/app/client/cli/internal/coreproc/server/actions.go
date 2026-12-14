@@ -625,6 +625,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if actionErr != nil {
+		// Failures otherwise vanish into the HTTP response — the browser is
+		// the only place the message appears. Keep them in core.log too.
+		s.cfg.Logf("action %s failed: %v", actionType, actionErr)
 		response := map[string]any{
 			"success": false,
 			"resultAction": map[string]any{
