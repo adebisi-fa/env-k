@@ -242,6 +242,11 @@ func (s *Server) Start() error {
 	// reports alive once every listener (including main) is bound.
 	s.mainStarted = true
 	s.persister.start()
+	if s.store != nil && s.store.freshDeviceKey {
+		// TS initReduxStore queues the INIT_DEVICE state right after creating
+		// the device key; write it on boot so deviceKeyUpdatedAt survives.
+		s.persister.notify()
+	}
 	go s.lockoutLoop()
 	go s.serve(s.mainServer, mainLn, "main")
 	go s.serve(s.wsServer, wsLn, "websocket")

@@ -43,6 +43,11 @@ type stateStore struct {
 	keyring   state.Keyring
 	configDir string
 
+	// freshDeviceKey marks a first boot that generated the device key (TS
+	// initReduxStore parity); the server persists the INIT_DEVICE state once
+	// the persister starts.
+	freshDeviceKey bool
+
 	// hostOverride is context.hostUrl for the current dispatch.
 	hostOverride string
 
@@ -80,13 +85,14 @@ func loadStateDefaults() (stateDefaults, error) {
 // (file_store.ts STATE_PERSISTENCE_KEYS) exactly like the TS core's
 // initReduxStore + MERGE_PERSISTED path.
 //
-// Divergence (documented in scripts/parity/ui_session/README.md): on a fresh
-// install the TS core generates a device key + INIT_DEVICE state. The Go core
-// does not create key material; with no keystore it serves the empty default
-// state (and UA auth cannot produce a token in practice). A locked keystore
-// (`encryptedKey` without `key`, as on macOS/Windows/Linux) sets locked=true,
-// and GET /state returns Client.lockedState before clientId validation, in the
-// same order as server.ts.
+// On a fresh install it also generates the device key + INIT_DEVICE state,
+// as server.ts's initReduxStore does when hasDeviceKey() is false. The key is
+// local: the pairing token and persistence depend on it, no account does.
+// Only a config dir that cannot store the key falls back to serving empty
+// defaults. A locked keystore (`encryptedKey` without `key`, as on
+// macOS/Windows/Linux) sets locked=true, and GET /state returns
+// Client.lockedState before clientId validation, in the same order as
+// server.ts.
 func newStateStore(configDir string, keyring state.Keyring) (*stateStore, error) {
 	defaults, err := loadStateDefaults()
 	if err != nil {
@@ -103,7 +109,15 @@ func newStateStore(configDir string, keyring state.Keyring) (*stateStore, error)
 
 	dk, err := state.LoadDeviceKey(configDir, keyring)
 	if err != nil {
-		return store, nil // no keystore: serve empty defaults (documented gap)
+		// Fresh install (server.ts initReduxStore generates the key and
+		// dispatches INIT_DEVICE when hasDeviceKey() is false). If the config
+		// dir cannot store one, keep serving the empty defaults.
+		if initErr := store.initDeviceKey(""); initErr != nil {
+			return store, nil
+		}
+		store.initDeviceProducer(nowMillis())
+		store.freshDeviceKey = true
+		return store, nil
 	}
 	store.deviceKey = dk
 	if dk.Key == "" && dk.EncryptedKey != nil {

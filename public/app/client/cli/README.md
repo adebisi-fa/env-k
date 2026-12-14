@@ -184,9 +184,19 @@ envk core start --allowed-origins localhost:5173,envk.example.com
 # https://localhost:5173, https://envk.example.com
 ```
 `envk core token` prints that keyring-backed pairing token; the device key is
-never printed. Missing, malformed or wrong credentials get
+never printed. The token derives from the effective pairing secret: the
+rotated secret when `core rotate-token` has written one, else the device key's
+auth field; on a machine with neither (fresh install, no account needed) it
+mints a pairing secret, so the command works before the core has ever run.
+Missing, malformed or wrong credentials get
 `401 {"error":"Unauthorized"}`. Padded and unpadded token base64 are accepted,
 and the platform tag is ignored.
+
+**First boot.** With no device key, the core generates one and dispatches
+`INIT_DEVICE` exactly like `server.ts` `initReduxStore` (fresh device name,
+`deviceKeyUpdatedAt`, state persisted on boot). The key is local and works
+before any account exists; a config dir that cannot store it falls back to
+serving empty defaults.
 
 **State persistence.** After every successful `/action` the core persists the
 TS `STATE_PERSISTENCE_KEYS` proc subset plus each account state reduced to

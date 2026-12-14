@@ -225,10 +225,11 @@ token).
 `GET /state` checks `locked` before `clientId`, exactly like `server.ts`: a
 locked device returns `Client.lockedState` (including `accountStates` /
 `clientStates`) even without a `clientId`. A fresh install with no keystore
-differs: the TS core generates a device key + INIT_DEVICE state, while the Go
-core serves empty defaults and does not create key material (UA auth therefore
-cannot be used in practice). Fresh-device bootstrap remains unported; the
-handler behavior is tested (`TestMissingKeystoreServesEmptyDefaults`).
+matches the TS core: the Go core generates a device key + INIT_DEVICE state
+on boot (`TestFreshInstallGeneratesDeviceKey`), so `envk core token` and
+persistence work before any account exists. Only a config dir that cannot
+store the key falls back to serving empty defaults
+(`TestUnwritableConfigDirServesEmptyDefaults`).
 
 ## Honest scope
 

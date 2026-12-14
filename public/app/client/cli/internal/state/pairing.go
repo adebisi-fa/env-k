@@ -52,6 +52,9 @@ func RotatePairingSecret(dir string, keyring Keyring) (string, error) {
 		}
 	}
 	path := filepath.Join(dir, PairingAccount)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("creating %s: %w", dir, err)
+	}
 	if err := os.WriteFile(path, []byte(secret), 0o600); err != nil {
 		return "", fmt.Errorf("writing pairing secret to %s: %w", path, err)
 	}

@@ -3,10 +3,13 @@ package server
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/envkey/envkey/public/app/client/cli/internal/state"
 	"github.com/envkey/envkey/public/sdks/envkey-source/crypto"
 )
 
@@ -649,10 +652,53 @@ func TestStateLockedBeforeClientID(t *testing.T) {
 	}
 }
 
-func TestMissingKeystoreServesEmptyDefaults(t *testing.T) {
-	store, err := newStateStore(t.TempDir(), emptyKeyring{})
+func TestFreshInstallGeneratesDeviceKey(t *testing.T) {
+	dir := t.TempDir()
+	store, err := newStateStore(dir, emptyKeyring{})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !store.freshDeviceKey {
+		t.Fatal("fresh install did not mark the generated device key")
+	}
+	dk, err := state.LoadDeviceKey(dir, emptyKeyring{})
+	if err != nil {
+		t.Fatalf("fresh install did not store a device key: %v", err)
+	}
+	if dk.Auth == "" || dk.Key == "" {
+		t.Fatalf("device key incomplete: auth=%q key=%q", dk.Auth, dk.Key)
+	}
+	// INIT_DEVICE parity: default device name + deviceKeyUpdatedAt.
+	if asString(store.proc["defaultDeviceName"]) == "" {
+		t.Fatal("INIT_DEVICE did not default the device name")
+	}
+	if store.proc["deviceKeyUpdatedAt"] == nil {
+		t.Fatal("INIT_DEVICE did not stamp deviceKeyUpdatedAt")
+	}
+	if locked, _ := store.proc["locked"].(bool); locked {
+		t.Fatal("fresh device key must not be locked")
+	}
+	// The pairing secret falls back to the new key, so `core token` works
+	// before any account exists.
+	secret, err := state.PairingSecret(dir, emptyKeyring{})
+	if err != nil || secret != dk.Auth {
+		t.Fatalf("pairing secret = %q, %v; want the new device key auth", secret, err)
+	}
+}
+
+func TestUnwritableConfigDirServesEmptyDefaults(t *testing.T) {
+	// A config dir that cannot store the device key (here: a regular file)
+	// falls back to serving the empty defaults instead of failing to boot.
+	dir := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(dir, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := newStateStore(dir, emptyKeyring{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if store.freshDeviceKey {
+		t.Fatal("unwritable config dir must not report a fresh device key")
 	}
 	srv := &Server{
 		store: store,

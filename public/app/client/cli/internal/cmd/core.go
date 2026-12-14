@@ -130,6 +130,11 @@ func (a *app) coreCommand() *cobra.Command {
 // runCoreToken prints the keyring-backed pairing token. Token mode accepts
 // this value as Authorization: Bearer on HTTP and as ?token= on the WebSocket
 // handshake.
+//
+// The token is derived from the effective pairing secret (a rotated secret
+// when `core rotate-token` wrote one, else the device key's auth field). A
+// fresh machine with neither — no account needed — mints a pairing secret, so
+// `core token` bootstraps the web UI before the core has run.
 func (a *app) runCoreToken() error {
 	dir, err := state.Dir(a.opts.ConfigDir)
 	if err != nil {
@@ -139,11 +144,14 @@ func (a *app) runCoreToken() error {
 	if kr == nil {
 		kr = state.DefaultKeyring()
 	}
-	dk, err := state.LoadDeviceKey(dir, kr)
+	secret, err := state.PairingSecret(dir, kr)
 	if err != nil {
-		return err
+		secret, err = state.RotatePairingSecret(dir, kr)
+		if err != nil {
+			return err
+		}
 	}
-	token, err := coreproc.EncryptedAuthToken(dk.Auth)
+	token, err := coreproc.EncryptedAuthToken(secret)
 	if err != nil {
 		return err
 	}

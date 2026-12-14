@@ -57,14 +57,68 @@ func TestCoreTokenAutoModeJSON(t *testing.T) {
 	}
 }
 
-// The token command fails (like whoami) when no device key exists.
-func TestCoreTokenWithoutKeystore(t *testing.T) {
-	stdout, stderr, code := runCLI(t, Options{ConfigDir: t.TempDir(), Keyring: notFound}, "core", "token")
-	if code != 1 || stdout != "" {
-		t.Fatalf("exit %d stdout %q", code, stdout)
+// A fresh machine (no device key, no rotated secret) still gets a token: the
+// pairing token is a localhost capability credential, independent of any
+// account, so the command mints a pairing secret instead of failing.
+func TestCoreTokenFreshInstallMintsPairingSecret(t *testing.T) {
+	dir := t.TempDir()
+	stdout, stderr, code := runCLI(t, Options{ConfigDir: dir, Keyring: notFound}, "core", "token")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr: %s", code, stderr)
 	}
-	if !strings.Contains(stderr, "no EnvKey device key found") {
-		t.Fatalf("stderr: %s", stderr)
+	token := strings.TrimSpace(stdout)
+	secret, err := state.PairingSecret(dir, notFound)
+	if err != nil || secret == "" {
+		t.Fatalf("fresh core token did not mint a pairing secret: %q, %v", secret, err)
+	}
+	if !server.VerifyToken(token, secret) {
+		t.Fatal("fresh-machine token does not verify against the minted pairing secret")
+	}
+
+	// A second call reuses the secret; it must not rotate the pairing.
+	stdout, stderr, code = runCLI(t, Options{ConfigDir: dir, Keyring: notFound}, "core", "token")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr: %s", code, stderr)
+	}
+	again := strings.TrimSpace(stdout)
+	same, err := state.PairingSecret(dir, notFound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same != secret {
+		t.Fatal("second core token call rotated the pairing secret")
+	}
+	if !server.VerifyToken(again, secret) {
+		t.Fatal("second token does not verify against the same secret")
+	}
+}
+
+// After `core rotate-token`, `core token` prints the token for the rotated
+// secret (token mode verifies against it), not one derived from the device
+// key that would be rejected.
+func TestCoreTokenAfterRotationUsesRotatedSecret(t *testing.T) {
+	dir := fixtureConfigDir(t)
+	if _, stderr, code := runCLI(t, Options{ConfigDir: dir, Keyring: notFound}, "core", "rotate-token"); code != 0 {
+		t.Fatalf("rotate-token exit %d, stderr: %s", code, stderr)
+	}
+	stdout, stderr, code := runCLI(t, Options{ConfigDir: dir, Keyring: notFound}, "core", "token")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr: %s", code, stderr)
+	}
+	token := strings.TrimSpace(stdout)
+	secret, err := state.PairingSecret(dir, notFound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !server.VerifyToken(token, secret) {
+		t.Fatal("token after rotation does not verify against the rotated secret")
+	}
+	dk, err := state.LoadDeviceKey(dir, notFound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if server.VerifyToken(token, dk.Auth) {
+		t.Fatal("token after rotation still derives from the device key")
 	}
 }
 
