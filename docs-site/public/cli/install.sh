@@ -13,8 +13,8 @@
 #                          https://env-k.dev/cli/version.txt, then the newest
 #                          cli-v* release from the GitHub Releases API, then
 #                          the version stamped in this script at deploy time)
-#   ENVKEY_CLI_INSTALL_DIR install into this directory (default: $HOME/bin on
-#                          every platform)
+#   ENVKEY_CLI_INSTALL_DIR install into this directory (default: $HOME/.local/bin
+#                          on every platform)
 #   ENVKEY_CLI_PATH_EDIT  set to 0 to skip adding the install directory to PATH
 #                          in the user's shell startup file
 #
@@ -75,6 +75,44 @@ ensure_path () {
   else
     echo "Add $path_dir to PATH: export PATH=\"$path_dir:\$PATH\""
   fi
+}
+
+# Earlier installers defaulted to $HOME/bin. When installing into the new
+# default ($HOME/.local/bin), remove stale copies left in $HOME/bin and, once
+# no envk tool remains there, the installer's marked PATH block for it — that
+# block PREPENDS $HOME/bin and would otherwise shadow the new install in every
+# new shell. $1: legacy dir; remaining args: this component's legacy files.
+cleanup_legacy_install () {
+  legacy_dir=${1%/}
+  shift
+  [ -n "$legacy_dir" ] || return 0
+  if [ "$INSTALL_DIR" = "$legacy_dir" ]; then return 0; fi
+  for name in "$@"; do
+    if [ -e "$legacy_dir/$name" ] || [ -L "$legacy_dir/$name" ]; then
+      if rm -f "$legacy_dir/$name" 2>/dev/null; then
+        echo "Removed the previous install at $legacy_dir/$name."
+      fi
+    fi
+  done
+  for name in envk envkey envk-source envkey-source; do
+    if [ -e "$legacy_dir/$name" ] || [ -L "$legacy_dir/$name" ]; then
+      return 0
+    fi
+  done
+  marker="# envk CLI tools path: $legacy_dir"
+  for rc in "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.zshrc" "$HOME/.profile"; do
+    [ -f "$rc" ] || continue
+    grep -Fq "$marker" "$rc" 2>/dev/null || continue
+    if awk -v marker="$marker" '
+        skip > 0 { skip--; next }
+        $0 == marker { skip = 4; next }
+        { print }
+      ' "$rc" > "$rc.envk-tmp" && mv -f "$rc.envk-tmp" "$rc"; then
+      echo "Removed the old $legacy_dir PATH entry from $rc."
+    else
+      rm -f "$rc.envk-tmp"
+    fi
+  done
 }
 
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/envk-install.XXXXXX")
@@ -237,7 +275,7 @@ download_envkey () {
   fi
   chmod 0755 "$TMP_DIR/extract/$BINARY"
 
-  INSTALL_DIR=${ENVKEY_CLI_INSTALL_DIR:-$HOME/bin}
+  INSTALL_DIR=${ENVKEY_CLI_INSTALL_DIR:-$HOME/.local/bin}
   mkdir -p "$INSTALL_DIR" 2>/dev/null || { echo "Error: could not create $INSTALL_DIR." >&2; exit 1; }
   if [ ! -w "$INSTALL_DIR" ]; then
     if [ "$INSTALL_DIR" = "/usr/local/bin" ] && command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
@@ -259,6 +297,9 @@ download_envkey () {
   echo "envk CLI is installed in $INSTALL_DIR"
   if [ -z "${ENVKEY_CLI_INSTALL_DIR:-}" ] && [ "$INSTALL_DIR" != "/usr/local/bin" ] && [ -e /usr/local/bin/envk ]; then
     echo >&2 "Note: found an existing system install at /usr/local/bin/envk. This installer now uses $INSTALL_DIR; put it first in PATH or remove the old copy."
+  fi
+  if [ "$INSTALL_DIR" = "$HOME/.local/bin" ]; then
+    cleanup_legacy_install "$HOME/bin" envk envkey
   fi
   ensure_path "$INSTALL_DIR"
 }

@@ -66,10 +66,11 @@ a real daemon on the default ports is never touched.
 | macOS | `~/Library/Preferences/envkey` |
 | Windows | `%APPDATA%\envkey\Config` |
 
-The installer puts `envk` and its `envkey` alias in `~/bin` by default
-(`%USERPROFILE%\bin` in Windows Git Bash); override with
+The installer puts `envk` and its `envkey` alias in `~/.local/bin` by default
+(`%USERPROFILE%\.local\bin` in Windows Git Bash); override with
 `ENVKEY_CLI_INSTALL_DIR`. It adds that directory to `PATH` in your shell
-startup file when needed; `ENVKEY_CLI_PATH_EDIT=0` skips the edit. Core logs go to `~/.envkey/logs/core.log`. Service
+startup file when needed; `ENVKEY_CLI_PATH_EDIT=0` skips the edit. Installing
+to the new default removes a stale `~/bin` copy and its old `PATH` entry. Core logs go to `~/.envkey/logs/core.log`. Service
 files and state paths are on the [Core process](/reference/core/) page.
 
 ## Command flags

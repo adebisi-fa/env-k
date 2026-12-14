@@ -140,8 +140,8 @@ func errorReportArgs(message, user, email string) []string {
 }
 
 // installedCLIPath mirrors bridge.rs::installed_cli_path plus the Go
-// installer's ~/bin target, with the running executable as the last resort
-// (the core process is itself the installed CLI).
+// installer's ~/.local/bin default (formerly ~/bin), with the running
+// executable as the last resort (the core process is itself the installed CLI).
 func installedCLIPath() (string, error) {
 	exe := "envkey"
 	if runtime.GOOS == "windows" {
@@ -149,7 +149,9 @@ func installedCLIPath() (string, error) {
 	}
 	candidates := []string{"/usr/local/bin/" + exe}
 	if home, err := state.HomeDir(); err == nil {
-		candidates = append(candidates, filepath.Join(home, "bin", exe))
+		candidates = append(candidates,
+			filepath.Join(home, ".local", "bin", exe),
+			filepath.Join(home, "bin", exe))
 	}
 	for _, path := range candidates {
 		if info, err := os.Stat(path); err == nil && !info.IsDir() {
