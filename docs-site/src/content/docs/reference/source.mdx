@@ -80,9 +80,10 @@ envk-source upgrade [--check] [--yes]
 ```
 
 Resolve the newest `source-v*` release, show the installed and latest versions,
-and run the official signed installer after confirmation. The installer
-replaces the running binary in place; running apps use it on their next start
-or fetch.
+and run the official signed installer after confirmation. The upgrade installs
+into the configured `ENVK_SOURCE_INSTALL_DIR` or the default `~/.local/bin` and
+removes the previous copy when it lived elsewhere (e.g. an old `~/bin`
+install); running apps use it on their next start or fetch.
 
 | Flag | Description |
 | --- | --- |

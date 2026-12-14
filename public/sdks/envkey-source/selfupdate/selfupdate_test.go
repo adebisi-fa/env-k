@@ -76,6 +76,7 @@ func TestRunInstallsPinnedVersion(t *testing.T) {
 	ts := versionServer(t, "2.7.1")
 	outFile := filepath.Join(t.TempDir(), "installed-version")
 	t.Setenv("TEST_VERSION_URL", ts.URL+"/version")
+	t.Setenv("ENVKEY_CLI_INSTALL_DIR", "/tmp/envk-test-bin")
 	t.Setenv("SELFUPDATE_TEST_OUT", outFile)
 	var out, errOut bytes.Buffer
 	err := Run(context.Background(), Options{
@@ -85,7 +86,6 @@ func TestRunInstallsPinnedVersion(t *testing.T) {
 		VersionURLEnv:  "TEST_VERSION_URL",
 		VersionEnv:     "ENVKEY_CLI_VERSION",
 		InstallDirEnv:  "ENVKEY_CLI_INSTALL_DIR",
-		InstallDir:     "/tmp/envk-test-bin",
 		InstallerURL:   ts.URL + "/install.sh",
 		Yes:            true,
 		Out:            &out,
@@ -99,7 +99,138 @@ func TestRunInstallsPinnedVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(got) != "2.7.1|/tmp/envk-test-bin" {
-		t.Fatalf("installer received %q, want version and install dir", got)
+		t.Fatalf("installer received %q, want version and configured install dir", got)
+	}
+}
+
+// installStubServer serves a fake installer that writes envk + envkey into
+// $ENVKEY_CLI_INSTALL_DIR (or $HOME/.local/bin when unset) and records the
+// directory it used in $SELFUPDATE_TEST_OUT.
+func installStubServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/version":
+			_, _ = w.Write([]byte("2.7.1\n"))
+		case "/install.sh":
+			_, _ = w.Write([]byte(`#!/bin/sh
+set -eu
+dir="${ENVKEY_CLI_INSTALL_DIR:-$HOME/.local/bin}"
+mkdir -p "$dir"
+printf 'new binary' > "$dir/envk"
+chmod 0755 "$dir/envk"
+ln -sfn envk "$dir/envkey"
+printf '%s' "$dir" > "$SELFUPDATE_TEST_OUT"
+`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(ts.Close)
+	return ts
+}
+
+// An upgrade installs into the configured/default directory and removes the
+// copy the user was running from when it lived elsewhere.
+func TestRunRealignsToDefaultAndCleansLegacy(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("ENVKEY_CLI_INSTALL_DIR", "")
+	ts := installStubServer(t)
+	outFile := filepath.Join(t.TempDir(), "installed-dir")
+	t.Setenv("TEST_VERSION_URL", ts.URL+"/version")
+	t.Setenv("SELFUPDATE_TEST_OUT", outFile)
+
+	legacy := filepath.Join(t.TempDir(), "old-bin")
+	if err := os.MkdirAll(legacy, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oldBinary := filepath.Join(legacy, "envk")
+	if err := os.WriteFile(oldBinary, []byte("old binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("envk", filepath.Join(legacy, "envkey")); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, errOut bytes.Buffer
+	err := Run(context.Background(), Options{
+		Component:      "envk CLI",
+		TagPrefix:      "cli-v",
+		CurrentVersion: "2.7.0",
+		VersionURLEnv:  "TEST_VERSION_URL",
+		VersionEnv:     "ENVKEY_CLI_VERSION",
+		InstallDirEnv:  "ENVKEY_CLI_INSTALL_DIR",
+		LegacyDir:      legacy,
+		BinaryName:     "envk",
+		AliasName:      "envkey",
+		InstallerURL:   ts.URL + "/install.sh",
+		Yes:            true,
+		Out:            &out,
+		Err:            &errOut,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	installedDir, err := os.ReadFile(outFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(home, ".local", "bin")
+	if string(installedDir) != want {
+		t.Fatalf("installer wrote to %q, want default %q", installedDir, want)
+	}
+	for _, gone := range []string{oldBinary, filepath.Join(legacy, "envkey")} {
+		if _, err := os.Lstat(gone); !os.IsNotExist(err) {
+			t.Fatalf("legacy file %s still present: %v", gone, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(want, "envk")); err != nil {
+		t.Fatalf("new binary missing: %v", err)
+	}
+	if !strings.Contains(out.String(), "Removed the legacy install at "+oldBinary) {
+		t.Fatalf("output missing removal notice:\n%s", out.String())
+	}
+}
+
+// When the running binary already lives in the target directory, nothing is
+// removed.
+func TestRunKeepsFilesWhenLegacyIsTarget(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("ENVKEY_CLI_INSTALL_DIR", dir)
+	ts := installStubServer(t)
+	outFile := filepath.Join(t.TempDir(), "installed-dir")
+	t.Setenv("TEST_VERSION_URL", ts.URL+"/version")
+	t.Setenv("SELFUPDATE_TEST_OUT", outFile)
+
+	var out, errOut bytes.Buffer
+	err := Run(context.Background(), Options{
+		Component:      "envk CLI",
+		TagPrefix:      "cli-v",
+		CurrentVersion: "2.7.0",
+		VersionURLEnv:  "TEST_VERSION_URL",
+		VersionEnv:     "ENVKEY_CLI_VERSION",
+		InstallDirEnv:  "ENVKEY_CLI_INSTALL_DIR",
+		LegacyDir:      dir,
+		BinaryName:     "envk",
+		AliasName:      "envkey",
+		InstallerURL:   ts.URL + "/install.sh",
+		Yes:            true,
+		Out:            &out,
+		Err:            &errOut,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "envk")); err != nil {
+		t.Fatalf("installed binary removed: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "envkey")); err != nil {
+		t.Fatalf("installed alias removed: %v", err)
+	}
+	if strings.Contains(out.String(), "Removed the legacy install") {
+		t.Fatalf("unexpected removal notice:\n%s", out.String())
 	}
 }
 

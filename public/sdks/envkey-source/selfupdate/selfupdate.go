@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -41,10 +42,21 @@ type Options struct {
 	VersionURLEnv string
 	// VersionEnv is the installer variable to pin, e.g. ENVKEY_CLI_VERSION.
 	VersionEnv string
-	// InstallDirEnv/InstallDir pass an explicit install directory so the
-	// upgrade replaces the binary the user is running.
+	// InstallDirEnv is the installer variable that overrides the install
+	// directory (e.g. ENVKEY_CLI_INSTALL_DIR). When the environment sets it,
+	// the upgrade installs there; otherwise the installer's default
+	// (~/.local/bin) is used.
 	InstallDirEnv string
-	InstallDir    string
+	// LegacyDir overrides the directory the running binary lives in (default:
+	// the directory of the running executable). After a successful install
+	// into a different directory, BinaryName and AliasName are removed from
+	// it so an upgrade re-aligns to the configured/default install dir.
+	LegacyDir string
+	// BinaryName and AliasName are the installed file names removed from a
+	// legacy directory when the upgrade installed elsewhere (e.g. "envk",
+	// "envkey"). Windows ".exe" is appended automatically.
+	BinaryName string
+	AliasName  string
 	// InstallerURL is the official installer.
 	InstallerURL string
 	// InstallerURLEnv optionally overrides InstallerURL (tests/mirrors).
@@ -120,19 +132,54 @@ func Run(ctx context.Context, o Options) error {
 			installerURL = override
 		}
 	}
+	// Where this upgrade will land: the configured override when set, else the
+	// installer default (~/.local/bin). The installer reads the same variable
+	// from the inherited environment.
+	targetDir := targetInstallDir(o.InstallDirEnv)
+	legacyDir := o.LegacyDir
+	if legacyDir == "" {
+		legacyDir = InstallerDir()
+	}
 	fmt.Fprintf(o.Err, "Running the signed installer for %s %s...\n", o.Component, latest)
 	env := os.Environ()
 	env = appendFilteredEnv(env, o.VersionEnv, latest)
-	if o.InstallDirEnv != "" && o.InstallDir != "" {
-		env = appendFilteredEnv(env, o.InstallDirEnv, o.InstallDir)
-	}
 	if err := runInstaller(ctx, installerURL, env, o.In, o.Out, o.Err); err != nil {
 		return err
+	}
+	// Upgrades re-align the install to the configured/default directory. If
+	// the old copy lived elsewhere (e.g. an old ~/bin install), remove it so
+	// it cannot shadow the new one.
+	removed, notes := cleanupLegacyInstall(legacyDir, targetDir, o.BinaryName, o.AliasName)
+	for _, note := range notes {
+		fmt.Fprintf(o.Err, "Note: %s\n", note)
+	}
+	for _, path := range removed {
+		fmt.Fprintf(o.Out, "Removed the legacy install at %s.\n", path)
 	}
 	if o.DoneMessage != "" {
 		fmt.Fprintln(o.Out, o.DoneMessage)
 	}
 	return nil
+}
+
+// targetInstallDir is where the installer will write: the configured override
+// from installDirEnv, else the installer's default ($HOME/.local/bin).
+func targetInstallDir(installDirEnv string) string {
+	if installDirEnv != "" {
+		if dir := strings.TrimSpace(os.Getenv(installDirEnv)); dir != "" {
+			return dir
+		}
+	}
+	return DefaultInstallDir()
+}
+
+// DefaultInstallDir is the installers' default target: $HOME/.local/bin.
+func DefaultInstallDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".local", "bin")
 }
 
 func latestVersion(ctx context.Context, o Options) (string, error) {
@@ -310,8 +357,9 @@ func get(ctx context.Context, url string) ([]byte, error) {
 	return body.Bytes(), nil
 }
 
-// InstallerDir helps callers document where the installer writes; it is not
-// used to change the install path.
+// InstallerDir returns the directory the running executable lives in
+// (symlinks resolved): the legacy directory an upgrade cleans up when it
+// installs somewhere else.
 func InstallerDir() string {
 	exe, err := os.Executable()
 	if err != nil {
@@ -321,4 +369,91 @@ func InstallerDir() string {
 		exe = resolved
 	}
 	return filepath.Dir(exe)
+}
+
+// cleanupLegacyInstall removes the installed binary and alias left in
+// legacyDir when the upgrade installed into a different targetDir. It never
+// removes the newly installed file (os.SameFile guards directory aliases and
+// Windows path spellings) and only removes an alias symlink that points back
+// into legacyDir. Best-effort: failures come back as notes for the user.
+func cleanupLegacyInstall(legacyDir, targetDir, binary, alias string) (removed, notes []string) {
+	if legacyDir == "" || targetDir == "" || binary == "" {
+		return nil, nil
+	}
+	if sameDir(legacyDir, targetDir) {
+		return nil, nil
+	}
+	names := []string{binary}
+	if alias != "" && alias != binary {
+		names = append(names, alias)
+	}
+	if runtime.GOOS == "windows" {
+		for i, n := range names {
+			if !strings.HasSuffix(strings.ToLower(n), ".exe") {
+				names[i] = n + ".exe"
+			}
+		}
+	}
+	for _, name := range names {
+		oldPath := filepath.Join(legacyDir, name)
+		info, err := os.Lstat(oldPath)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		// Never touch the file the installer just wrote (the same directory
+		// can be spelled differently, e.g. under Git Bash on Windows).
+		if newPath := filepath.Join(targetDir, name); sameFileAs(newPath, oldPath) {
+			continue
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			// An alias symlink is ours only when it points back into the
+			// legacy directory (envkey -> envk). Anything else is left alone.
+			if link, err := os.Readlink(oldPath); err == nil {
+				linkPath := link
+				if !filepath.IsAbs(linkPath) {
+					linkPath = filepath.Join(legacyDir, linkPath)
+				}
+				if !sameDir(filepath.Dir(linkPath), legacyDir) {
+					continue
+				}
+			}
+		}
+		if err := os.Remove(oldPath); err != nil {
+			notes = append(notes, fmt.Sprintf("could not remove the legacy install at %s: %v (remove it manually)", oldPath, err))
+			continue
+		}
+		removed = append(removed, oldPath)
+	}
+	return removed, notes
+}
+
+func sameFileAs(a, b string) bool {
+	ai, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	bi, err := os.Stat(b)
+	if err != nil {
+		return false
+	}
+	return os.SameFile(ai, bi)
+}
+
+// sameDir compares two directories after resolving relative paths and
+// symlinks; Windows comparisons are case-insensitive.
+func sameDir(a, b string) bool {
+	canon := func(p string) string {
+		if abs, err := filepath.Abs(p); err == nil {
+			p = abs
+		}
+		if resolved, err := filepath.EvalSymlinks(p); err == nil {
+			p = resolved
+		}
+		return filepath.Clean(p)
+	}
+	a, b = canon(a), canon(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }

@@ -82,9 +82,10 @@ below have no flags beyond those; aliases mirror their `envs` command
 ### `upgrade`
 
 Resolve the newest `cli-v*` release, show the installed and latest versions, and
-run the official signed installer after confirmation. The installer replaces
-the running `envk` in place; a running core keeps the old version until
-`envk core restart`.
+run the official signed installer after confirmation. The upgrade installs into
+the configured `ENVKEY_CLI_INSTALL_DIR` or the default `~/.local/bin` and
+removes the previous copy when it lived elsewhere (e.g. an old `~/bin`
+install); a running core keeps the old version until `envk core restart`.
 
 | Flag | Description |
 | --- | --- |

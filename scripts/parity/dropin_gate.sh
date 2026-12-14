@@ -480,7 +480,7 @@ cat "$OUT/go-core-status-after-accounts.txt"
 echo "Installed executables:"
 cat "$OUT/post-install-paths.log"
 echo "Installer transcript:"
-grep -E 'Downloading|verifying|verified|installed in|envk --version|envkey --version|Installation complete' "$OUT/install.log"
+cat "$OUT/install.log"
 echo "Write:"
 grep -E 'Environment:|Your changes are pending' "$OUT/go-envs-set.log" || true
 printf 'commit: '; mask <"$OUT/go-envs-commit.json"

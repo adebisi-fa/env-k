@@ -26,7 +26,18 @@
 
 set -e
 
-[ -n "${HOME:-}" ] || { echo "Error: HOME is not set." >&2; exit 1; }
+# --- output -----------------------------------------------------------------
+TOTAL_STEPS=5
+STEP=0
+step () {
+  STEP=$((STEP + 1))
+  printf '\n[%d/%d] %s\n' "$STEP" "$TOTAL_STEPS" "$1"
+}
+detail () { printf '      %s\n' "$*"; }
+warn () { printf '      warning: %s\n' "$*" >&2; }
+fail () { printf '\nError: %s\n' "$*" >&2; exit 1; }
+
+[ -n "${HOME:-}" ] || fail "HOME is not set."
 
 # Put the install dir on PATH for future shells. Existing startup files get an
 # idempotent, marked block; a new terminal picks it up. Opt out with
@@ -34,10 +45,14 @@ set -e
 ensure_path () {
   path_dir=${1%/}
   case ":${PATH}:" in
-    *":$path_dir:"*) return 0 ;;
+    *":$path_dir:"*)
+      detail "$path_dir is already on PATH"
+      return 0
+      ;;
   esac
   if [ "${ENVK_SOURCE_PATH_EDIT:-1}" = '0' ]; then
-    echo "Add $path_dir to PATH: export PATH=\"$path_dir:\$PATH\""
+    detail "PATH not modified (ENVK_SOURCE_PATH_EDIT=0)"
+    detail "add it: export PATH=\"$path_dir:\$PATH\""
     return 0
   fi
   case "${SHELL##*/}" in
@@ -53,14 +68,14 @@ ensure_path () {
   esac
   marker="# envk CLI tools path: $path_dir"
   if [ -f "$rc_file" ] && grep -Fq "$marker" "$rc_file"; then
-    echo "$path_dir is configured in $rc_file; open a new terminal to use it."
+    detail "$path_dir is already configured in $rc_file (open a new terminal to use it)"
     return 0
   fi
   if printf '\n%s\ncase ":$PATH:" in\n  *":%s:"*) ;;\n  *) export PATH="%s:$PATH" ;;\nesac\n' \
       "$marker" "$path_dir" "$path_dir" >> "$rc_file" 2>/dev/null; then
-    echo "Added $path_dir to PATH in $rc_file; open a new terminal to use it."
+    detail "added $path_dir to PATH in $rc_file (open a new terminal to use it)"
   else
-    echo "Add $path_dir to PATH: export PATH=\"$path_dir:\$PATH\""
+    detail "could not update $rc_file; add it: export PATH=\"$path_dir:\$PATH\""
   fi
 }
 
@@ -77,7 +92,7 @@ cleanup_legacy_install () {
   for name in "$@"; do
     if [ -e "$legacy_dir/$name" ] || [ -L "$legacy_dir/$name" ]; then
       if rm -f "$legacy_dir/$name" 2>/dev/null; then
-        echo "Removed the previous install at $legacy_dir/$name."
+        detail "removed previous install at $legacy_dir/$name"
       fi
     fi
   done
@@ -95,7 +110,7 @@ cleanup_legacy_install () {
         $0 == marker { skip = 4; next }
         { print }
       ' "$rc" > "$rc.envk-tmp" && mv -f "$rc.envk-tmp" "$rc"; then
-      echo "Removed the old $legacy_dir PATH entry from $rc."
+      detail "removed old $legacy_dir PATH entry from $rc"
     else
       rm -f "$rc.envk-tmp"
     fi
@@ -126,8 +141,7 @@ case "$(uname -s)" in
  Linux)   PLATFORM='linux' ;;
  CYGWIN*|MINGW*|MSYS*) PLATFORM='windows' ;;
  *)
-   echo "Error: unsupported platform $(uname -s). Supported: Linux, macOS, Windows (git-bash)." >&2
-   exit 1
+   fail "unsupported platform $(uname -s). Supported: Linux, macOS, Windows (git-bash)."
    ;;
 esac
 
@@ -135,8 +149,7 @@ case "$(uname -m)" in
  x86_64|amd64) ARCH='amd64' ;;
  arm64|aarch64) ARCH='arm64' ;;
  *)
-   echo "Error: unsupported architecture $(uname -m). Supported: x86_64/amd64, arm64/aarch64." >&2
-   exit 1
+   fail "unsupported architecture $(uname -m). Supported: x86_64/amd64, arm64/aarch64."
    ;;
 esac
 
@@ -144,11 +157,15 @@ case "${PLATFORM}/${ARCH}" in
  linux/amd64|linux/arm64|darwin/amd64|darwin/arm64|windows/amd64)
    ;;
  *)
-   echo "Error: unsupported target ${PLATFORM}/${ARCH} in this release. Supported targets: linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64." >&2
-   exit 1
+   fail "unsupported target ${PLATFORM}/${ARCH} in this release. Supported targets: linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64."
    ;;
 esac
 
+INSTALL_DIR=${ENVK_SOURCE_INSTALL_DIR:-$HOME/.local/bin}
+
+printf 'envk-source installer\n'
+
+step "Resolve release version"
 BASE_URL=${ENVK_SOURCE_BASE_URL:-$DEFAULT_BASE_URL}
 BASE_URL=${BASE_URL%/}
 # Version resolution, first hit wins: explicit pin; explicit version URL; the
@@ -162,14 +179,15 @@ DEFAULT_VERSION_URL=https://env-k.dev/source/version.txt
 # Stamped with the live version by docs-deploy when this script is uploaded;
 # the committed value is only the last-resort fallback.
 DEFAULT_VERSION=2.5.1
-if [ -n "${ENVK_SOURCE_VERSION}" ]; then
+if [ -n "${ENVK_SOURCE_VERSION:-}" ]; then
   VERSION=$ENVK_SOURCE_VERSION
-elif [ -n "${ENVK_SOURCE_VERSION_URL}" ]; then
+  detail "pinned $VERSION"
+elif [ -n "${ENVK_SOURCE_VERSION_URL:-}" ]; then
   VERSION=$(curl -fsSL "$ENVK_SOURCE_VERSION_URL" 2> /dev/null | tr -d '[:space:]')
   if [ -z "$VERSION" ]; then
-    echo "Error: could not determine the version from $ENVK_SOURCE_VERSION_URL." >&2
-    exit 1
+    fail "could not determine the version from $ENVK_SOURCE_VERSION_URL."
   fi
+  detail "latest $VERSION"
 else
   VERSION=$(curl -fsSL "$DEFAULT_VERSION_URL" 2> /dev/null | tr -d '[:space:]')
   if [ -z "$VERSION" ]; then
@@ -180,14 +198,14 @@ else
       head -1 | sed 's/.*"source-v\([^"]*\)".*/\1/')
     if [ -z "$VERSION" ]; then
       VERSION=$DEFAULT_VERSION
-      echo "Warning: version lookup failed (network or GitHub rate limit); installing $VERSION, the version current when this script was last deployed." >&2
+      warn "version lookup failed (network or GitHub rate limit); installing $VERSION, the version current when this script was last deployed"
     fi
   fi
+  detail "$VERSION"
 fi
 case "$VERSION" in
   ''|*[!0-9A-Za-z.+-]*)
-    echo "Error: invalid version '$VERSION'." >&2
-    exit 1
+    fail "invalid version '$VERSION'."
     ;;
 esac
 
@@ -197,55 +215,54 @@ ALIAS=envkey-source
 ARTIFACT="envk-source_${VERSION}_${PLATFORM}_${ARCH}.tar.gz"
 URL="$BASE_URL/source-v$VERSION/$ARTIFACT"
 
+step "Locate minisign"
 # fail closed: no minisign, no install
-  if ! command -v minisign > /dev/null 2>&1; then
-    echo "minisign not found; fetching the shared bootstrap"
-    curl -fsSL -o "$TMP_DIR/minisign-bootstrap.sh" "$MINISIGN_BOOTSTRAP_URL" \
-      || { echo "Error: failed to download $MINISIGN_BOOTSTRAP_URL" >&2; exit 1; }
-    . "$TMP_DIR/minisign-bootstrap.sh"
-    resolve_minisign
-  else
-    MINISIGN_BIN=$(command -v minisign)
-  fi
+if ! command -v minisign > /dev/null 2>&1; then
+  detail "minisign not found; fetching the shared bootstrap"
+  curl -fsSL -o "$TMP_DIR/minisign-bootstrap.sh" "$MINISIGN_BOOTSTRAP_URL" \
+    || fail "failed to download $MINISIGN_BOOTSTRAP_URL"
+  . "$TMP_DIR/minisign-bootstrap.sh"
+  resolve_minisign
+else
+  MINISIGN_BIN=$(command -v minisign)
+  detail "$MINISIGN_BIN"
+fi
 
-echo "envk-source $VERSION Quick Install"
-echo "Downloading $URL"
+step "Download release"
+detail "$URL"
 if ! curl -fsSL -o "$TMP_DIR/$ARTIFACT" "$URL"; then
-  echo "Error: failed to download $URL -- has the source-v$VERSION release been published yet?" >&2
-  exit 1
+  fail "failed to download $URL -- has the source-v$VERSION release been published yet?"
 fi
 if ! curl -fsSL -o "$TMP_DIR/$ARTIFACT.minisig" "$URL.minisig"; then
-  echo "Error: failed to download $URL.minisig -- unsigned artifacts are refused." >&2
-  exit 1
+  fail "failed to download $URL.minisig -- unsigned artifacts are refused."
 fi
 
+step "Verify artifact signature"
 verify () { "$MINISIGN_BIN" -Vm "$TMP_DIR/$ARTIFACT" -P "$1" > /dev/null 2>&1; }
 if verify "$FORK_MINISIGN_PUBKEY"; then
-  echo "$ARTIFACT verified (fork key)"
+  detail "$ARTIFACT signed by the fork minisign key"
 elif [ "$VERSION" = "$PINNED_VERSION" ] && verify "$UPSTREAM_MINISIGN_PUBKEY"; then
-  echo "$ARTIFACT verified (upstream key, pinned version)"
+  detail "$ARTIFACT signed by the upstream minisign key (pinned $PINNED_VERSION)"
 else
-  echo "Error: $ARTIFACT signature invalid against the trusted keys. Refusing to install." >&2
-  exit 1
+  fail "$ARTIFACT signature invalid against the trusted keys. Refusing to install."
 fi
 
+step "Install to $INSTALL_DIR"
 mkdir "$TMP_DIR/extract"
 tar -xzf "$TMP_DIR/$ARTIFACT" -C "$TMP_DIR/extract"
 if [ ! -f "$TMP_DIR/extract/$BINARY" ]; then
-  echo "Error: $ARTIFACT does not contain $BINARY." >&2
-  exit 1
+  fail "$ARTIFACT does not contain $BINARY."
 fi
 chmod 0755 "$TMP_DIR/extract/$BINARY"
 
-INSTALL_DIR=${ENVK_SOURCE_INSTALL_DIR:-$HOME/.local/bin}
-mkdir -p "$INSTALL_DIR" 2>/dev/null || { echo "Error: could not create $INSTALL_DIR." >&2; exit 1; }
+mkdir -p "$INSTALL_DIR" 2>/dev/null || fail "could not create $INSTALL_DIR."
 if [ ! -w "$INSTALL_DIR" ]; then
   if [ "$INSTALL_DIR" = "/usr/local/bin" ] && command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
     sudo mv -f "$TMP_DIR/extract/$BINARY" "$INSTALL_DIR/"
     sudo ln -sfn "$BINARY" "$INSTALL_DIR/$ALIAS"
+    detail "installed with sudo"
   else
-    echo "Error: $INSTALL_DIR is not writable. Choose a user directory or set ENVK_SOURCE_INSTALL_DIR." >&2
-    exit 1
+    fail "$INSTALL_DIR is not writable. Choose a user directory or set ENVK_SOURCE_INSTALL_DIR."
   fi
 elif [ "$PLATFORM" = 'windows' ]; then
   mv -f "$TMP_DIR/extract/$BINARY" "$INSTALL_DIR/"
@@ -254,13 +271,15 @@ else
   mv -f "$TMP_DIR/extract/$BINARY" "$INSTALL_DIR/"
   ln -sfn "$BINARY" "$INSTALL_DIR/$ALIAS"
 fi
-echo "envk-source is installed in $INSTALL_DIR (envkey-source alias included)"
+detail "$BINARY + $ALIAS alias"
+
 if [ -z "${ENVK_SOURCE_INSTALL_DIR:-}" ] && [ "$INSTALL_DIR" != "/usr/local/bin" ] && [ -e /usr/local/bin/envk-source ]; then
-  echo >&2 "Note: found an existing system install at /usr/local/bin/envk-source. This installer now uses $INSTALL_DIR; put it first in PATH or remove the old copy."
+  warn "found an existing system install at /usr/local/bin/envk-source; this installer uses $INSTALL_DIR. Put it first in PATH or remove the old copy."
 fi
 if [ "$INSTALL_DIR" = "$HOME/.local/bin" ]; then
   cleanup_legacy_install "$HOME/bin" envk-source envkey-source
 fi
 ensure_path "$INSTALL_DIR"
 
-echo "Run '$BINARY -- your-app-command' (or '$ALIAS -- ...' for existing scripts) to get started."
+printf '\nDone. envk-source %s is installed in %s\n' "$VERSION" "$INSTALL_DIR"
+printf "\nRun 'envk-source -- your-app-command' (or 'envkey-source -- ...' for existing scripts) to get started.\n"

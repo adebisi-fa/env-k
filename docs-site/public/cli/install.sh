@@ -27,7 +27,18 @@
 
 set -e
 
-[ -n "${HOME:-}" ] || { echo "Error: HOME is not set." >&2; exit 1; }
+# --- output -----------------------------------------------------------------
+TOTAL_STEPS=5
+STEP=0
+step () {
+  STEP=$((STEP + 1))
+  printf '\n[%d/%d] %s\n' "$STEP" "$TOTAL_STEPS" "$1"
+}
+detail () { printf '      %s\n' "$*"; }
+warn () { printf '      warning: %s\n' "$*" >&2; }
+fail () { printf '\nError: %s\n' "$*" >&2; exit 1; }
+
+[ -n "${HOME:-}" ] || fail "HOME is not set."
 
 # Fork key: signs every envk release artifact. Keep in sync with
 # minisign-fork.pub at the repository root.
@@ -47,10 +58,14 @@ INSTALL_DIR=
 ensure_path () {
   path_dir=${1%/}
   case ":${PATH}:" in
-    *":$path_dir:"*) return 0 ;;
+    *":$path_dir:"*)
+      detail "$path_dir is already on PATH"
+      return 0
+      ;;
   esac
   if [ "${ENVKEY_CLI_PATH_EDIT:-1}" = '0' ]; then
-    echo "Add $path_dir to PATH: export PATH=\"$path_dir:\$PATH\""
+    detail "PATH not modified (ENVKEY_CLI_PATH_EDIT=0)"
+    detail "add it: export PATH=\"$path_dir:\$PATH\""
     return 0
   fi
   case "${SHELL##*/}" in
@@ -66,14 +81,14 @@ ensure_path () {
   esac
   marker="# envk CLI tools path: $path_dir"
   if [ -f "$rc_file" ] && grep -Fq "$marker" "$rc_file"; then
-    echo "$path_dir is configured in $rc_file; open a new terminal to use it."
+    detail "$path_dir is already configured in $rc_file (open a new terminal to use it)"
     return 0
   fi
   if printf '\n%s\ncase ":$PATH:" in\n  *":%s:"*) ;;\n  *) export PATH="%s:$PATH" ;;\nesac\n' \
       "$marker" "$path_dir" "$path_dir" >> "$rc_file" 2>/dev/null; then
-    echo "Added $path_dir to PATH in $rc_file; open a new terminal to use it."
+    detail "added $path_dir to PATH in $rc_file (open a new terminal to use it)"
   else
-    echo "Add $path_dir to PATH: export PATH=\"$path_dir:\$PATH\""
+    detail "could not update $rc_file; add it: export PATH=\"$path_dir:\$PATH\""
   fi
 }
 
@@ -90,7 +105,7 @@ cleanup_legacy_install () {
   for name in "$@"; do
     if [ -e "$legacy_dir/$name" ] || [ -L "$legacy_dir/$name" ]; then
       if rm -f "$legacy_dir/$name" 2>/dev/null; then
-        echo "Removed the previous install at $legacy_dir/$name."
+        detail "removed previous install at $legacy_dir/$name"
       fi
     fi
   done
@@ -108,7 +123,7 @@ cleanup_legacy_install () {
         $0 == marker { skip = 4; next }
         { print }
       ' "$rc" > "$rc.envk-tmp" && mv -f "$rc.envk-tmp" "$rc"; then
-      echo "Removed the old $legacy_dir PATH entry from $rc."
+      detail "removed old $legacy_dir PATH entry from $rc"
     else
       rm -f "$rc.envk-tmp"
     fi
@@ -136,8 +151,7 @@ case "$(uname -s)" in
    ;;
 
  *)
-   echo "Error: unsupported platform $(uname -s). Supported: Linux, macOS, Windows (git-bash)." >&2
-   exit 1
+   fail "unsupported platform $(uname -s). Supported: Linux, macOS, Windows (git-bash)."
    ;;
 esac
 
@@ -150,8 +164,7 @@ case "$(uname -m)" in
    ARCH='arm64'
    ;;
  *)
-   echo "Error: unsupported architecture $(uname -m). Supported: x86_64/amd64, arm64/aarch64." >&2
-   exit 1
+   fail "unsupported architecture $(uname -m). Supported: x86_64/amd64, arm64/aarch64."
    ;;
 esac
 
@@ -162,17 +175,23 @@ case "${PLATFORM}/${ARCH}" in
  linux/amd64|darwin/amd64|darwin/arm64|windows/amd64)
    ;;
  *)
-   echo "Error: unsupported target ${PLATFORM}/${ARCH} in this release. Supported targets: linux/amd64, darwin/amd64, darwin/arm64, windows/amd64." >&2
-   exit 1
+   fail "unsupported target ${PLATFORM}/${ARCH} in this release. Supported targets: linux/amd64, darwin/amd64, darwin/arm64, windows/amd64."
    ;;
 esac
 
+INSTALL_DIR=${ENVKEY_CLI_INSTALL_DIR:-$HOME/.local/bin}
+
+printf 'envk CLI installer\n'
+printf 'Copyright (c) 2022 Envkey Inc. (upstream), 2026 envk contributors - MIT License\n'
+printf 'envk is an independent fork and is not affiliated with or endorsed by Envkey Inc.\n'
+
+step "Resolve release version"
 # Set Base URL
-if [ -z "${ENVKEY_CLI_BASE_URL}" ]; then
+if [ -z "${ENVKEY_CLI_BASE_URL:-}" ]; then
   BASE_URL="$DEFAULT_BASE_URL"
 else
   BASE_URL=${ENVKEY_CLI_BASE_URL%/}
-  echo "Using custom base URL $BASE_URL"
+  detail "custom base url $BASE_URL"
 fi
 
 # Set Version: first hit wins — explicit pin; explicit version URL; the pointer
@@ -187,16 +206,15 @@ DEFAULT_VERSION_URL=https://env-k.dev/cli/version.txt
 # Stamped with the live version by docs-deploy when this script is uploaded;
 # the committed value is only the last-resort fallback.
 DEFAULT_VERSION=2.9.0
-if [ -n "${ENVKEY_CLI_VERSION}" ]; then
+if [ -n "${ENVKEY_CLI_VERSION:-}" ]; then
   VERSION=$ENVKEY_CLI_VERSION
-  echo "Using custom version $VERSION"
-elif [ -n "${ENVKEY_CLI_VERSION_URL}" ]; then
+  detail "pinned $VERSION"
+elif [ -n "${ENVKEY_CLI_VERSION_URL:-}" ]; then
   VERSION=$(curl -fsSL "$ENVKEY_CLI_VERSION_URL" 2> /dev/null | tr -d '[:space:]')
   if [ -z "$VERSION" ]; then
-    echo "Error: could not determine the latest version from $ENVKEY_CLI_VERSION_URL." >&2
-    echo "Pass it explicitly: ENVKEY_CLI_VERSION=<version> bash install.sh" >&2
-    exit 1
+    fail "could not determine the latest version from $ENVKEY_CLI_VERSION_URL (pass ENVKEY_CLI_VERSION=<version>)."
   fi
+  detail "latest $VERSION"
 else
   VERSION=$(curl -fsSL "$DEFAULT_VERSION_URL" 2> /dev/null | tr -d '[:space:]')
   if [ -z "$VERSION" ]; then
@@ -207,14 +225,14 @@ else
       head -1 | sed 's/.*"cli-v\([^"]*\)".*/\1/')
     if [ -z "$VERSION" ]; then
       VERSION=$DEFAULT_VERSION
-      echo "Warning: version lookup failed (network or GitHub rate limit); installing $VERSION, the version current when this script was last deployed." >&2
+      warn "version lookup failed (network or GitHub rate limit); installing $VERSION, the version current when this script was last deployed"
     fi
   fi
+  detail "$VERSION"
 fi
 case "$VERSION" in
   ''|*[!0-9A-Za-z.+-]*)
-    echo "Error: invalid version '$VERSION'." >&2
-    exit 1
+    fail "invalid version '$VERSION'."
     ;;
 esac
 
@@ -227,92 +245,73 @@ fi
 ARTIFACT="envk_${VERSION}_${PLATFORM}_${ARCH}.tar.gz"
 URL="$BASE_URL/cli-v$VERSION/$ARTIFACT"
 
-welcome_envkey () {
-  echo "envk CLI $VERSION Quick Install"
-  echo "Copyright (c) 2022 Envkey Inc. (upstream), 2026 envk contributors - MIT License"
-  echo "envk is an independent fork and is not affiliated with or endorsed by Envkey Inc."
-  echo ""
-}
+step "Locate minisign"
+# fail closed: no minisign, no install (resolved before any envk download)
+if ! command -v minisign > /dev/null 2>&1; then
+  detail "minisign not found; fetching the shared bootstrap"
+  curl -fsSL -o "$TMP_DIR/minisign-bootstrap.sh" "$MINISIGN_BOOTSTRAP_URL" \
+    || fail "failed to download $MINISIGN_BOOTSTRAP_URL"
+  . "$TMP_DIR/minisign-bootstrap.sh"
+  resolve_minisign
+else
+  MINISIGN_BIN=$(command -v minisign)
+  detail "$MINISIGN_BIN"
+fi
 
-download_envkey () {
-  # fail closed: no minisign, no install (resolved before any envk download)
-  if ! command -v minisign > /dev/null 2>&1; then
-    echo "minisign not found; fetching the shared bootstrap"
-    curl -fsSL -o "$TMP_DIR/minisign-bootstrap.sh" "$MINISIGN_BOOTSTRAP_URL" \
-      || { echo "Error: failed to download $MINISIGN_BOOTSTRAP_URL" >&2; exit 1; }
-    . "$TMP_DIR/minisign-bootstrap.sh"
-    resolve_minisign
+step "Download release"
+detail "$URL"
+if ! curl -fsSL -o "$TMP_DIR/$ARTIFACT" "$URL"; then
+  fail "failed to download $URL"
+fi
+if ! curl -fsSL -o "$TMP_DIR/$ARTIFACT.minisig" "$URL.minisig"; then
+  fail "failed to download $URL.minisig -- unsigned artifacts are refused."
+fi
+
+step "Verify artifact signature"
+# Fork key only. There is no upstream-key fallback.
+if ! "$MINISIGN_BIN" -Vm "$TMP_DIR/$ARTIFACT" -P "$FORK_MINISIGN_PUBKEY" > "$TMP_DIR/minisign.log" 2>&1; then
+  cat "$TMP_DIR/minisign.log" >&2
+  fail "$ARTIFACT signature invalid. Refusing to install."
+fi
+detail "$ARTIFACT signed by the fork minisign key"
+
+step "Install to $INSTALL_DIR"
+mkdir "$TMP_DIR/extract"
+tar -xzf "$TMP_DIR/$ARTIFACT" -C "$TMP_DIR/extract"
+if [ ! -f "$TMP_DIR/extract/$BINARY" ]; then
+  fail "$ARTIFACT does not contain $BINARY."
+fi
+chmod 0755 "$TMP_DIR/extract/$BINARY"
+
+mkdir -p "$INSTALL_DIR" 2>/dev/null || fail "could not create $INSTALL_DIR."
+if [ ! -w "$INSTALL_DIR" ]; then
+  if [ "$INSTALL_DIR" = "/usr/local/bin" ] && command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+    sudo mv -f "$TMP_DIR/extract/$BINARY" "$INSTALL_DIR/"
+    sudo ln -sfn envk "$INSTALL_DIR/envkey"
+    detail "installed with sudo"
   else
-    MINISIGN_BIN=$(command -v minisign)
+    fail "$INSTALL_DIR is not writable. Choose a user directory or set ENVKEY_CLI_INSTALL_DIR."
   fi
+elif [ "$PLATFORM" = 'windows' ]; then
+  mv -f "$TMP_DIR/extract/envk.exe" "$INSTALL_DIR/"
+  # git-bash cannot create symlinks without extra privileges: the ruling is a
+  # copy for the envkey alias.
+  cp -f "$INSTALL_DIR/envk.exe" "$INSTALL_DIR/envkey.exe"
+else
+  mv -f "$TMP_DIR/extract/$BINARY" "$INSTALL_DIR/"
+  ln -sfn envk "$INSTALL_DIR/envkey"
+fi
+detail "$BINARY + $ALIAS alias"
 
-  echo "Downloading envk CLI binary for ${PLATFORM}-${ARCH}"
-  echo "Downloading CLI tarball from ${URL}"
+if [ -z "${ENVKEY_CLI_INSTALL_DIR:-}" ] && [ "$INSTALL_DIR" != "/usr/local/bin" ] && [ -e /usr/local/bin/envk ]; then
+  warn "found an existing system install at /usr/local/bin/envk; this installer uses $INSTALL_DIR. Put it first in PATH or remove the old copy."
+fi
+if [ "$INSTALL_DIR" = "$HOME/.local/bin" ]; then
+  cleanup_legacy_install "$HOME/bin" envk envkey
+fi
+ensure_path "$INSTALL_DIR"
 
-  echo "verifying artifact signature with $MINISIGN_BIN"
-
-  if ! curl -fsSL -o "$TMP_DIR/$ARTIFACT" "$URL"; then
-    echo "Error: failed to download $URL" >&2
-    exit 1
-  fi
-  if ! curl -fsSL -o "$TMP_DIR/$ARTIFACT.minisig" "$URL.minisig"; then
-    echo "Error: failed to download $URL.minisig -- unsigned artifacts are refused." >&2
-    exit 1
-  fi
-
-  # Fork key only. There is no upstream-key fallback.
-  if ! "$MINISIGN_BIN" -Vm "$TMP_DIR/$ARTIFACT" -P "$FORK_MINISIGN_PUBKEY"; then
-    echo "Error: $ARTIFACT signature invalid. Refusing to install." >&2
-    exit 1
-  fi
-  echo "$ARTIFACT verified"
-
-  mkdir "$TMP_DIR/extract"
-  tar -xzf "$TMP_DIR/$ARTIFACT" -C "$TMP_DIR/extract"
-  if [ ! -f "$TMP_DIR/extract/$BINARY" ]; then
-    echo "Error: $ARTIFACT does not contain $BINARY." >&2
-    exit 1
-  fi
-  chmod 0755 "$TMP_DIR/extract/$BINARY"
-
-  INSTALL_DIR=${ENVKEY_CLI_INSTALL_DIR:-$HOME/.local/bin}
-  mkdir -p "$INSTALL_DIR" 2>/dev/null || { echo "Error: could not create $INSTALL_DIR." >&2; exit 1; }
-  if [ ! -w "$INSTALL_DIR" ]; then
-    if [ "$INSTALL_DIR" = "/usr/local/bin" ] && command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
-      sudo mv -f "$TMP_DIR/extract/$BINARY" "$INSTALL_DIR/"
-      sudo ln -sfn envk "$INSTALL_DIR/envkey"
-    else
-      echo "Error: $INSTALL_DIR is not writable. Choose a user directory or set ENVKEY_CLI_INSTALL_DIR." >&2
-      exit 1
-    fi
-  elif [ "$PLATFORM" = 'windows' ]; then
-    mv -f "$TMP_DIR/extract/envk.exe" "$INSTALL_DIR/"
-    # git-bash cannot create symlinks without extra privileges: the ruling is a
-    # copy for the envkey alias.
-    cp -f "$INSTALL_DIR/envk.exe" "$INSTALL_DIR/envkey.exe"
-  else
-    mv -f "$TMP_DIR/extract/$BINARY" "$INSTALL_DIR/"
-    ln -sfn envk "$INSTALL_DIR/envkey"
-  fi
-  echo "envk CLI is installed in $INSTALL_DIR"
-  if [ -z "${ENVKEY_CLI_INSTALL_DIR:-}" ] && [ "$INSTALL_DIR" != "/usr/local/bin" ] && [ -e /usr/local/bin/envk ]; then
-    echo >&2 "Note: found an existing system install at /usr/local/bin/envk. This installer now uses $INSTALL_DIR; put it first in PATH or remove the old copy."
-  fi
-  if [ "$INSTALL_DIR" = "$HOME/.local/bin" ]; then
-    cleanup_legacy_install "$HOME/bin" envk envkey
-  fi
-  ensure_path "$INSTALL_DIR"
-}
-
-welcome_envkey
-download_envkey
-
-echo "stat $INSTALL_DIR/$BINARY"
-stat "$INSTALL_DIR/$BINARY"
-echo "stat $INSTALL_DIR/$ALIAS"
-stat "$INSTALL_DIR/$ALIAS"
-
-echo "Installation complete. Info:"
-echo "envk --version:   $("$INSTALL_DIR/$BINARY" --version)"
-echo "envkey --version: $("$INSTALL_DIR/$ALIAS" --version)"
-echo "Run 'envk --help' (or 'envkey --help') to get started."
+printf '\nDone. envk %s is installed in %s\n' "$VERSION" "$INSTALL_DIR"
+printf '  envk --version:   %s\n' "$("$INSTALL_DIR/$BINARY" --version)"
+printf '  envkey --version: %s\n' "$("$INSTALL_DIR/$ALIAS" --version)"
+printf "\nRun 'envk --help' (or 'envkey --help') to get started.\n"

@@ -74,9 +74,10 @@ envk-source upgrade           # ask, then install the latest source-v* release
 
 Both resolve their own latest release, show the version change, and ask before
 proceeding. Add `--yes` for scripts; `--json` requires it. The upgrade runs the
-official signed installer pinned to the checked version and replaces the
-running binary in place. A running core keeps the old CLI until
-`envk core restart`.
+official signed installer pinned to the checked version, installs into the
+configured directory or the default `~/.local/bin`, and removes the previous
+copy if it lived elsewhere. A running core keeps
+the old CLI until `envk core restart`.
 
 The handoff runs the `bash` installer; on Windows, run the command from Git
 Bash.
