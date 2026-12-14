@@ -676,3 +676,43 @@ func TestMissingKeystoreServesEmptyDefaults(t *testing.T) {
 		t.Fatalf("missing keystore accounts = %d, want 0", len(accounts))
 	}
 }
+
+func TestCommitEnvsSelfHealsMissingChangesetKey(t *testing.T) {
+	f := newTestFixture(t)
+	if _, err := f.store.refreshSession(testUserID, map[string]any{"omitGraphUpdatedAt": true}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.fetchEnvs(testUserID, map[string]any{"byEnvParentId": map[string]any{
+		testAppID: map[string]any{"envs": true},
+	}}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	acct := f.store.accountState(testUserID)
+	if asMap(asMap(acct["changesets"])[testEnvID]) == nil {
+		t.Fatal("fetch did not store a changeset key")
+	}
+	if err := f.store.updateEntryVal(testUserID, map[string]any{
+		"envParentId": testAppID, "environmentId": testEnvID,
+		"entryKey": "FOO", "update": map[string]any{"val": "two"},
+	}, nowMillis()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate a core restart: pending updates persist, changeset keys and
+	// fetch timestamps do not (persistence.ts parity).
+	acct["changesets"] = map[string]any{}
+	acct["changesetsFetchedAt"] = map[string]any{}
+	// The API returns only requested sections; the self-heal fetch requests
+	// changesets only, so drop the envs section from the canned response.
+	delete(f.api.fetch, "envs")
+
+	if err := f.store.commitEnvs(testUserID, map[string]any{"message": "self-heal"}, nil, f.api); err != nil {
+		t.Fatalf("commit should self-heal the missing changeset key: %v", err)
+	}
+	if len(f.store.pendingEnvUpdates(testUserID)) != 0 {
+		t.Fatal("pending updates not cleared after commit")
+	}
+	if asString(asMap(asMap(acct["changesets"])[testEnvID])["key"]) == "" {
+		t.Fatal("changeset key was not restored by the self-heal fetch")
+	}
+}

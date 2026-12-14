@@ -174,6 +174,35 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 	envsAfter := map[string]any{}
 	changesetsAfter := map[string]any{}
 
+	// Self-heal (fork improvement over TS): pending updates persist across
+	// core restarts but fetched changeset keys do not (persistence.ts parity),
+	// so a commit after a restart dead-ended with "missing changesets
+	// symmetric key" until the user happened to reopen that env in a client
+	// that fetches. Fetch the changeset keys for envs that lack them first;
+	// applyFetchedEnvs merges keys without clobbering existing state. If the
+	// key is still absent afterwards, the per-env check below errors as before.
+	if !upgradeCrypto {
+		missingParents := map[string]any{}
+		for _, envID := range envIDs {
+			if asString(asMap(asMap(acct["changesets"])[envID])["key"]) != "" {
+				continue
+			}
+			env := asMap(graph[envID])
+			if env == nil || asString(env["type"]) != "environment" {
+				continue
+			}
+			missingParents[asString(env["envParentId"])] = map[string]any{"changesets": true}
+		}
+		if len(missingParents) > 0 {
+			if _, err := s.fetchEnvs(accountID, map[string]any{
+				"byEnvParentId": missingParents,
+				"keysOnly":      true,
+			}, requestClient, api); err != nil {
+				return err
+			}
+		}
+	}
+
 	var initIDs []string
 	for _, envID := range envIDs {
 		env := asMap(graph[envID])

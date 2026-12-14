@@ -403,6 +403,12 @@ Scoped parity gaps and decisions:
   and failure rendering are unit-tested; the success path is unreachable
   against the parity API.
 - **`envs import`** takes a file path (it does not read stdin in TS 2.5.0).
+- **Commit self-heal (fork improvement).** Pending updates persist across core
+  restarts but fetched changeset keys do not (TS `persistence.ts` parity), so
+  TS dead-ends with "missing changesets symmetric key" when committing after a
+  restart. The Go core instead fetches the missing changeset keys (keys-only)
+  before sealing, then commits. If the key is still unavailable the TS error
+  surfaces unchanged.
   The fixture imports `/sandbox/export.json` written by the preceding
   `envs/export` case, so it is stateful in capture/replay order and its
   selection must include `envs/export`. A `/dev/stdin` attempt failed in the
