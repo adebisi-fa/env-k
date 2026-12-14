@@ -10,8 +10,10 @@
 #                         (default: the fork's GitHub Releases)
 #   ENVK_SOURCE_VERSION     pin a version explicitly (skips version resolution)
 #   ENVK_SOURCE_VERSION_URL URL of a plain-text version string, for mirrors and
-#                           hermetic tests (default: resolve the newest source-v*
-#                           release from the GitHub Releases API)
+#                           hermetic tests (default resolution: the pointer file
+#                           https://env-k.dev/source/version.txt, then the
+#                           GitHub Releases API, then the version stamped in
+#                           this script at deploy time)
 #   ENVK_SOURCE_INSTALL_DIR  install into this directory (default: $HOME/bin on
 #                           every platform)
 #   ENVK_SOURCE_PATH_EDIT   set to 0 to skip adding the install directory to
@@ -111,20 +113,38 @@ esac
 
 BASE_URL=${ENVK_SOURCE_BASE_URL:-$DEFAULT_BASE_URL}
 BASE_URL=${BASE_URL%/}
-# The release list is the pointer: newest source-v* tag wins, nothing to
-# regenerate or push. The signature check on the artifact establishes trust.
+# Version resolution, first hit wins: explicit pin; explicit version URL; the
+# pointer file env-k.dev serves beside this script; the GitHub release list
+# (newest source-v* tag); the version stamped at deploy time. The pointer file
+# comes first because the unauthenticated GitHub API allows only 60 requests
+# per hour per IP, which one shared office network burns through; downloads
+# themselves are never rate limited. The signature check on the artifact
+# establishes trust however the version was picked.
+DEFAULT_VERSION_URL=https://env-k.dev/source/version.txt
+# Stamped with the live version by docs-deploy when this script is uploaded;
+# the committed value is only the last-resort fallback.
+DEFAULT_VERSION=2.5.1
 if [ -n "${ENVK_SOURCE_VERSION}" ]; then
   VERSION=$ENVK_SOURCE_VERSION
 elif [ -n "${ENVK_SOURCE_VERSION_URL}" ]; then
   VERSION=$(curl -fsSL "$ENVK_SOURCE_VERSION_URL" 2> /dev/null | tr -d '[:space:]')
+  if [ -z "$VERSION" ]; then
+    echo "Error: could not determine the version from $ENVK_SOURCE_VERSION_URL." >&2
+    exit 1
+  fi
 else
-  VERSION=$(curl -fsSL "$RELEASES_API" 2> /dev/null |
-    grep -o '"tag_name":[[:space:]]*"source-v[0-9][^"]*"' |
-    head -1 | sed 's/.*"source-v\([^"]*\)".*/\1/')
-fi
-if [ -z "$VERSION" ]; then
-  echo "Error: could not determine the latest version. Pass ENVK_SOURCE_VERSION=<version>." >&2
-  exit 1
+  VERSION=$(curl -fsSL "$DEFAULT_VERSION_URL" 2> /dev/null | tr -d '[:space:]')
+  if [ -z "$VERSION" ]; then
+    auth=()
+    if [ -n "${GITHUB_TOKEN:-}" ]; then auth=(-H "Authorization: Bearer $GITHUB_TOKEN"); fi
+    VERSION=$(curl -fsSL "${auth[@]}" "$RELEASES_API" 2> /dev/null |
+      grep -o '"tag_name":[[:space:]]*"source-v[0-9][^"]*"' |
+      head -1 | sed 's/.*"source-v\([^"]*\)".*/\1/')
+    if [ -z "$VERSION" ]; then
+      VERSION=$DEFAULT_VERSION
+      echo "Warning: version lookup failed (network or GitHub rate limit); installing $VERSION, the version current when this script was last deployed." >&2
+    fi
+  fi
 fi
 case "$VERSION" in
   ''|*[!0-9A-Za-z.+-]*)

@@ -9,8 +9,10 @@
 #                          (default: the fork's GitHub Releases)
 #   ENVKEY_CLI_VERSION     pin a version explicitly (skips version resolution)
 #   ENVKEY_CLI_VERSION_URL URL of a plain-text version string, for mirrors and
-#                          hermetic tests (default: resolve the newest cli-v*
-#                          release from the GitHub Releases API)
+#                          hermetic tests (default resolution: the pointer file
+#                          https://env-k.dev/cli/version.txt, then the newest
+#                          cli-v* release from the GitHub Releases API, then
+#                          the version stamped in this script at deploy time)
 #   ENVKEY_CLI_INSTALL_DIR install into this directory (default: $HOME/bin on
 #                          every platform)
 #   ENVKEY_CLI_PATH_EDIT  set to 0 to skip adding the install directory to PATH
@@ -135,28 +137,40 @@ else
   echo "Using custom base URL $BASE_URL"
 fi
 
-# Set Version: an explicit pin wins, otherwise ask GitHub which cli-v* release
-# is newest — the release list is the pointer, so nothing has to be regenerated
-# or pushed when a release lands. Resolution happens before download; the
-# signature check on the downloaded artifact is what actually establishes
-# trust, so an unauthenticated lookup adds no risk.
+# Set Version: first hit wins — explicit pin; explicit version URL; the pointer
+# file env-k.dev serves beside this script; the GitHub release list (newest
+# cli-v* tag); the version stamped at deploy time. The pointer file comes first
+# because the unauthenticated GitHub API allows only 60 requests per hour per
+# IP, which one shared office network burns through; downloads themselves are
+# never rate limited. Resolution happens before download; the signature check
+# on the downloaded artifact is what actually establishes trust, so an
+# unauthenticated lookup adds no risk.
+DEFAULT_VERSION_URL=https://env-k.dev/cli/version.txt
+# Stamped with the live version by docs-deploy when this script is uploaded;
+# the committed value is only the last-resort fallback.
+DEFAULT_VERSION=2.9.0
 if [ -n "${ENVKEY_CLI_VERSION}" ]; then
   VERSION=$ENVKEY_CLI_VERSION
   echo "Using custom version $VERSION"
-else
-  if [ -n "${ENVKEY_CLI_VERSION_URL}" ]; then
-    VERSION=$(curl -fsSL "$ENVKEY_CLI_VERSION_URL" 2> /dev/null | tr -d '[:space:]')
-    SRC=$ENVKEY_CLI_VERSION_URL
-  else
-    VERSION=$(curl -fsSL "$RELEASES_API" 2> /dev/null |
-      grep -o '"tag_name":[[:space:]]*"cli-v[0-9][^"]*"' |
-      head -1 | sed 's/.*"cli-v\([^"]*\)".*/\1/')
-    SRC="the GitHub releases list"
-  fi
+elif [ -n "${ENVKEY_CLI_VERSION_URL}" ]; then
+  VERSION=$(curl -fsSL "$ENVKEY_CLI_VERSION_URL" 2> /dev/null | tr -d '[:space:]')
   if [ -z "$VERSION" ]; then
-    echo "Error: could not determine the latest version from $SRC." >&2
+    echo "Error: could not determine the latest version from $ENVKEY_CLI_VERSION_URL." >&2
     echo "Pass it explicitly: ENVKEY_CLI_VERSION=<version> bash install.sh" >&2
     exit 1
+  fi
+else
+  VERSION=$(curl -fsSL "$DEFAULT_VERSION_URL" 2> /dev/null | tr -d '[:space:]')
+  if [ -z "$VERSION" ]; then
+    auth=()
+    if [ -n "${GITHUB_TOKEN:-}" ]; then auth=(-H "Authorization: Bearer $GITHUB_TOKEN"); fi
+    VERSION=$(curl -fsSL "${auth[@]}" "$RELEASES_API" 2> /dev/null |
+      grep -o '"tag_name":[[:space:]]*"cli-v[0-9][^"]*"' |
+      head -1 | sed 's/.*"cli-v\([^"]*\)".*/\1/')
+    if [ -z "$VERSION" ]; then
+      VERSION=$DEFAULT_VERSION
+      echo "Warning: version lookup failed (network or GitHub rate limit); installing $VERSION, the version current when this script was last deployed." >&2
+    fi
   fi
 fi
 case "$VERSION" in

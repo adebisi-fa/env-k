@@ -9,8 +9,11 @@
 # Overrides:
 #   ENVK_WEB_UI_VERSION     pin a version explicitly (skips version resolution)
 #   ENVK_WEB_UI_VERSION_URL URL of a plain-text version string, for mirrors and
-#                           hermetic tests (default: resolve the newest
-#                           web-ui-v* release from the GitHub Releases API)
+#                           hermetic tests (default resolution: the pointer file
+#                           https://env-k.dev/web-ui/version.txt, then the
+#                           newest web-ui-v* release from the GitHub Releases
+#                           API, then the version stamped in this script at
+#                           deploy time)
 #   ENVK_WEB_UI_BASE_URL    release download root, containing web-ui-v<version>/
 #                           (default: the fork's GitHub Releases)
 #   WEB_UI_OUT              extraction directory (default: ./envk-web-ui)
@@ -46,20 +49,38 @@ trap cleanup EXIT
 BASE_URL=${ENVK_WEB_UI_BASE_URL:-$DEFAULT_BASE_URL}
 BASE_URL=${BASE_URL%/}
 
-# The release list is the pointer: newest web-ui-v* tag wins, nothing to
-# regenerate or push. The signature check on the artifact establishes trust.
+# Version resolution, first hit wins: explicit pin; explicit version URL; the
+# pointer file env-k.dev serves beside this script; the GitHub release list
+# (newest web-ui-v* tag); the version stamped at deploy time. The pointer file
+# comes first because the unauthenticated GitHub API allows only 60 requests
+# per hour per IP, which one shared office network burns through; downloads
+# themselves are never rate limited. The signature check on the artifact
+# establishes trust however the version was picked.
+DEFAULT_VERSION_URL=https://env-k.dev/web-ui/version.txt
+# Stamped with the live version by docs-deploy when this script is uploaded;
+# the committed value is only the last-resort fallback.
+DEFAULT_VERSION=1.0.8
 if [ -n "${ENVK_WEB_UI_VERSION}" ]; then
   VERSION=$ENVK_WEB_UI_VERSION
 elif [ -n "${ENVK_WEB_UI_VERSION_URL}" ]; then
   VERSION=$(curl -fsSL "$ENVK_WEB_UI_VERSION_URL" 2> /dev/null | tr -d '[:space:]')
+  if [ -z "$VERSION" ]; then
+    echo "Error: could not determine the version from $ENVK_WEB_UI_VERSION_URL." >&2
+    exit 1
+  fi
 else
-  VERSION=$(curl -fsSL "$RELEASES_API" 2> /dev/null |
-    grep -o '"tag_name":[[:space:]]*"web-ui-v[0-9][^"]*"' |
-    head -1 | sed 's/.*"web-ui-v\([^"]*\)".*/\1/')
-fi
-if [ -z "$VERSION" ]; then
-  echo "Error: could not determine the latest version. Pass ENVK_WEB_UI_VERSION=<version>." >&2
-  exit 1
+  VERSION=$(curl -fsSL "$DEFAULT_VERSION_URL" 2> /dev/null | tr -d '[:space:]')
+  if [ -z "$VERSION" ]; then
+    auth=()
+    if [ -n "${GITHUB_TOKEN:-}" ]; then auth=(-H "Authorization: Bearer $GITHUB_TOKEN"); fi
+    VERSION=$(curl -fsSL "${auth[@]}" "$RELEASES_API" 2> /dev/null |
+      grep -o '"tag_name":[[:space:]]*"web-ui-v[0-9][^"]*"' |
+      head -1 | sed 's/.*"web-ui-v\([^"]*\)".*/\1/')
+    if [ -z "$VERSION" ]; then
+      VERSION=$DEFAULT_VERSION
+      echo "Warning: version lookup failed (network or GitHub rate limit); installing $VERSION, the version current when this script was last deployed." >&2
+    fi
+  fi
 fi
 case "$VERSION" in
   ''|*[!0-9A-Za-z.+-]*)
