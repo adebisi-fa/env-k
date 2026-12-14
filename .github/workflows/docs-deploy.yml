@@ -4,6 +4,16 @@
 # a repository secret: a Cloudflare API token scoped to Account > Cloudflare
 # Pages > Edit. Without it the workflow fails loudly rather than leaving the
 # site on a stale build.
+#
+# It also stamps the live component versions into the installers before upload:
+# each dist/<component>/install.sh gets its DEFAULT_VERSION and a
+# dist/<component>/version.txt pointer file is written, both derived from the
+# release list with the run's GITHUB_TOKEN (own-repo API calls are not subject
+# to the unauthenticated 60/hr-per-IP limit that installers hit from shared
+# networks). That is why the workflow also fires on release publishes and on a
+# schedule: the pointer must refresh when a release lands, not only when docs
+# change. The release list stays the source of truth — the stamped files are
+# derived, never hand-edited.
 name: docs-deploy
 
 on:
@@ -12,6 +22,14 @@ on:
     paths:
       - "docs-site/**"
   workflow_dispatch:
+  # No branches filter: release workflows fire on tag pushes, which never match
+  # a branch. The conclusion check below is the gate.
+  workflow_run:
+    workflows: [source-release, cli-release, server-release, web-ui-release]
+    types: [completed]
+  # Backstop: a dropped workflow_run event caps pointer staleness at ~1h.
+  schedule:
+    - cron: "17 * * * *"
 
 permissions:
   contents: read
@@ -25,6 +43,7 @@ jobs:
     name: build + upload to Cloudflare Pages
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     steps:
       - uses: actions/checkout@v4
 
@@ -37,6 +56,23 @@ jobs:
       - name: Build
         working-directory: docs-site
         run: npm ci && npm run build
+
+      - name: Stamp live versions into installers
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          releases=$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
+            "https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100")
+          for c in source cli server web-ui; do
+            v=$(printf '%s\n' "$releases" |
+              grep -o "\"tag_name\":[[:space:]]*\"$c-v[0-9][^\"]*\"" |
+              head -1 | sed "s/.*\"$c-v\([^\"]*\)\".*/\1/")
+            [ -n "$v" ] || { echo "no $c-v* release found; refusing to stamp" >&2; exit 1; }
+            printf '%s\n' "$v" > "docs-site/dist/$c/version.txt"
+            sed -i "s/^DEFAULT_VERSION=.*/DEFAULT_VERSION=$v/" "docs-site/dist/$c/install.sh"
+            grep -qx "DEFAULT_VERSION=$v" "docs-site/dist/$c/install.sh" \
+              || { echo "stamping DEFAULT_VERSION failed for $c" >&2; exit 1; }
+          done
 
       - name: Deploy
         working-directory: docs-site
