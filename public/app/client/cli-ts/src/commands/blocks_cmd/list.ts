@@ -1,4 +1,4 @@
-import R from "ramda";
+import { pick, prop, sortBy } from "ramda";
 import { exit } from "../../lib/process";
 import { Argv } from "yargs";
 
@@ -104,7 +104,7 @@ export const handler = async (
     if (argv["unconnected"]) {
       const allBlocks = graphTypes(state.graph).blocks;
 
-      const connectedIds = new Set(connected.map(R.prop("id")));
+      const connectedIds = new Set(connected.map(prop("id")));
 
       blocks = allBlocks.filter((block) => !connectedIds.has(block.id));
     } else {
@@ -117,7 +117,7 @@ export const handler = async (
     throw new Error("Blocks should be defined");
   }
 
-  blocks = R.sortBy(R.prop("name"), blocks);
+  blocks = sortBy(prop("name"), blocks);
 
   if (listAll) {
     const table = new Table({
@@ -150,8 +150,8 @@ export const handler = async (
 
     autoModeOut({
       blocks: blocks.map((b) => ({
-        ...R.pick(["id", "name"], b),
-        apps: getConnectedAppsForBlock(state.graph, b.id)?.map(R.prop("id")),
+        ...pick(["id", "name"], b),
+        apps: getConnectedAppsForBlock(state.graph, b.id)?.map(prop("id")),
       })),
     });
   } else {
@@ -188,7 +188,7 @@ export const handler = async (
     }
 
     autoModeOut({
-      blocks: blocks.map(R.pick(["id", "name"])),
+      blocks: blocks.map(pick(["id", "name"])),
     });
   }
 

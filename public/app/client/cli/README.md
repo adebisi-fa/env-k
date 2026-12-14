@@ -391,12 +391,12 @@ Scoped parity gaps and decisions:
 - **Spinner frames.** The one captured spinner frame
   (`- Fetching and decrypting...`) is reproduced for the env/changeset fetch
   paths; auto mode suppresses it. Other TS spinners are not rendered.
-- **`blocks list`** crashes in the frozen 2.5.0 webpack bundle
-  (`TypeError: ... reading 'sortBy'`) before any output, including `--json`
-  (the crash precedes the auto-mode writer). Every form is exit 1 with empty
-  stdout; the fixture also skips stderr, and Go reports the oracle failure
-  instead of emitting a JS stack. Implementing the intended listing would
-  diverge from the fixture. `blocks create` is fully implemented.
+- **`blocks list`** crashed in the frozen 2.5.0 webpack bundle
+  (`TypeError: ... reading 'sortBy'`, ramda default-import interop). The TS
+  source is fixed (named imports) and the fixture re-recorded from the fixed
+  oracle; Go implements the intended listing (all/connected/unconnected, app
+  prompt). Deviation from the original frozen recording accepted.
+  `blocks create` is fully implemented.
 - **`teams create`** dispatches the faithful `envkey/api/CREATE_GROUP` action
   (`{objectType:"orgUser", name}`), but the community API has no handler
   (task 1.2 genuine gap), so it cannot be fixture-captured. Its action/payload

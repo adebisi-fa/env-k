@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 
 	"github.com/envkey/envkey/public/app/client/cli/internal/cliout"
 	"github.com/envkey/envkey/public/app/client/cli/internal/clitable"
@@ -12,29 +13,169 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// errBlocksListOracle mirrors the frozen 2.5.0 oracle's observable contract:
-// the built bundle crashes in `blocks list` (ramda interop: TypeError reading
-// 'sortBy') before printing anything. The parity fixture asserts exit 1 with
-// empty stdout; stderr is not compared. Implementing the intended listing
-// would make the fixture diverge, so the command reports the oracle failure.
-// The silent marker also covers --json: the oracle crashes before yargs/auto
-// output, so stdout is empty in every mode.
-var errBlocksListOracle = silentFailureError{errors.New("blocks list is unavailable in this build: the 2.5.0 oracle crashes in the webpack bundle (TypeError: Cannot read properties of undefined (reading 'sortBy'))")}
+// runBlocksList implements the intended `blocks list` behavior from
+// blocks_cmd/list.ts. The frozen 2.5.0 oracle crashed here (ramda default-import
+// interop in the webpack bundle: `ramda_1.default` undefined reading 'sortBy');
+// the TS source is fixed (named imports) and the corpus fixture re-recorded,
+// so this command lists instead of reproducing the crash. Deviation from the
+// original frozen recording is accepted (see docs/cli-go-port-command-review-2026-12-14.md F3).
+func (a *app) runBlocksList(appArg string, connected, unconnected, all bool) error {
+	s, err := a.initCore(true)
+	if err != nil {
+		return err
+	}
+	g := s.state.Graph
+	conflicts := 0
+	for _, b := range []bool{connected, unconnected, all} {
+		if b {
+			conflicts++
+		}
+	}
+	if conflicts > 1 {
+		return fmt.Errorf("Arguments connected, unconnected, and all are mutually exclusive")
+	}
+	var app *coreproc.Obj
+	if appArg != "" {
+		app = g.App(appArg)
+	}
+	if app == nil && !all {
+		if detected := s.defaultAppArg(""); detected != "" {
+			app = g.App(detected)
+		}
+	}
+	if app == nil && !all && (connected || unconnected) {
+		if len(g.Apps()) == 0 {
+			a.line("Create an app before listing app blocks.")
+			return a.succeed()
+		}
+		// TS prompts for the app when connected/unconnected is requested without one.
+		if app, err = a.envsSelectApp(s, "App:"); err != nil {
+			return err
+		}
+		if app == nil {
+			return errMissingArguments
+		}
+	}
+
+	listAll := app == nil || all
+	var blocks []coreproc.Obj
+	switch {
+	case listAll:
+		blocks = g.Blocks()
+		if len(blocks) == 0 {
+			a.line("You don't have access to any blocks.")
+			return a.succeed()
+		}
+	case unconnected:
+		connectedIDs := map[string]bool{}
+		for _, b := range g.ConnectedBlocksForApp(app.ID) {
+			connectedIDs[b.ID] = true
+		}
+		for _, b := range g.Blocks() {
+			if !connectedIDs[b.ID] {
+				blocks = append(blocks, b)
+			}
+		}
+	default:
+		blocks = g.ConnectedBlocksForApp(app.ID)
+	}
+	sort.Slice(blocks, func(i, j int) bool { return blocks[i].Name < blocks[j].Name })
+	blockPlural := func(n int) string {
+		if n == 1 {
+			return ""
+		}
+		return "s"
+	}
+
+	if listAll {
+		a.line(fmt.Sprintf("You have access to %d block%s:\n", len(blocks), blockPlural(len(blocks))))
+		table := &clitable.Table{
+			Head: []clitable.Cell{
+				{Content: "Block Name"}, {Content: "Your Role"}, {Content: "Connected Apps"},
+			},
+			ColWidths: []int{35, 25, 35},
+		}
+		blockJSON := make([]cliout.Object, 0, len(blocks))
+		for _, b := range blocks {
+			roleName := ""
+			if role := g.AppRoleForUser(b.ID, s.auth.UserID); role != nil {
+				roleName = role.Name
+			}
+			apps := g.ConnectedAppsForBlock(b.ID)
+			table.Rows = append(table.Rows, []clitable.Cell{
+				{Content: b.Name}, {Content: roleName}, {Content: strconv.Itoa(len(apps))},
+			})
+			ids := make([]string, 0, len(apps))
+			for _, app := range apps {
+				ids = append(ids, app.ID)
+			}
+			blockJSON = append(blockJSON, cliout.Object{
+				{Key: "id", Value: b.ID},
+				{Key: "name", Value: b.Name},
+				{Key: "apps", Value: ids},
+			})
+		}
+		a.line(table.String())
+		a.line("\nUse `envkey blocks [app]` to show the blocks connected to a specific app or `envkey blocks [app] --unconnected` to show the blocks that aren't connected.")
+		return a.writeOut(cliout.Object{{Key: "blocks", Value: blockJSON}})
+	}
+
+	kind := "connected"
+	if unconnected {
+		kind = "unconnected"
+	}
+	separator := ":"
+	if len(blocks) == 0 {
+		separator = "."
+	}
+	a.line(fmt.Sprintf("%d %s block%s%s\n", len(blocks), kind, blockPlural(len(blocks)), separator))
+	table := &clitable.Table{
+		Head:      []clitable.Cell{{Content: "Block Name"}},
+		ColWidths: []int{50},
+	}
+	blockJSON := make([]cliout.Object, 0, len(blocks))
+	for _, b := range blocks {
+		table.Rows = append(table.Rows, []clitable.Cell{{Content: b.Name}})
+		blockJSON = append(blockJSON, cliout.Object{
+			{Key: "id", Value: b.ID},
+			{Key: "name", Value: b.Name},
+		})
+	}
+	if len(blocks) > 0 {
+		a.line(table.String())
+	}
+	if !unconnected {
+		a.line("\nUse `envkey blocks --all` to show all permitted blocks in the org or `envkey blocks [app] --unconnected` to show only the blocks that are *not* connected.")
+	}
+	return a.writeOut(cliout.Object{{Key: "blocks", Value: blockJSON}})
+}
 
 func (a *app) blocksCommand() *cobra.Command {
+	var connected, unconnected, all bool
 	cmd := &cobra.Command{
 		Use:     "blocks",
 		Aliases: []string{"block"},
 		Short:   "Manage reusable config blocks",
 		Args:    cobra.MaximumNArgs(1),
-		RunE:    func(*cobra.Command, []string) error { return errBlocksListOracle },
+		RunE: func(_ *cobra.Command, args []string) error {
+			appArg := ""
+			if len(args) > 0 {
+				appArg = args[0]
+			}
+			return a.runBlocksList(appArg, connected, unconnected, all)
+		},
 	}
-	var connected, unconnected, all bool
 	listCmd := &cobra.Command{
 		Use:   "list [app]",
 		Short: "List permitted reusable config blocks",
 		Args:  cobra.MaximumNArgs(1),
-		RunE:  func(*cobra.Command, []string) error { return errBlocksListOracle },
+		RunE: func(_ *cobra.Command, args []string) error {
+			appArg := ""
+			if len(args) > 0 {
+				appArg = args[0]
+			}
+			return a.runBlocksList(appArg, connected, unconnected, all)
+		},
 	}
 	listCmd.Flags().BoolVar(&connected, "connected", false, "show blocks connected to an app")
 	listCmd.Flags().BoolVar(&unconnected, "unconnected", false, "show blocks *not* connected to an app")

@@ -1,0 +1,9 @@
+1 connected block:
+
+┌──────────────────────────────────────────────────┐
+│ Block Name                                       │
+├──────────────────────────────────────────────────┤
+│ parity-block                                     │
+└──────────────────────────────────────────────────┘
+
+Use `envkey blocks --all` to show all permitted blocks in the org or `envkey blocks [app] --unconnected` to show only the blocks that are *not* connected.

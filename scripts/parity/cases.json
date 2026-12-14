@@ -41,7 +41,7 @@
     {
       "name": "blocks",
       "cases": [
-        { "id": "list", "argv": ["blocks", "list", "{{seed.appName}}"], "skipStderr": true, "note": "TS bundle crash: JS stack frames are not comparable across implementations (README known quirks)" },
+        { "id": "list", "argv": ["blocks", "list", "{{seed.appName}}"] },
         { "id": "create", "argv": ["blocks", "create", "parity-block-two"] },
         { "id": "create-json", "argv": ["blocks", "create", "parity-block-three", "--json"] }
       ]

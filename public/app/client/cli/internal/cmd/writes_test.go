@@ -440,24 +440,25 @@ func TestWriteErrorPaths(t *testing.T) {
 	}
 }
 
-func TestBlocksListOracleContract(t *testing.T) {
-	for _, args := range [][]string{
-		{"blocks", "list", "parity-app"},
-		{"blocks", "list", "parity-app", "--json"},
-		{"blocks", "--json"},
-	} {
-		state := writeState()
-		srv, actions := writeFakeCore(t, state, nil, nil)
-		stdout, _, code := runWithFakeCore(t, srv.URL, tempConfig(t), args...)
-		if code != 1 {
-			t.Fatalf("%v: exit = %d, want 1", args, code)
-		}
-		if stdout != "" {
-			t.Fatalf("%v: stdout must be empty (oracle crashes before output): %q", args, stdout)
-		}
-		if len(*actions) != 0 {
-			t.Fatalf("%v: blocks list must not dispatch: %+v", args, *actions)
-		}
+func TestBlocksListListsInsteadOfCrashing(t *testing.T) {
+	// F3 deviation: the frozen 2.5.0 oracle crashed in blocks list; the fixed
+	// oracle lists, and so does Go. writeState has one block (parity-block)
+	// and no appBlock connection.
+	state := writeState()
+	srv, _ := writeFakeCore(t, state, nil, nil)
+	stdout, stderr, code := runWithFakeCore(t, srv.URL, tempConfig(t), "blocks", "list", "--all", "--json")
+	if code != 0 {
+		t.Fatalf("exit %d stderr %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "parity-block") {
+		t.Fatalf("stdout %q", stdout)
+	}
+	stdout, stderr, code = runWithFakeCore(t, srv.URL, tempConfig(t), "blocks", "list", "parity-app")
+	if code != 0 {
+		t.Fatalf("exit %d stderr %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "0 connected blocks.") {
+		t.Fatalf("stdout %q", stdout)
 	}
 }
 
