@@ -194,11 +194,22 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 			missingParents[asString(env["envParentId"])] = map[string]any{"changesets": true}
 		}
 		if len(missingParents) > 0 {
+			if s.logf != nil {
+				s.logf("commit self-heal: fetching changeset keys for %d env parent(s)", len(missingParents))
+			}
 			if _, err := s.fetchEnvs(accountID, map[string]any{
 				"byEnvParentId": missingParents,
 				"keysOnly":      true,
 			}, requestClient, api); err != nil {
 				return err
+			}
+			for _, envID := range envIDs {
+				if asString(asMap(asMap(acct["changesets"])[envID])["key"]) != "" {
+					continue
+				}
+				if env := asMap(graph[envID]); env != nil && asString(env["type"]) == "environment" && s.logf != nil {
+					s.logf("commit self-heal: API returned no changeset key for env %s (env parent %s)", envID, asString(env["envParentId"]))
+				}
 			}
 		}
 	}

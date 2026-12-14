@@ -45,6 +45,9 @@ type stateStore struct {
 
 	// hostOverride is context.hostUrl for the current dispatch.
 	hostOverride string
+
+	// logf is set by the server for store-level diagnostics (nil-safe).
+	logf func(string, ...any)
 }
 
 func decodeJSONMap(raw []byte) (map[string]any, error) {
