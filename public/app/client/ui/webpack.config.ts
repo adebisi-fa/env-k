@@ -13,7 +13,9 @@ const plugins = [
 const config: webpack.Configuration = {
   mode: "production",
   output: { filename: "[name].js", path: path.resolve(__dirname, "dist") },
-  devtool: "source-map",
+  // No source maps in the prod bundle: the map was served publicly (full UI
+  // source download) and its fetch trips the page CSP connect-src.
+  devtool: false,
   module: {
     rules: [
       {

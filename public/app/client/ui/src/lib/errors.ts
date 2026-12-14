@@ -21,8 +21,11 @@ export const logAndAlertError = (msg: string, err?: any) => {
       "There was a problem reaching the server. Please check your connection and try again."
     );
   } else {
-    console.log("reporting error to electron");
-
-    window.electron.reportErrorDialog(msg);
+    // Plain-browser builds have no electron bridge; the unguarded call threw
+    // inside the error handler itself (Uncaught TypeError in the web UI).
+    if (window.electron) {
+      console.log("reporting error to electron");
+      window.electron.reportErrorDialog(msg);
+    }
   }
 };
