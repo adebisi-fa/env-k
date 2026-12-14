@@ -17,6 +17,9 @@ scripts/parity/
   setup.sh       fresh DB -> API restart (boot migrations) -> seed.ts -> .state/seed.sql snapshot
   seed.ts        seeds deterministic org state via the in-process core client engine
   cases.json     case matrix (order = capture order = replay order)
+  gen_command_tree.js  regenerate the Go gate fixture
+                 (cli/internal/cmd/testdata/command_tree.json) from the TS
+                 oracle source; the Go command-tree test asserts Go >= fixture
   capture.sh     one capture run: reset DB to snapshot -> sandboxed TS CLI -> fixtures
   replay.sh      replay fixtures/manifest.json + spec.json in order -> compare (TS or candidate CLI)
   compare.js     fixture-tree compare honoring per-case skipStderr (known-error cases)
@@ -135,7 +138,9 @@ values; `setup.sh` only writes `.state/seed.sql` after that check passes
 (`SEED VERIFY ok: ...`).
 
 The DB is snapshotted (`mysqldump`) after seeding; **every capture run restores
-the snapshot first**, so runs see fresh equivalent API state.
+the snapshot first**, so runs see fresh equivalent API state. The seeded invite
+expires 24h after `setup.sh` runs — a capture/replay failing with
+`invite expired` means it is time to re-run `setup.sh`.
 
 ## State isolation (non-negotiable rule)
 

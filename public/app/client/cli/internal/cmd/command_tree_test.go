@@ -11,21 +11,28 @@ import (
 
 // commandPaths is the 2.5.0 TS CLI command tree (groups, subcommands, and
 // top-level aliases) the Go CLI must expose. testdata/command_tree.json is
-// checked in so a dropped command fails here instead of at release time.
+// generated from the TS oracle by scripts/parity/gen_command_tree.js, so a
+// dropped TS command fails here instead of at release time. Aliases expand
+// into full subtrees, matching yargs, which registers each alias as its own
+// command (e.g. TS `people`/`users` both expose `list`).
 func commandPaths() map[string]bool {
 	out := map[string]bool{}
-	var collect func(cmd *cobra.Command, prefix string)
-	collect = func(cmd *cobra.Command, prefix string) {
-		path := strings.TrimSpace(prefix + " " + cmd.Name())
-		out[path] = true
-		for _, alias := range cmd.Aliases {
-			out[strings.TrimSpace(prefix+" "+alias)] = true
+	var collect func(cmd *cobra.Command, prefixes []string)
+	collect = func(cmd *cobra.Command, prefixes []string) {
+		names := append([]string{cmd.Name()}, cmd.Aliases...)
+		paths := make([]string, 0, len(names)*len(prefixes))
+		for _, prefix := range prefixes {
+			for _, name := range names {
+				path := strings.TrimSpace(prefix + " " + name)
+				out[path] = true
+				paths = append(paths, path)
+			}
 		}
 		for _, child := range cmd.Commands() {
 			if child.Hidden || child.Name() == "help" {
 				continue
 			}
-			collect(child, path)
+			collect(child, paths)
 		}
 	}
 	app := newApp(Options{})
@@ -33,7 +40,7 @@ func commandPaths() map[string]bool {
 		if child.Hidden || child.Name() == "help" {
 			continue
 		}
-		collect(child, "envk")
+		collect(child, []string{"envk"})
 	}
 	return out
 }
