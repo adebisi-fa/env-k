@@ -271,6 +271,9 @@ func TestLoadAndAcceptInvite(t *testing.T) {
 	if asString(f.api.lastAuth["type"]) != "acceptInviteAuthParams" {
 		t.Fatalf("accept auth = %v", f.api.lastAuth)
 	}
+	if got := numberString(f.api.lastGraphUpdatedAt); got != "1" {
+		t.Fatalf("accept graphUpdatedAt = %q, want loaded graphUpdatedAt 1", got)
+	}
 	// The detached signature verifies with the invite key over
 	// JSON.stringify([identityHash, emailToken]).
 	sigBytes, err := base64.StdEncoding.DecodeString(asString(f.api.lastAuth["signature"]))
@@ -414,6 +417,9 @@ func TestLoadAndAcceptDeviceGrant(t *testing.T) {
 	}
 	if asString(f.api.lastAuth["type"]) != "acceptDeviceGrantAuthParams" {
 		t.Fatalf("accept auth = %v", f.api.lastAuth)
+	}
+	if got := numberString(f.api.lastGraphUpdatedAt); got != "1" {
+		t.Fatalf("accept graphUpdatedAt = %q, want loaded graphUpdatedAt 1", got)
 	}
 	if auth := asMap(f.store.auth("user-2")); asString(auth["deviceId"]) != "device-2" || asString(auth["token"]) != "tok" {
 		t.Fatalf("auth = %v", auth)
@@ -576,6 +582,9 @@ func TestLoadAndRedeemRecoveryKey(t *testing.T) {
 	}
 	if asString(f.api.lastAuth["type"]) != "redeemRecoveryKeyAuthParams" {
 		t.Fatalf("redeem auth = %v", f.api.lastAuth)
+	}
+	if got := numberString(f.api.lastGraphUpdatedAt); got != "1" {
+		t.Fatalf("redeem graphUpdatedAt = %q, want loaded graphUpdatedAt 1", got)
 	}
 	// Signature over JSON.stringify([identityHash]) with the recovery key.
 	sigBytes, err := base64.StdEncoding.DecodeString(asString(f.api.lastAuth["signature"]))

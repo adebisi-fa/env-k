@@ -201,7 +201,7 @@ func (s *stateStore) loadRecoveryKey(accountID, clientID string, payload map[str
 	res, err := lp.postActionWithAuthAtHost(s, "https://"+hostURL, "envkey/api/LOAD_RECOVERY_KEY",
 		map[string]any{"emailToken": emailToken}, client,
 		map[string]any{"type": "loadRecoveryKeyAuthParams", "identityHash": identityHash},
-		[]string{"fetchMetaAction", "authAction"})
+		[]string{"fetchMetaAction", "authAction"}, nil)
 	if err != nil {
 		return fail(err)
 	}
@@ -368,7 +368,7 @@ func (s *stateStore) redeemRecoveryKey(accountID, clientID string, payload map[s
 	}
 	res, err := lp.postActionWithAuthAtHost(s, "https://"+hostURL, "envkey/api/REDEEM_RECOVERY_KEY", requestPayload, client,
 		map[string]any{"type": "redeemRecoveryKeyAuthParams", "identityHash": identityHash, "signature": signature},
-		[]string{"orgAction", "authAction"})
+		[]string{"orgAction", "authAction"}, acct["graphUpdatedAt"])
 	if err != nil {
 		return fail(err)
 	}

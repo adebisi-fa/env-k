@@ -18,7 +18,7 @@ import (
 )
 
 type lifecyclePoster interface {
-	postActionWithAuthAtHost(store *stateStore, hostURL, actionType string, payload any, client any, auth map[string]any, loggableTypes []string) (map[string]any, error)
+	postActionWithAuthAtHost(store *stateStore, hostURL, actionType string, payload any, client any, auth map[string]any, loggableTypes []string, graphUpdatedAt any) (map[string]any, error)
 }
 
 type keyableFlow struct {
@@ -206,7 +206,7 @@ func (s *stateStore) loadKeyable(flow keyableFlow, clientID string, payload map[
 
 	res, err := lp.postActionWithAuthAtHost(s, baseURL, flow.apiLoad, map[string]any{}, client,
 		map[string]any{"type": flow.loadAuthType, "identityHash": identityHash, "emailToken": emailToken},
-		[]string{"fetchMetaAction", "authAction"})
+		[]string{"fetchMetaAction", "authAction"}, nil)
 	if err != nil {
 		return fail(err)
 	}
@@ -405,7 +405,7 @@ func (s *stateStore) acceptKeyable(flow keyableFlow, clientID string, payload ma
 			"type": flow.acceptAuthType, "identityHash": identityHash,
 			"emailToken": emailToken, "signature": signature,
 		},
-		[]string{"orgAction", "authAction"})
+		[]string{"orgAction", "authAction"}, acct["graphUpdatedAt"])
 	if err != nil {
 		return fail(err)
 	}

@@ -35,14 +35,15 @@ type fakeAPI struct {
 	unauthHook    func(actionType string, payload any) (map[string]any, error)
 	perAction     map[string]map[string]any
 
-	updatePayload  map[string]any
-	payloads       []map[string]any
-	lastPayload    map[string]any
-	lastRawPayload any
-	lastAuth       map[string]any
-	lastHost       string
-	proxyErr       error
-	actionHook     func(actionType string, payload any) map[string]any
+	updatePayload      map[string]any
+	payloads           []map[string]any
+	lastPayload        map[string]any
+	lastRawPayload     any
+	lastAuth           map[string]any
+	lastHost           string
+	lastGraphUpdatedAt any
+	proxyErr           error
+	actionHook         func(actionType string, payload any) map[string]any
 }
 
 func (f *fakeAPI) postAPIAction(store *stateStore, accountID, actionType string, payload any, client any, loggableTypes []string, graphUpdatedAt any, extraMeta map[string]any) (map[string]any, error) {
@@ -82,12 +83,13 @@ func (f *fakeAPI) postAPIAction(store *stateStore, accountID, actionType string,
 	return nil, errUnknownAPI
 }
 
-func (f *fakeAPI) postActionWithAuthAtHost(store *stateStore, hostURL, actionType string, payload any, client any, auth map[string]any, loggableTypes []string) (map[string]any, error) {
+func (f *fakeAPI) postActionWithAuthAtHost(store *stateStore, hostURL, actionType string, payload any, client any, auth map[string]any, loggableTypes []string, graphUpdatedAt any) (map[string]any, error) {
 	f.calls = append(f.calls, actionType)
 	f.lastPayload = asMap(payload)
 	f.lastRawPayload = payload
 	f.lastAuth = auth
 	f.lastHost = hostURL
+	f.lastGraphUpdatedAt = graphUpdatedAt
 	if f.actionHook != nil {
 		if res := f.actionHook(actionType, payload); res != nil {
 			return res, nil
