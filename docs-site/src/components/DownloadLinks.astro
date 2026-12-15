@@ -147,26 +147,16 @@ const assetTemplate = (value: string) => value.replaceAll("{version}", "…");
           </div>
         )}
         {component.note && <p class="download-note">{component.note}</p>}
-        <table>
-          <thead>
-            <tr>
-              <th>OS</th>
-              <th>Architecture</th>
-              <th>Artifact</th>
-              <th>Signature</th>
-            </tr>
-          </thead>
+        <div class="download-platforms">
           {component.platforms.map((platform) => (
-            <tbody>
-              {platform.artifacts.map((item, index) => (
-                <tr>
-                  {index === 0 && (
-                    <>
-                      <td rowspan={platform.artifacts.length}>{platform.os}</td>
-                      <td rowspan={platform.artifacts.length}>{platform.arch}</td>
-                    </>
-                  )}
-                  <td>
+            <div class="download-platform">
+              <div class="download-platform-label">
+                <strong>{platform.os}</strong>
+                <span>{platform.arch}</span>
+              </div>
+              <div class="download-files">
+                {platform.artifacts.map((item) => (
+                  <div class="download-artifact">
                     <a
                       href="https://github.com/adebisi-fa/env-k/releases"
                       data-release-component={component.id}
@@ -174,25 +164,22 @@ const assetTemplate = (value: string) => value.replaceAll("{version}", "…");
                     >
                       <code data-release-asset-label="true">{assetTemplate(item.asset)}</code>
                     </a>
-                  </td>
-                  <td>
-                    {item.sig ? (
+                    {item.sig && (
                       <a
+                        class="download-sig"
                         href="https://github.com/adebisi-fa/env-k/releases"
                         data-release-component={component.id}
                         data-release-asset={item.asset + item.sig}
                       >
                         <code data-release-asset-label="true">{assetTemplate(item.asset + item.sig)}</code>
                       </a>
-                    ) : (
-                      <span class="download-muted">—</span>
                     )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
+                  </div>
+                ))}
+              </div>
+            </div>
           ))}
-        </table>
+        </div>
         {component.extra && (
           <ul class="download-extra">
             {component.extra.map((link) => (
@@ -212,8 +199,12 @@ const assetTemplate = (value: string) => value.replaceAll("{version}", "…");
     display: grid;
     gap: 2.5rem;
     margin-top: 1.5rem;
+    min-width: 0;
+    max-width: 100%;
   }
   .download-component {
+    min-width: 0;
+    max-width: 100%;
     border: 1px solid var(--sl-color-hairline-light);
     border-radius: var(--envk-radius);
     padding: 1.25rem 1.4rem;
@@ -244,14 +235,66 @@ const assetTemplate = (value: string) => value.replaceAll("{version}", "…");
     color: var(--sl-color-gray-3);
     font-size: var(--sl-text-sm);
   }
-  table {
-    margin-top: 0.75rem;
+  .download-platforms {
+    display: grid;
+    gap: 0.85rem;
+    margin-top: 1rem;
+    min-width: 0;
   }
-  .download-muted {
-    color: var(--sl-color-gray-4);
+  .download-platform {
+    display: grid;
+    grid-template-columns: minmax(8.5rem, 11rem) minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+    padding-top: 0.85rem;
+    border-top: 1px solid var(--sl-color-hairline-light);
+    min-width: 0;
+  }
+  .download-platform-label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    font-size: var(--sl-text-sm);
+  }
+  .download-platform-label span {
+    color: var(--sl-color-gray-3);
+  }
+  .download-files {
+    display: grid;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  .download-artifact {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    align-items: baseline;
+    min-width: 0;
+  }
+  .download-artifact a {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .download-artifact code {
+    font-size: var(--sl-text-xs);
+    white-space: normal;
+    word-break: break-word;
+  }
+  .download-sig {
+    color: var(--sl-color-gray-3);
   }
   .download-extra {
     margin-top: 0.75rem;
+  }
+  .download-extra code {
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 40rem) {
+    .download-platform {
+      grid-template-columns: 1fr;
+      gap: 0.35rem;
+    }
   }
 </style>
 
