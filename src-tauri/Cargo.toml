@@ -1,6 +1,6 @@
 [package]
 name = "envk"
-version = "3.0.6"
+version = "3.0.7"
 description = "envk desktop app (Tauri)"
 edition = "2021"
 
