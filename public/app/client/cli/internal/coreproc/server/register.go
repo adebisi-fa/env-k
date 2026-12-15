@@ -120,8 +120,8 @@ func (s *stateStore) register(clientID string, payload map[string]any, client an
 }
 
 // applyNewAccount is newAccountStateProducer: the auth record plus the new
-// account's graph/trusted state. trustedRoot may be nil (accept flows
-// re-derive it from the response's signedTrustedRoot).
+// account's graph/trusted state. trustedRoot may be nil when the account already
+// has a trustedRoot verified from LOAD_* (accept/redeem flows retain it).
 func (s *stateStore) applyNewAccount(userID string, res map[string]any, privkey *crypto.Privkey, hostURL, deviceName string, trustedRoot map[string]any) error {
 	graph := asMap(res["graph"])
 	org := asMap(graph[asString(res["orgId"])])

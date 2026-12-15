@@ -116,7 +116,7 @@ func TestSyncDefaultEnvironmentRoleSettings(t *testing.T) {
 	}}
 	idMap := map[string]string{"archive-role": "env-role-default"}
 	f.api.perAction = map[string]map[string]any{
-		"envkey/api/RBAC_UPDATE_ENVIRONMENT_ROLE_SETTINGS": {"type": "ok"},
+		"envkey/api/RBAC_UPDATE_ENVIRONMENT_ROLE_SETTINGS": {"type": "graphDiffs", "diffs": []any{}, "graphUpdatedAt": json.Number("120")},
 	}
 	if err := f.store.syncDefaultEnvironmentRoleSettings(testUserID, archiveRoles, idMap, nil, f.api); err != nil {
 		t.Fatal(err)

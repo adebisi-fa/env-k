@@ -142,7 +142,7 @@ func TestAuthenticateCLIKey(t *testing.T) {
 	asMap(graph[testUserID])["pubkey"] = rawPubkeyForTest(t, f.pubkey)
 	f.api.perAction = map[string]map[string]any{
 		"envkey/api/AUTHENTICATE_CLI_KEY": {
-			"type":              "authenticatedCliKey",
+			"type":              "authenticateCliKeyResult",
 			"userId":            testUserID,
 			"orgId":             testOrgID,
 			"graph":             graph,

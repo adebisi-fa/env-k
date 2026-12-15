@@ -146,8 +146,8 @@ func TestStartV1UpgradeExistingAccount(t *testing.T) {
 		"numUsers": json.Number("3"), "ts": json.Number("1"), "signature": "sig",
 	}
 	f.api.perAction = map[string]map[string]any{
-		"envkey/api/STARTED_ORG_IMPORT":  {"type": "ok"},
-		"envkey/api/FINISHED_ORG_IMPORT": {"type": "ok"},
+		"envkey/api/STARTED_ORG_IMPORT":  {"type": "graphDiffs", "diffs": []any{}, "graphUpdatedAt": json.Number("300")},
+		"envkey/api/FINISHED_ORG_IMPORT": {"type": "graphDiffs", "diffs": []any{}, "graphUpdatedAt": json.Number("301")},
 	}
 
 	res, err := s.startV1Upgrade(testUserID, "c1", map[string]any{

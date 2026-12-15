@@ -145,7 +145,7 @@ func TestProcessesRootPubkeyReplacement(t *testing.T) {
 		"signedReplacingTrustChain": map[string]any{"data": signedChain.Data},
 	}
 	f.api.perAction = map[string]map[string]any{
-		"envkey/api/UPDATE_TRUSTED_ROOT_PUBKEY": {"type": "ok"},
+		"envkey/api/UPDATE_TRUSTED_ROOT_PUBKEY": {"type": "success"},
 	}
 	if err := f.store.processRootPubkeyReplacements(testUserID, true, nil, f.api); err != nil {
 		t.Fatal(err)
