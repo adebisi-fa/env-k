@@ -25,7 +25,7 @@ on:
   # No branches filter: release workflows fire on tag pushes, which never match
   # a branch. The conclusion check below is the gate.
   workflow_run:
-    workflows: [source-release, cli-release, server-release, web-ui-release]
+    workflows: [source-release, cli-release, server-release, web-ui-release, desktop-release]
     types: [completed]
   # Backstop: a dropped workflow_run event caps pointer staleness at ~1h.
   schedule:
@@ -63,15 +63,18 @@ jobs:
         run: |
           releases=$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
             "https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100")
-          for c in source cli server web-ui; do
+          for c in source cli server web-ui desktop; do
             v=$(printf '%s\n' "$releases" |
               grep -o "\"tag_name\":[[:space:]]*\"$c-v[0-9][^\"]*\"" |
               head -1 | sed "s/.*\"$c-v\([^\"]*\)\".*/\1/")
             [ -n "$v" ] || { echo "no $c-v* release found; refusing to stamp" >&2; exit 1; }
+            mkdir -p "docs-site/dist/$c"
             printf '%s\n' "$v" > "docs-site/dist/$c/version.txt"
-            sed -i "s/^DEFAULT_VERSION=.*/DEFAULT_VERSION=$v/" "docs-site/dist/$c/install.sh"
-            grep -qx "DEFAULT_VERSION=$v" "docs-site/dist/$c/install.sh" \
-              || { echo "stamping DEFAULT_VERSION failed for $c" >&2; exit 1; }
+            if [ -f "docs-site/dist/$c/install.sh" ]; then
+              sed -i "s/^DEFAULT_VERSION=.*/DEFAULT_VERSION=$v/" "docs-site/dist/$c/install.sh"
+              grep -qx "DEFAULT_VERSION=$v" "docs-site/dist/$c/install.sh" \
+                || { echo "stamping DEFAULT_VERSION failed for $c" >&2; exit 1; }
+            fi
           done
 
       - name: Deploy

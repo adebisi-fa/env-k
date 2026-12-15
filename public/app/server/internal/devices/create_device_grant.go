@@ -3,11 +3,14 @@ package devices
 
 import (
 	"encoding/json"
+	"log"
+	"strings"
 
 	"github.com/envkey/envkey/public/app/server/internal/api"
 	"github.com/envkey/envkey/public/app/server/internal/blob"
 	"github.com/envkey/envkey/public/app/server/internal/crypto"
 	"github.com/envkey/envkey/public/app/server/internal/db"
+	srvmail "github.com/envkey/envkey/public/app/server/internal/email"
 	"github.com/envkey/envkey/public/app/server/internal/graph"
 	"github.com/envkey/envkey/public/app/server/internal/graphaction"
 	"github.com/envkey/envkey/public/app/server/internal/graphkey"
@@ -136,6 +139,55 @@ var CreateDeviceGrant = graphaction.Handler{
 			}
 			res.Items = db.Merge(res.Items, items)
 		}
+
+		// Email the grant token after the grant transaction commits. The accept
+		// link is the deployment's own UI and the download link is the envk
+		// download page, never upstream.
+		if c.Env != nil && c.Env.Email != nil {
+			to := bodyStr(target, "email")
+			if to != "" {
+				org := g[orgID]
+				expirationHours := (orgSettingMs(org, "deviceGrantExpirationMs") + 3599999) / 3600000
+				subject, body := srvmail.DeviceGrantEmail(
+					bodyStr(target, "firstName"),
+					deviceInviterDisplayName(g[c.UserID()]),
+					bodyStr(org, "name"),
+					emailToken,
+					deviceGrantUIBase(c.Env, c.Host),
+					expirationHours,
+				)
+				mailer := c.Env.Email
+				c.PostCommit = append(c.PostCommit, func() {
+					if err := mailer.Send(to, subject, body); err != nil {
+						log.Printf("device grant email to %s failed: %v", to, err)
+					}
+				})
+			}
+		}
 		return res, nil
 	},
+}
+
+// deviceGrantUIBase mirrors invites.inviteUIBase: UI_BASE_URL when set, else
+// the server's own /ui/ mount on the request host.
+func deviceGrantUIBase(env *api.Env, host string) string {
+	if env != nil {
+		if base := strings.TrimSpace(env.UIBaseURL); base != "" {
+			return strings.TrimRight(base, "/")
+		}
+	}
+	return "https://" + host + "/ui"
+}
+
+// deviceInviterDisplayName renders the inviting org user for the email copy:
+// "First Last", else the email on file.
+func deviceInviterDisplayName(u *db.Object) string {
+	if u == nil {
+		return ""
+	}
+	name := strings.TrimSpace(strings.TrimSpace(bodyStr(u, "firstName")) + " " + strings.TrimSpace(bodyStr(u, "lastName")))
+	if name != "" {
+		return name
+	}
+	return bodyStr(u, "email")
 }

@@ -196,6 +196,7 @@ func TestInviteEmail(t *testing.T) {
 		"https://envk.example.com/ui/#/accept-invite",
 		"i_abc_XYZ",
 		"Encryption Token",
+		"https://env-k.dev/download/",
 		"7 days",
 	} {
 		if !strings.Contains(body, want) {
@@ -210,6 +211,35 @@ func TestInviteEmail(t *testing.T) {
 	sub, body = InviteEmail("", "", "i_x_Y", "https://ui.test", 0)
 	if !strings.Contains(sub, "An admin") || !strings.Contains(body, "an envk organization") ||
 		!strings.Contains(body, "7 days") {
+		t.Fatalf("defaults: %q %q", sub, body)
+	}
+}
+
+func TestDeviceGrantEmail(t *testing.T) {
+	sub, body := DeviceGrantEmail("Ada", "Grace Hopper", "Acme",
+		"dg_abc_XYZ", "https://envk.example.com/ui/", 24)
+	if !strings.Contains(sub, "Ada") || !strings.Contains(sub, "Acme") {
+		t.Fatalf("subject: %q", sub)
+	}
+	for _, want := range []string{
+		"https://envk.example.com/ui/#/accept-invite",
+		"dg_abc_XYZ",
+		"Encryption Token",
+		"https://env-k.dev/download/",
+		"24 hours",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("body missing %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "envkey.com") {
+		t.Fatalf("device grant body points upstream:\n%s", body)
+	}
+	sub, body = DeviceGrantEmail("", "", "", "dg_x_Y", "https://ui.test", 0)
+	if !strings.Contains(sub, "You've been approved") ||
+		!strings.Contains(body, "Hi there,") ||
+		!strings.Contains(body, "an envk organization") ||
+		!strings.Contains(body, "24 hours") {
 		t.Fatalf("defaults: %q %q", sub, body)
 	}
 }

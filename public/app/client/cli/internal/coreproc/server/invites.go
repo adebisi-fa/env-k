@@ -328,7 +328,7 @@ type actorKeyInfo struct {
 }
 
 func (s *stateStore) actorKeyInfo(accountID string) (*actorKeyInfo, error) {
-	auth := s.auth(accountID)
+	auth := s.lookupAuth(accountID)
 	if auth == nil {
 		return nil, errors.New("Action requires authentication")
 	}

@@ -205,8 +205,14 @@ func TestUIServing(t *testing.T) {
 		t.Fatalf("GET /ui/ = %d %q cc=%q", rec.Code, rec.Body.String(), rec.Header().Get("Cache-Control"))
 	}
 	if rec := get("/ui/index.js"); rec.Code != 200 || rec.Body.String() != "js" ||
-		!strings.HasPrefix(rec.Header().Get("Cache-Control"), "public, max-age=") {
+		rec.Header().Get("Cache-Control") != "no-cache" {
 		t.Fatalf("GET /ui/index.js = %d %q cc=%q", rec.Code, rec.Body.String(), rec.Header().Get("Cache-Control"))
+	}
+	if rec := get("/ui/index.js.map"); rec.Code != 404 || strings.Contains(rec.Body.String(), "ui") {
+		t.Fatalf("GET missing map = %d %q, want 404", rec.Code, rec.Body.String())
+	}
+	if rec := get("/ui/missing.js"); rec.Code != 404 {
+		t.Fatalf("GET missing js = %d, want 404", rec.Code)
 	}
 	if rec := get("/ui/apps/whatever"); rec.Code != 200 || !strings.Contains(rec.Body.String(), "ui") {
 		t.Fatalf("SPA fallback = %d %q", rec.Code, rec.Body.String())

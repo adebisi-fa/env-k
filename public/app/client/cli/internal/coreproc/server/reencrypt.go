@@ -487,7 +487,7 @@ func (s *stateStore) reencryptEnvs(accountID, clientID string, payload map[strin
 	requestPayload := map[string]any{"keys": keys, "blobs": blobs}
 	hasKeyables := len(asMap(keys["keyableParents"]))+len(asMap(keys["blockKeyableParents"])) > 0
 	if hasKeyables {
-		auth := s.auth(accountID)
+		auth := s.lookupAuth(accountID)
 		authID := asString(auth["deviceId"])
 		if authID == "" {
 			authID = asString(auth["userId"])

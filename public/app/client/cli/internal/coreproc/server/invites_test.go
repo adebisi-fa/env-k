@@ -217,6 +217,24 @@ func TestApproveDevicesWrapsKeys(t *testing.T) {
 	_ = base64.StdEncoding
 }
 
+func TestCreateCliUserSelfHostedHostSuffix(t *testing.T) {
+	f := inviteFixture(t)
+	auth := f.store.auth(testUserID)
+	auth["hostType"] = "self-hosted"
+	auth["hostUrl"] = "self.local"
+	f.api.proxy = map[string]any{"graphUpdatedAt": json.Number("175"), "diffs": []any{}}
+	res, err := f.store.createCliUser(testUserID, "c1", map[string]any{
+		"name": "bot", "orgRoleId": "role-basic",
+	}, nil, f.api, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := strings.Split(asString(asMap(res)["cliKey"]), "-")
+	if len(parts) != 3 || parts[2] != "self.local" {
+		t.Fatalf("self-hosted cliKey = %q, want bare host suffix", asString(asMap(res)["cliKey"]))
+	}
+}
+
 func TestCreateCliUserWrapsKeys(t *testing.T) {
 	f := inviteFixture(t)
 	f.api.proxy = map[string]any{

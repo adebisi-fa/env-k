@@ -20,6 +20,7 @@ export default defineConfig({
           label: 'Start here',
           items: [
             { label: 'Home', link: '/' },
+            { label: 'Download', link: '/download/' },
             { label: 'Why envk exists', link: '/why-envk/' },
           ],
         },

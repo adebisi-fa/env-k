@@ -163,7 +163,7 @@ func (s *stateStore) importOrg(accountID, clientID string, payload map[string]an
 	if archive == nil || unfiltered == nil {
 		return nil, errors.New("Archive not loaded")
 	}
-	auth := s.auth(accountID)
+	auth := s.lookupAuth(accountID)
 	if auth == nil || asString(auth["token"]) == "" {
 		return nil, errors.New("Action requires authentication")
 	}

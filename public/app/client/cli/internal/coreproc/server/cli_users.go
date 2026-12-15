@@ -140,8 +140,9 @@ func (s *stateStore) createCliUser(accountID, clientID string, payload map[strin
 	}
 
 	parts := []string{cliKeyIDPart, encryptionKey}
-	if asString(info.hostURL) != "" && asString(asMap(s.auth(accountID))["hostType"]) == "self-hosted" {
-		parts = append(parts, asString(s.auth(accountID)["hostUrl"]))
+	auth := s.lookupAuth(accountID)
+	if asString(info.hostURL) != "" && asString(auth["hostType"]) == "self-hosted" {
+		parts = append(parts, asString(auth["hostUrl"]))
 	}
 	result := map[string]any{
 		"user":          map[string]any{"name": name, "orgRoleId": orgRoleID},

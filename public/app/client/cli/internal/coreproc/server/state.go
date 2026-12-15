@@ -264,8 +264,25 @@ func (s *stateStore) auth(accountID string) map[string]any {
 	return auth
 }
 
+// lookupAuth mirrors TS getAuth: org-user accounts take precedence, otherwise
+// the raw CLI key resolves to cliKeyAccounts[sha256(cliKey)].
+func (s *stateStore) lookupAuth(accountID string) map[string]any {
+	if auth := s.auth(accountID); auth != nil {
+		return auth
+	}
+	if accountID == "" {
+		return nil
+	}
+	accounts, _ := s.proc["cliKeyAccounts"].(map[string]any)
+	if accounts == nil {
+		return nil
+	}
+	auth, _ := accounts[sha256Sum([]byte(accountID))].(map[string]any)
+	return auth
+}
+
 func (s *stateStore) authIDs(accountID string) (token, userID, orgID, deviceID string, hostURL string) {
-	auth := s.auth(accountID)
+	auth := s.lookupAuth(accountID)
 	if auth == nil {
 		return "", "", "", "", ""
 	}
@@ -277,7 +294,7 @@ func (s *stateStore) authIDs(accountID string) (token, userID, orgID, deviceID s
 }
 
 func (s *stateStore) accountPrivkey(accountID string) (*crypto.Privkey, error) {
-	auth := s.auth(accountID)
+	auth := s.lookupAuth(accountID)
 	if auth == nil {
 		return nil, errors.New("account not found")
 	}

@@ -369,7 +369,7 @@ func (s *stateStore) encryptedKeyParamsForKeySet(accountID string, rawGraph map[
 	envParams := map[string]any{"keys": keys, "blobs": map[string]any{}}
 	hasKeyables := len(asMap(toSet["keyableParents"]))+len(asMap(toSet["blockKeyableParents"])) > 0
 	if hasKeyables {
-		auth := s.auth(accountID)
+		auth := s.lookupAuth(accountID)
 		authID := ""
 		if asString(auth["type"]) == "clientUserAuth" {
 			authID = asString(auth["deviceId"])

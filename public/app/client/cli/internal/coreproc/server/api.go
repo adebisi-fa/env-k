@@ -43,13 +43,30 @@ func (e *apiError) Error() string {
 }
 
 func (s *stateStore) signedAuthParams(accountID string) (map[string]any, error) {
-	token, userID, orgID, deviceID, _ := s.authIDs(accountID)
-	if token == "" {
+	auth := s.lookupAuth(accountID)
+	if auth == nil {
 		return nil, errors.New("Action requires authentication.")
 	}
 	privkey, err := s.accountPrivkey(accountID)
 	if err != nil {
 		return nil, err
+	}
+	if asString(auth["type"]) == "clientCliAuth" {
+		userID, orgID := asString(auth["userId"]), asString(auth["orgId"])
+		signature, err := crypto.SignJsonDetachedTS([]string{userID, orgID}, privkey)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"type":      "cliAuthParams",
+			"userId":    userID,
+			"orgId":     orgID,
+			"signature": signature,
+		}, nil
+	}
+	token, userID, orgID, deviceID, _ := s.authIDs(accountID)
+	if token == "" {
+		return nil, errors.New("Action requires authentication.")
 	}
 	signature, err := crypto.SignJsonDetachedTS([]string{token, userID, orgID, deviceID}, privkey)
 	if err != nil {

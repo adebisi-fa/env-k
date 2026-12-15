@@ -22,12 +22,13 @@ func (s *stateStore) authenticateCLIKey(clientID string, payload map[string]any,
 		return nil, errors.New("invalid cliKey")
 	}
 	cliKeyID, encryptionKey := parts[0], parts[1]
-	hostURL := s.hostURL("")
+	host := defaultAPIHost
 	if len(parts) == 3 && parts[2] != "" {
-		hostURL = parts[2]
-		if !strings.HasPrefix(hostURL, "http://") && !strings.HasPrefix(hostURL, "https://") {
-			hostURL = "https://" + hostURL
-		}
+		host = parts[2]
+	}
+	hostURL := host
+	if !strings.HasPrefix(hostURL, "http://") && !strings.HasPrefix(hostURL, "https://") {
+		hostURL = "https://" + hostURL
 	}
 
 	c := s.clientSlice(clientID)
@@ -96,7 +97,7 @@ func (s *stateStore) authenticateCLIKey(clientID string, payload map[string]any,
 		"userId":     userID,
 		"orgId":      orgID,
 		"privkey":    privkeyToRaw(&privkey),
-		"hostUrl":    hostURL,
+		"hostUrl":    host,
 		"lastAuthAt": res["timestamp"],
 		"addedAt":    res["timestamp"],
 	}

@@ -141,7 +141,7 @@ ${fullName} has approved you to access ${
             auth.org.name + (auth.org.name.endsWith("s") ? "'" : "'s")
           } EnvKey config on a new device.
 
-To accept this grant, first ensure you have EnvKey installed on your device. If you don't, go [here](https://www.envkey.com) and download the EnvKey UI for your platform.
+To accept this grant, first ensure you have envk installed on your device. If you don't, go [here](https://env-k.dev/download/) and download envk for your platform.
 
 After installing and starting the app, click the 'Accept Invitation' button on the first screen you see, then input the **Invite Token** below:
 

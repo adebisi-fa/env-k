@@ -1033,7 +1033,7 @@ func (s *stateStore) refreshSession(accountID string, payload map[string]any, cl
 		return nil, errors.New("GET_SESSION response has no graph")
 	}
 	acct := s.accountStates[accountID]
-	auth := s.auth(accountID)
+	auth := s.lookupAuth(accountID)
 	if acct == nil || auth == nil {
 		return nil, errors.New("account state missing")
 	}

@@ -198,13 +198,9 @@ func (s *stateStore) loadKeyable(flow keyableFlow, clientID string, payload map[
 	identityHash := encryptionToken[:separator]
 	encryptionKey := encryptionToken[separator+1:]
 
-	hostURL := defaultAPIHost
-	if strings.HasPrefix(emailToken, "i_") {
-		decoded, err := decodeEmailTokenHost(emailToken)
-		if err != nil {
-			return fail(err)
-		}
-		hostURL = decoded
+	hostURL, err := decodeEmailTokenHost(emailToken)
+	if err != nil {
+		return fail(err)
 	}
 	baseURL := "https://" + hostURL
 

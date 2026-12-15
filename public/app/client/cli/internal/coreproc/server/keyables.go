@@ -122,7 +122,7 @@ func (s *stateStore) generateKey(accountID, clientID string, payload map[string]
 	if acct == nil {
 		return nil, errors.New("Action requires authentication")
 	}
-	auth := s.auth(accountID)
+	auth := s.lookupAuth(accountID)
 	keyableParentID := asString(payload["keyableParentId"])
 	if auth == nil || keyableParentID == "" {
 		return nil, errors.New("Action requires authentication")

@@ -1,5 +1,5 @@
 /index.js
-  Cache-Control: public, max-age=600
+  Cache-Control: no-cache
 
 /*.woff2
   Cache-Control: public, max-age=604800

@@ -44,6 +44,44 @@ func TestAccountsAcceptInvite(t *testing.T) {
 	}
 }
 
+func TestAccountsAcceptDeviceGrant(t *testing.T) {
+	state := writeState()
+	state["loadedDeviceGrant"] = map[string]any{
+		"type": "deviceGrant", "id": "dg1", "granteeId": "u2", "grantedByUserId": "u1",
+	}
+	srv, actions := writeFakeCore(t, state, func(actionType string, payload any) {
+		if actionType == "envkey/client/ACCEPT_DEVICE_GRANT" {
+			state["orgUserAccounts"].(map[string]any)["u2"] = map[string]any{
+				"type": "clientUserAuth", "token": "session", "userId": "u2",
+				"orgId": "o1", "orgName": "Parity Org", "email": "parity-basic@parity.local",
+				"deviceName": "dev", "privKey": map[string]any{"keys": map[string]any{}},
+			}
+		}
+	}, nil)
+	stdout, stderr, code := runWithFakeCore(t, srv.URL, tempConfig(t), "accounts", "accept-invite",
+		"-i", "dg_abc_parity.local", "-e", "identityhash_enc", "--name", "dev", "--json")
+	if code != 0 {
+		t.Fatalf("exit %d stderr %q stdout %q", code, stderr, stdout)
+	}
+	if len(*actions) != 3 {
+		t.Fatalf("actions = %+v", *actions)
+	}
+	if (*actions)[0].Type != "envkey/client/LOAD_DEVICE_GRANT" ||
+		(*actions)[1].Type != "envkey/client/ACCEPT_DEVICE_GRANT" ||
+		(*actions)[2].Type != "envkey/client/CREATE_RECOVERY_KEY" {
+		t.Fatalf("actions = %+v", *actions)
+	}
+	if got := payloadJSON(t, (*actions)[0].Payload); got != `{"emailToken":"dg_abc_parity.local","encryptionToken":"identityhash_enc"}` {
+		t.Fatalf("load payload = %s", got)
+	}
+	if got := payloadJSON(t, (*actions)[1].Payload); got != `{"deviceName":"dev","emailToken":"dg_abc_parity.local","encryptionToken":"identityhash_enc"}` {
+		t.Fatalf("accept payload = %s", got)
+	}
+	if stdout != "{\"ok\":true,\"id\":\"u2\",\"isDefault\":false}\n" {
+		t.Fatalf("stdout = %q", stdout)
+	}
+}
+
 func TestAccountsAcceptInviteInvalidToken(t *testing.T) {
 	srv, actions := writeFakeCore(t, writeState(), nil, nil)
 	stdout, _, code := runWithFakeCore(t, srv.URL, tempConfig(t), "accounts", "accept-invite",

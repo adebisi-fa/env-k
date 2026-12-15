@@ -65,7 +65,7 @@ func (s *stateStore) initEnvironmentsIfNeeded(accountID, clientID string, client
 		return err
 	}
 	currentUserID := ""
-	if auth := s.auth(accountID); auth != nil {
+	if auth := s.lookupAuth(accountID); auth != nil {
 		currentUserID = asString(auth["userId"])
 	}
 	if currentUserID == "" {
@@ -125,7 +125,7 @@ func (s *stateStore) createBlockInitialized(accountID, clientID string, payload 
 		return fail(err)
 	}
 	envIDs := s.environmentIDsFor(accountID, blockID)
-	auth := s.auth(accountID)
+	auth := s.lookupAuth(accountID)
 	currentUserID := asString(auth["userId"])
 	for _, user := range append(graph.OrgUsers(), graph.CliUsers()...) {
 		if graph.CanUpdateLocals(currentUserID, blockID, user.ID) {

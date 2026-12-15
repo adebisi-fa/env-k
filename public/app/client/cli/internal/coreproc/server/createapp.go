@@ -26,8 +26,11 @@ func (s *stateStore) createAppInitialized(accountID, clientID string, payload ma
 		return nil, err
 	}
 
-	auth := s.auth(accountID)
-	if auth == nil || asString(auth["token"]) == "" {
+	auth := s.lookupAuth(accountID)
+	if auth == nil {
+		return fail(errors.New("Action requires authentication"))
+	}
+	if _, hasToken := auth["token"]; hasToken && asString(auth["token"]) == "" {
 		return fail(errors.New("Action requires authentication"))
 	}
 

@@ -1,0 +1,22 @@
+---
+title: Download
+description: Install scripts and direct latest release artifacts for every envk component.
+---
+
+import DownloadLinks from '../../components/DownloadLinks.astro';
+
+Install a component with its verified one-line installer, or download the
+latest signed artifact for your operating system directly. Artifacts are
+published as GitHub Releases tagged per component (`cli-v*`, `source-v*`,
+`server-v*`, `web-ui-v*`, `desktop-v*`).
+
+<DownloadLinks />
+
+## Verify downloads
+
+Every archive has a detached signature; verify it with minisign before
+extracting. Use `minisign-fork.pub` for the CLI, envk-source, Web UI, and
+desktop app, and `minisign-server.pub` for the API server:
+
+- [minisign-fork.pub](https://github.com/adebisi-fa/env-k/blob/main/minisign-fork.pub)
+- [minisign-server.pub](https://github.com/adebisi-fa/env-k/blob/main/minisign-server.pub)

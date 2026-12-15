@@ -295,6 +295,63 @@ func TestCreateExternalAuthSessionForInvite(t *testing.T) {
 	}
 }
 
+func TestCreateExternalAuthSessionForDeviceGrant(t *testing.T) {
+	withFastExternalAuth(t)
+	f, identityHash, emailToken, _, loadResponse := keyableLifecycleFixture(t, deviceGrantFlow)
+	f.api.proxy = loadResponse
+
+	origHook := f.api.actionHook
+	loads := 0
+	f.api.actionHook = func(actionType string, payload any) map[string]any {
+		if actionType == "envkey/api/LOAD_DEVICE_GRANT" {
+			loads++
+			if loads == 1 {
+				return map[string]any{
+					"type": "requiresExternalAuthError", "error": true,
+					"id": "grant-1", "provider": "saml",
+					"externalAuthProviderId": "prov-1", "orgId": "org-2",
+					"errorStatus": float64(422), "errorReason": "External auth required",
+				}
+			}
+		}
+		return origHook(actionType, payload)
+	}
+
+	f.api.unauthHook = func(actionType string, payload any) (map[string]any, error) {
+		if actionType == actionCreateExternalAuthSession {
+			return map[string]any{
+				"type": "pendingExternalAuthSession", "id": "session-dg",
+				"authUrl": "https://idp.test/grant",
+			}, nil
+		}
+		return nil, nil
+	}
+
+	if err := f.store.createExternalAuthSessionForInvite("c1", map[string]any{
+		"authType": "accept_device_grant", "authMethod": "saml", "provider": "saml",
+		"authObjectId": "grant-1", "externalAuthProviderId": "prov-1", "orgId": "org-2",
+		"emailToken":      emailToken,
+		"encryptionToken": identityHash + "_" + testEncryptionKey,
+		"loadActionType":  actionLoadDeviceGrant,
+	}, nil, f.api, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if f.api.lastHost != "https://api.test" {
+		t.Fatalf("host = %q", f.api.lastHost)
+	}
+	c := f.store.clientSlice("c1")
+	if asMap(c["loadedDeviceGrant"]) == nil {
+		t.Fatal("loadedDeviceGrant missing after successful poll")
+	}
+	completed := asMap(c["completedExternalAuth"])
+	if asString(completed["authType"]) != "accept_device_grant" ||
+		asString(completed["userId"]) != "user-2" ||
+		asString(completed["sentById"]) != testUserID {
+		t.Fatalf("completedExternalAuth = %v", completed)
+	}
+}
+
 func TestCreateExternalAuthSessionForInviteInvalidToken(t *testing.T) {
 	f := newTestFixture(t)
 	err := f.store.createExternalAuthSessionForInvite("c1", map[string]any{

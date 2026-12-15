@@ -31,7 +31,7 @@ func (s *stateStore) clientSlice(clientID string) map[string]any {
 // "token" in auth && !auth.token: skip when the account is missing or its
 // token key is present but empty.
 func (s *stateStore) authedOrg(accountID string) (orgID string, auth map[string]any, ok bool) {
-	auth = s.auth(accountID)
+	auth = s.lookupAuth(accountID)
 	if auth == nil {
 		return "", nil, false
 	}

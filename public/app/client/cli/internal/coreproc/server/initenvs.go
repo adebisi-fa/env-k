@@ -445,7 +445,7 @@ func (s *stateStore) initEnvParams(accountID string, envIDs []string) (*initEnvR
 	// wrapped (handler.ts COMMIT_ENVS initEnvs).
 	hasKeyables := len(asMap(result.keys["keyableParents"]))+len(asMap(result.keys["blockKeyableParents"])) > 0
 	if hasKeyables {
-		auth := s.auth(accountID)
+		auth := s.lookupAuth(accountID)
 		authID := asString(auth["deviceId"])
 		if authID == "" {
 			authID = asString(auth["userId"])

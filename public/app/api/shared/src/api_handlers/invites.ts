@@ -381,7 +381,7 @@ ${fullName} has invited you to access ${
 
 EnvKey makes sharing api keys, environment variables, and application secrets easy and secure.
 
-To accept, first go [here](https://www.envkey.com) and download the EnvKey UI for your platform.
+To accept, first go [here](https://env-k.dev/download/) and install envk for your platform.
 
 After installing and starting the app, click the 'Accept Invitation' button on the first screen you see, then input the **Invite Token** below:
 

@@ -179,7 +179,11 @@ func keyableLifecycleFixture(t *testing.T, flow keyableFlow) (*testFixture, stri
 			"uid": "invitee@test", "firstName": "I", "lastName": "Two",
 		}
 	}
-	emailToken := "i_test_" + base58String("api.test")
+	prefix := "i"
+	if flow == deviceGrantFlow {
+		prefix = "dg"
+	}
+	emailToken := prefix + "_test_" + base58String("api.test")
 	return f, identityHash, emailToken, invitePrivkey, loadResponse
 }
 
@@ -353,8 +357,14 @@ func TestLoadAndAcceptDeviceGrant(t *testing.T) {
 	if asMap(f.store.clientSlice("c1")["loadedDeviceGrant"]) == nil {
 		t.Fatal("loadedDeviceGrant missing")
 	}
+	if f.api.lastHost != "https://api.test" {
+		t.Fatalf("load host = %q", f.api.lastHost)
+	}
 	if _, err := f.store.acceptKeyable(deviceGrantFlow, "c1", map[string]any{"deviceName": "grant-device"}, nil, f.api); err != nil {
 		t.Fatal(err)
+	}
+	if f.api.lastHost != "https://api.test" {
+		t.Fatalf("accept host = %q", f.api.lastHost)
 	}
 	if got := f.api.calls[len(f.api.calls)-1]; got != "envkey/api/ACCEPT_DEVICE_GRANT" {
 		t.Fatalf("posted %q", got)

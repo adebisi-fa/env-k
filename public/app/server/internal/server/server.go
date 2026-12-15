@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -75,13 +76,20 @@ func uiHandler(dir string) http.Handler {
 		name := strings.TrimPrefix(r.URL.Path, "/ui")
 		f, err := file.Open(name)
 		if err != nil {
+			// Application routes are extensionless; a missing path with a file
+			// extension is a missing asset and must not fall back to HTML.
+			if path.Ext(name) != "" {
+				w.Header().Set("Cache-Control", "no-cache")
+				http.NotFound(w, r)
+				return
+			}
 			w.Header().Set("Cache-Control", "no-cache")
 			http.ServeFile(w, r, filepath.Join(dir, "index.html"))
 			return
 		}
 		info, _ := f.Stat()
 		f.Close()
-		if info.IsDir() || name == "/index.html" {
+		if info.IsDir() || name == "/index.html" || name == "/index.js" {
 			w.Header().Set("Cache-Control", "no-cache")
 		} else {
 			w.Header().Set("Cache-Control", "public, max-age=604800")

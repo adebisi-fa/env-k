@@ -1,0 +1,303 @@
+---
+type Artifact = { asset: string; sig?: string };
+type Platform = { os: string; arch: string; artifacts: Artifact[] };
+type DownloadComponent = {
+  id: string;
+  name: string;
+  description: string;
+  installUrl?: string;
+  installCommand?: string;
+  note?: string;
+  platforms: Platform[];
+  extra?: { label: string; href: string; text: string }[];
+};
+
+const artifact = (asset: string, sig?: string): Artifact => ({ asset, sig });
+
+const components: DownloadComponent[] = [
+  {
+    id: "cli",
+    name: "CLI (envk / envkey)",
+    description:
+      "The command-line client and local core process (`envk core start`). The installer verifies the signature and adds the `envkey` compatibility alias.",
+    installUrl: "https://env-k.dev/cli/install.sh",
+    installCommand: "curl -fsSL https://env-k.dev/cli/install.sh | bash",
+    platforms: [
+      { os: "Linux", arch: "x86_64 (amd64)", artifacts: [artifact("envk_{version}_linux_amd64.tar.gz", ".minisig")] },
+      { os: "macOS", arch: "Intel (amd64)", artifacts: [artifact("envk_{version}_darwin_amd64.tar.gz", ".minisig")] },
+      { os: "macOS", arch: "Apple Silicon (arm64)", artifacts: [artifact("envk_{version}_darwin_arm64.tar.gz", ".minisig")] },
+      { os: "Windows", arch: "x86_64 (amd64)", artifacts: [artifact("envk_{version}_windows_amd64.tar.gz", ".minisig")] },
+    ],
+  },
+  {
+    id: "source",
+    name: "envk-source (envkey-source)",
+    description:
+      "Runtime secret fetcher for shell commands, CI, and wrappers. It talks to the API directly with an envkey and decrypts locally.",
+    installUrl: "https://env-k.dev/source/install.sh",
+    installCommand: "curl -fsSL https://env-k.dev/source/install.sh | bash",
+    platforms: [
+      { os: "Linux", arch: "x86_64 (amd64)", artifacts: [artifact("envk-source_{version}_linux_amd64.tar.gz", ".minisig")] },
+      { os: "Linux", arch: "arm64 (aarch64)", artifacts: [artifact("envk-source_{version}_linux_arm64.tar.gz", ".minisig")] },
+      { os: "macOS", arch: "Intel (amd64)", artifacts: [artifact("envk-source_{version}_darwin_amd64.tar.gz", ".minisig")] },
+      { os: "macOS", arch: "Apple Silicon (arm64)", artifacts: [artifact("envk-source_{version}_darwin_arm64.tar.gz", ".minisig")] },
+      { os: "Windows", arch: "x86_64 (amd64)", artifacts: [artifact("envk-source_{version}_windows_amd64.tar.gz", ".minisig")] },
+    ],
+  },
+  {
+    id: "server",
+    name: "Server (envk-server)",
+    description:
+      "Self-hosted API server: HTTP + WebSocket + MySQL. The binary also serves the web UI bundle at `/ui/` when given `-ui-dist`.",
+    installUrl: "https://env-k.dev/server/install.sh",
+    installCommand: "curl -fsSL https://env-k.dev/server/install.sh | bash",
+    note: "Installs to /opt/envk-server. Configure MySQL and SMTP before running migrations; see the server install guide.",
+    platforms: [
+      { os: "Linux", arch: "x86_64 (amd64)", artifacts: [artifact("envk-server_{version}_linux_amd64.tar.gz", ".minisig")] },
+      { os: "Linux", arch: "arm64 (aarch64)", artifacts: [artifact("envk-server_{version}_linux_arm64.tar.gz", ".minisig")] },
+      { os: "macOS", arch: "Intel (amd64)", artifacts: [artifact("envk-server_{version}_darwin_amd64.tar.gz", ".minisig")] },
+      { os: "macOS", arch: "Apple Silicon (arm64)", artifacts: [artifact("envk-server_{version}_darwin_arm64.tar.gz", ".minisig")] },
+      { os: "Windows", arch: "x86_64 (amd64)", artifacts: [artifact("envk-server_{version}_windows_amd64.tar.gz", ".minisig")] },
+    ],
+    extra: [
+      {
+        label: "Docker / Compose",
+        href: "https://env-k.dev/docker/build.sh",
+        text: "curl -fsSL https://env-k.dev/docker/build.sh | bash -s -- server",
+      },
+      {
+        label: "Docker pull bundle",
+        href: "https://env-k.dev/docker/envk-docker_latest.tar.gz",
+        text: "Dockerfiles, compose.yaml, and public keys",
+      },
+    ],
+  },
+  {
+    id: "web-ui",
+    name: "Web UI",
+    description:
+      "Static management console served by the API server at `/ui/` or hosted on any static host. Pair it with a local core process.",
+    installUrl: "https://env-k.dev/web-ui/install.sh",
+    installCommand: "curl -fsSL https://env-k.dev/web-ui/install.sh | bash",
+    platforms: [
+      {
+        os: "Any OS",
+        arch: "Static bundle",
+        artifacts: [artifact("envk-web-ui_{version}.tar.gz", ".minisig")],
+      },
+    ],
+  },
+  {
+    id: "desktop",
+    name: "Desktop app (envk)",
+    description:
+      "Optional Tauri wrapper around the same UI. It starts the local core process and installs the CLI and envk-source sidecars on first launch.",
+    note: "macOS and Windows bundles are currently unsigned; Linux packages and updater archives carry updater signatures.",
+    platforms: [
+      {
+        os: "Linux",
+        arch: "x86_64 (amd64)",
+        artifacts: [
+          artifact("envk_{version}_amd64.AppImage", ".sig"),
+          artifact("envk_{version}_amd64.deb", ".sig"),
+        ],
+      },
+      {
+        os: "macOS",
+        arch: "Intel (x86_64)",
+        artifacts: [
+          artifact("envk_{version}_x64.dmg"),
+          artifact("envk.app.tar.gz", ".sig"),
+        ],
+      },
+      {
+        os: "Windows",
+        arch: "x86_64",
+        artifacts: [artifact("envk_{version}_x64-setup.exe", ".sig")],
+      },
+      {
+        os: "All",
+        arch: "Auto-update feed",
+        artifacts: [artifact("latest.json")],
+      },
+    ],
+  },
+];
+
+const assetTemplate = (value: string) => value.replaceAll("{version}", "…");
+---
+
+<div class="downloads">
+  {
+    components.map((component) => (
+      <section class="download-component" id={component.id}>
+        <div class="download-heading">
+          <h2>{component.name}</h2>
+          <p class="download-version">
+            Latest: <code data-release-version={component.id}>latest</code>
+          </p>
+        </div>
+        <p>{component.description}</p>
+        {component.installUrl && (
+          <div class="download-install">
+            <p>
+              One-line install: <a href={component.installUrl}>{component.installUrl}</a>
+            </p>
+            <pre><code>{component.installCommand}</code></pre>
+          </div>
+        )}
+        {component.note && <p class="download-note">{component.note}</p>}
+        <table>
+          <thead>
+            <tr>
+              <th>OS</th>
+              <th>Architecture</th>
+              <th>Artifact</th>
+              <th>Signature</th>
+            </tr>
+          </thead>
+          {component.platforms.map((platform) => (
+            <tbody>
+              {platform.artifacts.map((item, index) => (
+                <tr>
+                  {index === 0 && (
+                    <>
+                      <td rowspan={platform.artifacts.length}>{platform.os}</td>
+                      <td rowspan={platform.artifacts.length}>{platform.arch}</td>
+                    </>
+                  )}
+                  <td>
+                    <a
+                      href="https://github.com/adebisi-fa/env-k/releases"
+                      data-release-component={component.id}
+                      data-release-asset={item.asset}
+                    >
+                      <code data-release-asset-label="true">{assetTemplate(item.asset)}</code>
+                    </a>
+                  </td>
+                  <td>
+                    {item.sig ? (
+                      <a
+                        href="https://github.com/adebisi-fa/env-k/releases"
+                        data-release-component={component.id}
+                        data-release-asset={item.asset + item.sig}
+                      >
+                        <code data-release-asset-label="true">{assetTemplate(item.asset + item.sig)}</code>
+                      </a>
+                    ) : (
+                      <span class="download-muted">—</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          ))}
+        </table>
+        {component.extra && (
+          <ul class="download-extra">
+            {component.extra.map((link) => (
+              <li>
+                <a href={link.href}>{link.label}</a> — <code>{link.text}</code>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    ))
+  }
+</div>
+
+<style>
+  .downloads {
+    display: grid;
+    gap: 2.5rem;
+    margin-top: 1.5rem;
+  }
+  .download-component {
+    border: 1px solid var(--sl-color-hairline-light);
+    border-radius: var(--envk-radius);
+    padding: 1.25rem 1.4rem;
+    background: var(--sl-color-bg-sidebar);
+  }
+  .download-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+  .download-heading h2 {
+    margin: 0;
+  }
+  .download-version {
+    margin: 0;
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-sm);
+  }
+  .download-install p {
+    margin-bottom: 0.4rem;
+  }
+  .download-install pre {
+    margin: 0 0 0.75rem;
+  }
+  .download-note {
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-sm);
+  }
+  table {
+    margin-top: 0.75rem;
+  }
+  .download-muted {
+    color: var(--sl-color-gray-4);
+  }
+  .download-extra {
+    margin-top: 0.75rem;
+  }
+</style>
+
+<script is:inline>
+  (() => {
+    const versionNodes = Array.from(document.querySelectorAll("[data-release-version]"));
+    const names = Array.from(
+      new Set(versionNodes.map((node) => node.getAttribute("data-release-version")).filter(Boolean))
+    );
+    const versions = {};
+    const cleanVersion = (value) => (/^[0-9A-Za-z.+-]+$/.test(value) ? value : "");
+
+    const applyVersions = () => {
+      document
+        .querySelectorAll("a[data-release-component][data-release-asset]")
+        .forEach((link) => {
+          const component = link.getAttribute("data-release-component");
+          const version = versions[component];
+          if (!version) return;
+          const template = link.getAttribute("data-release-asset");
+          if (!template) return;
+          const asset = template.replaceAll("{version}", version);
+          link.setAttribute(
+            "href",
+            `https://github.com/adebisi-fa/env-k/releases/download/${component}-v${version}/${asset}`
+          );
+          const label = link.querySelector("[data-release-asset-label]");
+          if (label) label.textContent = asset;
+        });
+    };
+
+    Promise.all(
+      names.map(async (name) => {
+        try {
+          const response = await fetch(`/${name}/version.txt`, { cache: "no-cache" });
+          if (!response.ok) return;
+          const version = cleanVersion((await response.text()).trim());
+          if (!version) return;
+          versions[name] = version;
+          versionNodes
+            .filter((node) => node.getAttribute("data-release-version") === name)
+            .forEach((node) => (node.textContent = version));
+        } catch {
+          // Keep the release-page fallback link.
+        }
+      })
+    ).then(applyVersions);
+  })();
+</script>
