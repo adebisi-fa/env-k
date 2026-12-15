@@ -416,19 +416,9 @@ func (s *stateStore) acceptKeyable(flow keyableFlow, clientID string, payload ma
 	}
 	_, _, _, deviceID, _ := s.authIDs(accountID)
 	if deviceID != "" {
-		// Verify the response root against the new device's key, then store
-		// it (the load-time root is only a hint; this is the accepted chain).
-		deviceRaw := asMap(s.graph(accountID)[deviceID])
-		if deviceRaw == nil {
-			s.restoreAccount(accountID, snap)
-			return fail(errors.New("invite verification failed"))
-		}
-		trustedRoot, err := decodeSignedTrustedRoot(res["signedTrustedRoot"], deviceRaw["pubkey"])
-		if err != nil {
-			s.restoreAccount(accountID, snap)
-			return fail(errors.New("invite verification failed"))
-		}
-		s.accountStates[accountID]["trustedRoot"] = trustedRoot
+		// The trustedRoot loaded and verified from LOAD_* is retained by
+		// applyNewAccount. Verify the new device's keyable chain against it
+		// (the session response does not carry signedTrustedRoot, matching TS).
 		if err := s.verifyOrgKeyable(accountID, deviceID); err != nil {
 			s.restoreAccount(accountID, snap)
 			return fail(err)

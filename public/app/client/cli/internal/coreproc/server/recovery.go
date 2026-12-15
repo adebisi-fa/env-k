@@ -379,19 +379,9 @@ func (s *stateStore) redeemRecoveryKey(accountID, clientID string, payload map[s
 	}
 	_, _, _, deviceID, _ := s.authIDs(resolvedAccountID)
 	if deviceID != "" {
-		// Verify the response root against the new device's key, then store
-		// it (the load-time root is only a hint; this is the redeemed chain).
-		deviceRaw := asMap(s.graph(resolvedAccountID)[deviceID])
-		if deviceRaw == nil {
-			s.restoreAccount(resolvedAccountID, snap)
-			return fail(errors.New("recovery key verification failed"))
-		}
-		trustedRoot, err := decodeSignedTrustedRoot(res["signedTrustedRoot"], deviceRaw["pubkey"])
-		if err != nil {
-			s.restoreAccount(resolvedAccountID, snap)
-			return fail(errors.New("recovery key verification failed"))
-		}
-		s.accountStates[resolvedAccountID]["trustedRoot"] = trustedRoot
+		// The trustedRoot loaded and verified from LOAD_RECOVERY_KEY is
+		// retained by applyNewAccount. Verify the replacement device's chain
+		// against it (session responses do not carry signedTrustedRoot, TS).
 		if err := s.verifyOrgKeyable(resolvedAccountID, deviceID); err != nil {
 			s.restoreAccount(resolvedAccountID, snap)
 			return fail(err)

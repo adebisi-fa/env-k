@@ -174,8 +174,7 @@ func keyableLifecycleFixture(t *testing.T, flow keyableFlow) (*testFixture, stri
 		return map[string]any{
 			"token": "tok", "userId": "user-2", "orgId": "org-2", "deviceId": "device-2",
 			"graph": acceptGraph, "graphUpdatedAt": 2, "timestamp": 20,
-			"signedTrustedRoot": device["signedTrustedRoot"],
-			"hostType":          "cloud", "email": "invitee@test", "provider": "email",
+			"hostType": "cloud", "email": "invitee@test", "provider": "email",
 			"uid": "invitee@test", "firstName": "I", "lastName": "Two",
 		}
 	}
@@ -342,16 +341,11 @@ func TestAcceptInviteVerificationFailureRollsBack(t *testing.T) {
 	f.api.actionHook = func(actionType string, payload any) map[string]any {
 		res := orig(actionType, payload)
 		if actionType == inviteFlow.apiAccept && res != nil {
-			wrongPubkey, wrongPrivkey, err := crypto.GenerateKeypair()
+			wrongPubkey, _, err := crypto.GenerateKeypair()
 			if err != nil {
 				t.Fatal(err)
 			}
-			_ = wrongPubkey
-			signed, err := crypto.SignJsonTS(f.trusted, wrongPrivkey)
-			if err != nil {
-				t.Fatal(err)
-			}
-			res["signedTrustedRoot"] = map[string]any{"data": signed.Data}
+			asMap(asMap(res["graph"])["device-2"])["pubkey"] = rawPubkeyForTest(t, wrongPubkey)
 		}
 		return res
 	}
@@ -569,8 +563,7 @@ func TestLoadAndRedeemRecoveryKey(t *testing.T) {
 		return map[string]any{
 			"token": "rtok", "userId": "user-3", "orgId": "org-3", "deviceId": "device-r2",
 			"graph": acceptGraph, "graphUpdatedAt": 2, "timestamp": 20,
-			"signedTrustedRoot": device["signedTrustedRoot"],
-			"hostType":          "cloud", "email": "recover@test", "provider": "email",
+			"hostType": "cloud", "email": "recover@test", "provider": "email",
 			"uid": "recover@test",
 		}
 	}
