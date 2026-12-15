@@ -291,7 +291,9 @@ func (s *stateStore) loadKeyable(flow keyableFlow, clientID string, payload map[
 	if err != nil {
 		return fail(errors.New("invite verification failed"))
 	}
-	envs, changesets, err := decryptEnvsResponseWithGraph(s, graph, res, privkey, false)
+	// LOAD_INVITE / LOAD_DEVICE_GRANT only decrypts env keys; blobs are
+	// fetched separately after the device exists (TS passes keysOnly=true).
+	envs, changesets, err := decryptEnvsResponseWithGraph(s, graph, res, privkey, true)
 	if err != nil {
 		return fail(err)
 	}

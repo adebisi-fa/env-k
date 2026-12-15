@@ -234,7 +234,9 @@ func (s *stateStore) loadRecoveryKey(accountID, clientID string, payload map[str
 	if err != nil {
 		return fail(errors.New("recovery key verification failed"))
 	}
-	envs, changesets, err := decryptEnvsResponseWithGraph(s, graph, res, privkey, false)
+	// LOAD_RECOVERY_KEY decrypts env keys only; blobs are fetched after
+	// redemption (TS passes keysOnly=true).
+	envs, changesets, err := decryptEnvsResponseWithGraph(s, graph, res, privkey, true)
 	if err != nil {
 		return fail(err)
 	}

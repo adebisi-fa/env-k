@@ -187,6 +187,25 @@ func keyableLifecycleFixture(t *testing.T, flow keyableFlow) (*testFixture, stri
 	return f, identityHash, emailToken, invitePrivkey, loadResponse
 }
 
+func TestLoadInviteAcceptsKeysOnlyResponse(t *testing.T) {
+	f, identityHash, emailToken, _, loadResponse := inviteLifecycleFixture(t)
+	envs := asMap(loadResponse["envs"])
+	delete(envs, "blobs")
+	changesets := asMap(loadResponse["changesets"])
+	delete(changesets, "blobs")
+	f.api.proxy = loadResponse
+
+	if _, err := f.store.loadKeyable(inviteFlow, "c1", map[string]any{
+		"encryptionToken": identityHash + "_" + testEncryptionKey,
+		"emailToken":      emailToken,
+	}, nil, f.api); err != nil {
+		t.Fatalf("keys-only invite load must not require blobs: %v", err)
+	}
+	if asString(f.store.envEntry("user-2", envComposite(testEnvID, "env"))["key"]) == "" {
+		t.Fatal("keys-only invite load must retain the decrypted env key")
+	}
+}
+
 func TestLoadAndAcceptInvite(t *testing.T) {
 	f, identityHash, emailToken, invitePrivkey, _ := inviteLifecycleFixture(t)
 	encryptionToken := identityHash + "_" + testEncryptionKey
