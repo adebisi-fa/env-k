@@ -12,36 +12,67 @@ import (
 // Build it from an active graph (no soft-deleted objects) — GetOrgGraph already
 // returns one, and the TS computes these indexes from the deleted-filtered graph.
 type Ctx struct {
-	G               map[string]*db.Object
-	AppUserGrants   map[string]*db.Object // userId|appId
-	AppBlocks       map[string]*db.Object // appId|blockId
-	EnvsByParent    map[string][]*db.Object
-	AppRoles        map[string]rbac.AppRole
-	OrgRoles        map[string]rbac.OrgRole
-	AppRoleEnvRoles map[string]*db.Object // appRoleId|envRoleId
-	blocks          []*db.Object
+	G                          map[string]*db.Object
+	AppUserGrants              map[string]*db.Object // userId|appId
+	AppBlocks                  map[string]*db.Object // appId|blockId
+	EnvsByParent               map[string][]*db.Object
+	AppRoles                   map[string]rbac.AppRole
+	OrgRoles                   map[string]rbac.OrgRole
+	AppRoleEnvRoles            map[string]*db.Object // appRoleId|envRoleId
+	GroupMembershipsByObjectID map[string][]*db.Object
+	AppUserGroups              map[string]*db.Object // appId|userGroupId
+	AppGroupUserGroups         map[string]*db.Object // appGroupId|userGroupId
+	AppGroupUsers              map[string]*db.Object // appGroupId|userId
+	AppBlockGroups             map[string]*db.Object // appId|blockGroupId
+	AppGroupBlocks             map[string]*db.Object // appGroupId|blockId
+	AppGroupBlockGroups        map[string]*db.Object // appGroupId|blockGroupId
+	blocks                     []*db.Object
 }
 
 func NewCtx(g map[string]*db.Object) *Ctx {
 	c := &Ctx{
-		G:               g,
-		AppUserGrants:   map[string]*db.Object{},
-		AppBlocks:       map[string]*db.Object{},
-		EnvsByParent:    map[string][]*db.Object{},
-		AppRoles:        map[string]rbac.AppRole{},
-		OrgRoles:        map[string]rbac.OrgRole{},
-		AppRoleEnvRoles: map[string]*db.Object{},
+		G:                          g,
+		AppUserGrants:              map[string]*db.Object{},
+		AppBlocks:                  map[string]*db.Object{},
+		EnvsByParent:               map[string][]*db.Object{},
+		AppRoles:                   map[string]rbac.AppRole{},
+		OrgRoles:                   map[string]rbac.OrgRole{},
+		AppRoleEnvRoles:            map[string]*db.Object{},
+		GroupMembershipsByObjectID: map[string][]*db.Object{},
+		AppUserGroups:              map[string]*db.Object{},
+		AppGroupUserGroups:         map[string]*db.Object{},
+		AppGroupUsers:              map[string]*db.Object{},
+		AppBlockGroups:             map[string]*db.Object{},
+		AppGroupBlocks:             map[string]*db.Object{},
+		AppGroupBlockGroups:        map[string]*db.Object{},
+	}
+	putActive := func(m map[string]*db.Object, key string, o *db.Object) {
+		if existing := m[key]; existing == nil || (isDeleted(existing) && !isDeleted(o)) {
+			m[key] = o
+		}
 	}
 	for _, o := range g {
 		switch bodyStr(o, "type") {
 		case "appUserGrant":
 			key := bodyStr(o, "userId") + "|" + bodyStr(o, "appId")
-			if existing := c.AppUserGrants[key]; existing == nil ||
-				(isDeleted(existing) && !isDeleted(o)) {
-				c.AppUserGrants[key] = o
-			}
+			putActive(c.AppUserGrants, key, o)
 		case "appBlock":
-			c.AppBlocks[bodyStr(o, "appId")+"|"+bodyStr(o, "blockId")] = o
+			putActive(c.AppBlocks, bodyStr(o, "appId")+"|"+bodyStr(o, "blockId"), o)
+		case "groupMembership":
+			objectID := bodyStr(o, "objectId")
+			c.GroupMembershipsByObjectID[objectID] = append(c.GroupMembershipsByObjectID[objectID], o)
+		case "appUserGroup":
+			putActive(c.AppUserGroups, bodyStr(o, "appId")+"|"+bodyStr(o, "userGroupId"), o)
+		case "appGroupUserGroup":
+			putActive(c.AppGroupUserGroups, bodyStr(o, "appGroupId")+"|"+bodyStr(o, "userGroupId"), o)
+		case "appGroupUser":
+			putActive(c.AppGroupUsers, bodyStr(o, "appGroupId")+"|"+bodyStr(o, "userId"), o)
+		case "appBlockGroup":
+			putActive(c.AppBlockGroups, bodyStr(o, "appId")+"|"+bodyStr(o, "blockGroupId"), o)
+		case "appGroupBlock":
+			putActive(c.AppGroupBlocks, bodyStr(o, "appGroupId")+"|"+bodyStr(o, "blockId"), o)
+		case "appGroupBlockGroup":
+			putActive(c.AppGroupBlockGroups, bodyStr(o, "appGroupId")+"|"+bodyStr(o, "blockGroupId"), o)
 		case "environment":
 			c.EnvsByParent[bodyStr(o, "envParentId")] = append(c.EnvsByParent[bodyStr(o, "envParentId")], o)
 		case "appRole":

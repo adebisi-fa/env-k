@@ -12,6 +12,34 @@ import (
 	"github.com/envkey/envkey/public/app/server/internal/uid"
 )
 
+// userKeyDiff mirrors handler.ts's getCurrentEncryptedKeys set-diff for the
+// action's affected users: hard-delete user-device key rows they lost.
+func userKeyDiff(c *api.Context, g map[string]*db.Object, userIDs []string) db.ObjectTransactionItems {
+	if c.Prev == nil || c.OrgID() == "" || len(userIDs) == 0 {
+		return db.ObjectTransactionItems{}
+	}
+	before := blob.CurrentKeys(c.Prev, c.OrgID(), userIDs, c.Now)
+	after := blob.CurrentKeys(g, c.OrgID(), userIDs, c.Now)
+	return blob.DiffKeys(c.OrgID(), before, after)
+}
+
+func allUserIDs(graphs ...map[string]*db.Object) []string {
+	ids := map[string]bool{}
+	for _, g := range graphs {
+		byType := graph.GraphTypes(g)
+		for _, list := range [][]*db.Object{byType["orgUsers"], byType["cliUsers"]} {
+			for _, u := range list {
+				ids[bodyStr(u, "id")] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(ids))
+	for id := range ids {
+		out = append(out, id)
+	}
+	return out
+}
+
 // includedAppRole checks an appRole is included on the app.
 func includedAppRole(g map[string]*db.Object, appID, appRoleID string) bool {
 	for _, r := range graph.GraphTypes(g)["includedAppRoles"] {
@@ -125,6 +153,7 @@ var GrantAppAccess = graphaction.Handler{
 		}
 		graph.Put(g, graphkey.AppUserGrant(c.OrgID(), p.AppId, p.UserId, id), body, now)
 		res.HandlerContext = map[string]any{"type": "GRANT_APP_ACCESS", "createdId": id}
+		res.Items = db.Merge(res.Items, userKeyDiff(c, g, []string{p.UserId}))
 
 		// the client pre-encrypts the shared envs for the grantee's devices
 		if p.Keys != nil && len(p.Keys.Users) > 0 {
@@ -282,6 +311,7 @@ var RemoveAppAccess = graphaction.Handler{
 					db.Scope{Pkey: pkey, Scope: "changeset|" + ep})
 			}
 		}
+		res.Items = db.Merge(res.Items, userKeyDiff(c, g, []string{targetUserID}))
 		return res, nil
 	},
 }

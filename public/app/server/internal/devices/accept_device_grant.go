@@ -183,8 +183,8 @@ var AcceptDeviceGrant = graphaction.Handler{
 			"createdAt": now,
 			"updatedAt": now,
 		}
-		// ponytail: the TS also queues hardDeleteEncryptedKeyParams for the
-		// grant's key material; the encrypted-key delete branch is unported.
+		res.Items.HardDeleteScopes = append(res.Items.HardDeleteScopes,
+			db.Scope{Pkey: blob.UserEncryptedKeyPkey(orgID, c.UserID(), grantID), PkeyPrefix: true})
 		for _, k := range []string{"provider", "uid", "externalAuthProviderId"} {
 			if v, ok := grant.Body[k]; ok {
 				authTokenBody[k] = v

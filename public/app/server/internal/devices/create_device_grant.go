@@ -64,9 +64,10 @@ var CreateDeviceGrant = graphaction.Handler{
 		for _, dg := range graph.ExpiredDeviceGrantsByGrantee(g, now)[granteeID] {
 			expiredIDs = append(expiredIDs, dg.Body["id"].(string))
 		}
-		// ponytail: the TS also queues hardDeleteEncryptedKeyParams for the
-		// replaced grants; the encrypted-key delete branch is unported, so those
-		// rows linger until it lands. Port with the encrypted-key cluster.
+		for _, id := range expiredIDs {
+			res.Items.HardDeleteScopes = append(res.Items.HardDeleteScopes,
+				db.Scope{Pkey: blob.UserEncryptedKeyPkey(orgID, granteeID, id), PkeyPrefix: true})
+		}
 		graph.DeleteGraphObjects(g, expiredIDs, now)
 
 		token, err := crypto.SecureRandomAlphanumeric(22)

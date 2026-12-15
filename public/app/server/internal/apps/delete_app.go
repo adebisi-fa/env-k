@@ -10,11 +10,8 @@ import (
 )
 
 // DeleteApp handles DELETE_APP: soft-deletes the app and every association it
-// owns, and hard-deletes its encrypted keys/blobs.
-//
-// ponytail: the encryptedKeysScope set-diff (cross-user key cleanup for
-// connected blocks) is deferred; the app's own env/changeset rows are deleted
-// by the scopes below. Add the set-diff when a delete spans connected blocks.
+// owns, and hard-deletes its encrypted keys/blobs plus keys users lose through
+// connected blocks.
 var DeleteApp = graphaction.Handler{
 	Authorize: func(c *api.Context, payload json.RawMessage, g map[string]*db.Object) error {
 		var p struct {
@@ -83,6 +80,7 @@ var DeleteApp = graphaction.Handler{
 			{Pkey: "encryptedKeys|" + orgID, PkeyPrefix: true, Scope: "env|" + p.Id},
 			{Pkey: "encryptedKeys|" + orgID, PkeyPrefix: true, Scope: "changeset|" + p.Id},
 		}
+		res.Items = db.Merge(res.Items, userKeyDiff(c, g, allUserIDs(c.Prev, g)))
 		return res, nil
 	},
 }

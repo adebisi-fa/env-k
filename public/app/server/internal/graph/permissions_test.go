@@ -159,6 +159,43 @@ func TestEnvironmentPermissions(t *testing.T) {
 	}
 }
 
+func TestGroupAppRoleAndBlockConnections(t *testing.T) {
+	g := map[string]*db.Object{
+		"basicRole": o(map[string]any{"type": "orgRole", "id": "basicRole", "isDefault": true, "defaultName": "Basic User"}),
+		"devRole": o(map[string]any{"type": "appRole", "id": "devRole", "isDefault": true,
+			"defaultName": "Developer", "permissions": []any{"app_read", "app_manage_blocks"}}),
+		"appA":     o(map[string]any{"type": "app", "id": "appA"}),
+		"blockB":   o(map[string]any{"type": "block", "id": "blockB"}),
+		"appGrp":   o(map[string]any{"type": "group", "id": "appGrp", "objectType": "app"}),
+		"userGrp":  o(map[string]any{"type": "group", "id": "userGrp", "objectType": "orgUser"}),
+		"blockGrp": o(map[string]any{"type": "group", "id": "blockGrp", "objectType": "block"}),
+		"mApp": o(map[string]any{"type": "groupMembership", "id": "mApp",
+			"groupId": "appGrp", "objectId": "appA"}),
+		"mUser": o(map[string]any{"type": "groupMembership", "id": "mUser",
+			"groupId": "userGrp", "objectId": "basic"}),
+		"mBlock": o(map[string]any{"type": "groupMembership", "id": "mBlock",
+			"groupId": "blockGrp", "objectId": "blockB"}),
+		"aug": o(map[string]any{"type": "appGroupUserGroup", "id": "aug",
+			"appGroupId": "appGrp", "userGroupId": "userGrp", "appRoleId": "devRole"}),
+		"abg": o(map[string]any{"type": "appGroupBlockGroup", "id": "abg",
+			"appGroupId": "appGrp", "blockGroupId": "blockGrp"}),
+		"basic": o(map[string]any{"type": "orgUser", "id": "basic", "orgRoleId": "basicRole"}),
+	}
+	c := NewCtx(g)
+	if got := bodyStr(c.AppRoleForUser("appA", "basic"), "id"); got != "devRole" {
+		t.Fatalf("group app role = %q, want devRole", got)
+	}
+	if got := ids(c.ConnectedBlocksForApp("appA")); len(got) != 1 || got[0] != "blockB" {
+		t.Fatalf("connected blocks = %v, want blockB", got)
+	}
+	if got := ids(c.ConnectedAppsForBlock("blockB")); len(got) != 1 || got[0] != "appA" {
+		t.Fatalf("connected apps = %v, want appA", got)
+	}
+	if perms := c.EnvParentPermissions("blockB", "basic"); !perms["app_read"] {
+		t.Fatalf("basic block permissions via groups = %v", perms)
+	}
+}
+
 func TestPermittedBlocksForUser(t *testing.T) {
 	c := graphFixture()
 	if got := ids(c.PermittedBlocksForUser("owner")); len(got) != 2 {
