@@ -9,7 +9,7 @@ type DownloadComponent = {
   installCommand?: string;
   note?: string;
   platforms: Platform[];
-  extra?: { label: string; href: string; text: string }[];
+  extra?: { label: string; href: string; text: string; copyCommand?: boolean }[];
 };
 
 const artifact = (asset: string, sig?: string): Artifact => ({ asset, sig });
@@ -64,6 +64,7 @@ const components: DownloadComponent[] = [
         label: "Docker / Compose",
         href: "https://env-k.dev/docker/build.sh",
         text: "curl -fsSL https://env-k.dev/docker/build.sh | bash -s -- server",
+        copyCommand: true,
       },
       {
         label: "Docker pull bundle",
@@ -143,7 +144,17 @@ const assetTemplate = (value: string) => value.replaceAll("{version}", "…");
             <p>
               One-line install: <a href={component.installUrl}>{component.installUrl}</a>
             </p>
-            <pre><code>{component.installCommand}</code></pre>
+            <div class="download-command" data-copy-scope>
+              <pre><code data-copy-text>{component.installCommand}</code></pre>
+              <button
+                type="button"
+                class="download-copy"
+                data-copy-command
+                aria-label={`Copy ${component.name} install command`}
+              >
+                Copy
+              </button>
+            </div>
           </div>
         )}
         {component.note && <p class="download-note">{component.note}</p>}
@@ -184,7 +195,22 @@ const assetTemplate = (value: string) => value.replaceAll("{version}", "…");
           <ul class="download-extra">
             {component.extra.map((link) => (
               <li>
-                <a href={link.href}>{link.label}</a> — <code>{link.text}</code>
+                <a href={link.href}>{link.label}</a> —{" "}
+                {link.copyCommand ? (
+                  <span class="download-command download-inline-command" data-copy-scope>
+                    <code data-copy-text>{link.text}</code>
+                    <button
+                      type="button"
+                      class="download-copy"
+                      data-copy-command
+                      aria-label={`Copy ${link.label} command`}
+                    >
+                      Copy
+                    </button>
+                  </span>
+                ) : (
+                  <code>{link.text}</code>
+                )}
               </li>
             ))}
           </ul>
@@ -228,8 +254,46 @@ const assetTemplate = (value: string) => value.replaceAll("{version}", "…");
   .download-install p {
     margin-bottom: 0.4rem;
   }
-  .download-install pre {
+  .download-command {
+    display: flex;
+    align-items: stretch;
+    gap: 0.5rem;
     margin: 0 0 0.75rem;
+    min-width: 0;
+  }
+  .download-command pre {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow-x: auto;
+  }
+  .download-copy {
+    flex: none;
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 0.4rem;
+    background: var(--sl-color-bg);
+    color: var(--sl-color-gray-2);
+    padding: 0 0.7rem;
+    font: inherit;
+    font-size: var(--sl-text-xs);
+    cursor: pointer;
+  }
+  .download-copy:hover {
+    border-color: var(--sl-color-accent);
+    color: var(--sl-color-accent);
+  }
+  .download-copy[data-copied="true"] {
+    border-color: var(--sl-color-accent);
+    color: var(--sl-color-accent);
+  }
+  .download-inline-command {
+    display: inline-flex;
+    align-items: center;
+    margin: 0;
+    vertical-align: middle;
+  }
+  .download-inline-command code {
+    overflow-wrap: anywhere;
   }
   .download-note {
     color: var(--sl-color-gray-3);
@@ -342,5 +406,45 @@ const assetTemplate = (value: string) => value.replaceAll("{version}", "…");
         }
       })
     ).then(applyVersions);
+
+    const copyText = async (text) => {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return;
+      }
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      const copied = document.execCommand("copy");
+      document.body.removeChild(area);
+      if (!copied) throw new Error("copy failed");
+    };
+
+    document.querySelectorAll("[data-copy-command]").forEach((button) => {
+      let resetTimer;
+      button.addEventListener("click", async () => {
+        const scope = button.closest("[data-copy-scope]");
+        const target = scope && scope.querySelector("[data-copy-text]");
+        if (!target) return;
+        const original = button.textContent;
+        try {
+          await copyText(target.textContent.trim());
+          button.textContent = "Copied";
+          button.dataset.copied = "true";
+        } catch {
+          button.textContent = "Copy failed";
+          button.dataset.copied = "true";
+        }
+        clearTimeout(resetTimer);
+        resetTimer = setTimeout(() => {
+          button.textContent = original;
+          delete button.dataset.copied;
+        }, 1600);
+      });
+    });
   })();
 </script>
