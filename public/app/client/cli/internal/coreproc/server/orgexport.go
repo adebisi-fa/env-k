@@ -133,7 +133,7 @@ func (s *stateStore) exportOrg(accountID, clientID string, payload map[string]an
 			parents[asString(obj["id"])] = true
 		}
 	}
-	if err := s.ensureEnvParentsFetched(accountID, parents, client, api); err != nil {
+	if err := s.ensureEnvParentsFetched(accountID, parents, nil, false, client, api); err != nil {
 		return fail(err)
 	}
 

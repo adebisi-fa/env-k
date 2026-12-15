@@ -118,7 +118,7 @@ func (s *stateStore) fetchEnvs(accountID string, rootPayload map[string]any, req
 		return map[string]any{"type": "notModified"}, nil
 	}
 
-	decryptedEnvs, decryptedChangesets, err := decryptEnvsResponse(s, accountID, res, privkey, truthy(rootPayload["keysOnly"]))
+	decryptedEnvs, decryptedChangesets, err := s.decryptEnvsResponse(accountID, res, privkey, truthy(rootPayload["keysOnly"]))
 	if err != nil {
 		return nil, err
 	}
@@ -164,16 +164,29 @@ func decodeEncryptedData(raw any) (*crypto.EncryptedData, error) {
 	return &crypto.EncryptedData{Data: asString(m["data"]), Nonce: asString(m["nonce"])}, nil
 }
 
-func decryptEnvsResponse(s *stateStore, accountID string, res map[string]any, privkey *crypto.Privkey, keysOnly bool) (map[string]any, map[string]any, error) {
-	return decryptEnvsResponseWithGraph(s, s.graph(accountID), res, privkey, keysOnly)
+func (s *stateStore) decryptEnvsResponse(accountID string, res map[string]any, privkey *crypto.Privkey, keysOnly bool) (map[string]any, map[string]any, error) {
+	return s.decryptEnvsResponseWithGraph(accountID, s.graph(accountID), res, privkey, keysOnly)
 }
 
-// decryptEnvsResponseWithGraph decrypts an envs/changesets response against an
-// explicit graph (LOAD_INVITE/LOAD_DEVICE_GRANT/LOAD_RECOVERY_KEY carry their
-// own graph before any account exists).
-func decryptEnvsResponseWithGraph(s *stateStore, graph map[string]any, res map[string]any, privkey *crypto.Privkey, keysOnly bool) (map[string]any, map[string]any, error) {
+// decryptEnvsResponseWithGraph decrypts an envs/changesets response against
+// the account's graph and verifies each encryptedById keyable before use, like
+// TS decryptEnvs/decryptChangesets (LOAD_* install their response graph/root
+// before decrypting).
+func (s *stateStore) decryptEnvsResponseWithGraph(accountID string, graph map[string]any, res map[string]any, privkey *crypto.Privkey, keysOnly bool) (map[string]any, map[string]any, error) {
 	envsResult := asMap(res["envs"])
 	changesetsResult := asMap(res["changesets"])
+
+	verified := map[string]bool{}
+	verifyKeyable := func(keyableID string) error {
+		if verified[keyableID] {
+			return nil
+		}
+		if err := s.verifyOrgKeyable(accountID, keyableID); err != nil {
+			return err
+		}
+		verified[keyableID] = true
+		return nil
+	}
 
 	decryptedEnvs := map[string]any{}
 	if envsResult != nil {
@@ -185,6 +198,9 @@ func decryptEnvsResponseWithGraph(s *stateStore, graph map[string]any, res map[s
 			encryptedBy := asMap(graph[encryptedByID])
 			if encryptedBy == nil {
 				return nil, nil, fmt.Errorf("encryptedById %s not found in graph", encryptedByID)
+			}
+			if err := verifyKeyable(encryptedByID); err != nil {
+				return nil, nil, fmt.Errorf("verify keyable %s: %w", encryptedByID, err)
 			}
 			encryptorPubkey, err := decodePubkey(encryptedBy["pubkey"])
 			if err != nil {
@@ -252,6 +268,9 @@ func decryptEnvsResponseWithGraph(s *stateStore, graph map[string]any, res map[s
 			encryptedBy := asMap(graph[encryptedByID])
 			if encryptedBy == nil {
 				return nil, nil, fmt.Errorf("changeset encryptedById %s not found", encryptedByID)
+			}
+			if err := verifyKeyable(encryptedByID); err != nil {
+				return nil, nil, fmt.Errorf("verify changeset keyable %s: %w", encryptedByID, err)
 			}
 			encryptorPubkey, err := decodePubkey(encryptedBy["pubkey"])
 			if err != nil {
@@ -415,10 +434,10 @@ func (s *stateStore) applyFetchedEnvs(accountID string, rootPayload map[string]a
 			changesets[envID] = map[string]any{"key": key, "changesets": old}
 		}
 	}
-	for envParentID := range fetchedParents {
-		if requestedChangesets[envParentID] && updatedChangesetParents[envParentID] {
+	for envParentID := range updatedChangesetParents {
+		if requestedChangesets[envParentID] {
 			changesetsFetchedAt[envParentID] = ts
-		} else if !requestedChangesets[envParentID] {
+		} else {
 			delete(changesetsFetchedAt, envParentID)
 		}
 	}

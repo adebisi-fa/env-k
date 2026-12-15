@@ -259,8 +259,8 @@ func (s *stateStore) generateKey(accountID, clientID string, payload map[string]
 		proposed.CurrentEncryptedKeys(scope, now, true),
 		current.CurrentEncryptedKeys(scope, now, true),
 	)
-	envs, _ := coreproc.RequiredEnvsForKeySet(proposed, toSet)
-	if err := s.ensureEnvParentsFetched(accountID, envs, client, api); err != nil {
+	envs, changesets := coreproc.RequiredEnvsForKeySet(proposed, toSet)
+	if err := s.ensureEnvParentsFetched(accountID, envs, changesets, true, client, api); err != nil {
 		return fail(err)
 	}
 	envParams, err := s.encryptedKeyParamsForKeySet(accountID, proposedRaw, proposed, toSet)

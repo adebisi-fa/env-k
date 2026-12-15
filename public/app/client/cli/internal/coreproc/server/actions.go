@@ -1123,7 +1123,7 @@ func (s *stateStore) upgradeSessionCrypto(accountID string, client any, api apiP
 	if len(envIDs) == 0 {
 		return nil
 	}
-	if err := s.ensureEnvParentsFetched(accountID, parents, client, api); err != nil {
+	if err := s.ensureEnvParentsFetched(accountID, parents, nil, false, client, api); err != nil {
 		return err
 	}
 	ids := make([]any, len(envIDs))

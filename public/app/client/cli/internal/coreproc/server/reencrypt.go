@@ -476,7 +476,7 @@ func (s *stateStore) reencryptEnvs(accountID, clientID string, payload map[strin
 			parents[split2(id, "|")[0]] = true
 		}
 	}
-	if err := s.ensureEnvParentsFetched(accountID, parents, client, api); err != nil {
+	if err := s.ensureEnvParentsFetched(accountID, parents, parents, false, client, api); err != nil {
 		return fail(err)
 	}
 

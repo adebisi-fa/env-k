@@ -97,7 +97,7 @@ func (s *stateStore) createCliUser(accountID, clientID string, payload map[strin
 	}
 
 	// TS wraps for the unsigned pubkey (same keys as the signed one).
-	envParams, err := s.encryptedKeyParamsForDeviceOrInviteeWith(accountID, info.privkey, rawUnsigned, "", &access, client, api)
+	envParams, err := s.encryptedKeyParamsForDeviceOrInviteeWith(accountID, info.privkey, rawUnsigned, "", &access, client, api, true)
 	if err != nil {
 		return fail(err)
 	}

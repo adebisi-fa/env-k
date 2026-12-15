@@ -172,6 +172,7 @@ func (s *stateStore) loadRecoveryKey(accountID, clientID string, payload map[str
 		delete(c, key)
 	}
 	delete(c, "loadRecoveryKeyError")
+	resolvedAccountID := ""
 	end := func() { delete(c, "isLoadingRecoveryKey") }
 	fail := func(err error) (any, error) {
 		c["loadRecoveryKeyError"] = clientError(err)
@@ -180,6 +181,9 @@ func (s *stateStore) loadRecoveryKey(accountID, clientID string, payload map[str
 			delete(c, key)
 		}
 		s.clearRecoveryTrustState(accountID)
+		if resolvedAccountID != "" && resolvedAccountID != accountID {
+			s.clearRecoveryTrustState(resolvedAccountID)
+		}
 		end()
 		return nil, err
 	}
@@ -209,7 +213,7 @@ func (s *stateStore) loadRecoveryKey(accountID, clientID string, payload map[str
 	if recoveryKey == nil || graph == nil {
 		return fail(errors.New("invalid load response"))
 	}
-	resolvedAccountID := asString(recoveryKey["userId"])
+	resolvedAccountID = asString(recoveryKey["userId"])
 	c["loadedRecoveryKey"] = recoveryKey
 	if orgID := asString(res["orgId"]); orgID != "" {
 		c["loadedRecoveryKeyOrgId"] = orgID
@@ -235,17 +239,17 @@ func (s *stateStore) loadRecoveryKey(accountID, clientID string, payload map[str
 		return fail(errors.New("recovery key verification failed"))
 	}
 	// LOAD_RECOVERY_KEY decrypts env keys only; blobs are fetched after
-	// redemption (TS passes keysOnly=true).
-	envs, changesets, err := decryptEnvsResponseWithGraph(s, graph, res, privkey, true)
-	if err != nil {
-		return fail(err)
-	}
-	// Commit account state only after every integrity/decryption check passed.
+	// redemption (TS passes keysOnly=true). Install graph/root first so
+	// decryptEnvs verifies encryptedById keyables.
 	acct := s.ensureAccount(resolvedAccountID)
 	acct["graph"] = res["graph"]
 	acct["graphUpdatedAt"] = res["graphUpdatedAt"]
 	acct["signedTrustedRoot"] = res["signedTrustedRoot"]
 	acct["trustedRoot"] = trustedRoot
+	envs, changesets, err := s.decryptEnvsResponse(resolvedAccountID, res, privkey, true)
+	if err != nil {
+		return fail(err)
+	}
 	acct["envs"] = envs
 	acct["changesets"] = changesets
 
@@ -345,7 +349,7 @@ func (s *stateStore) redeemRecoveryKey(accountID, clientID string, payload map[s
 	if err != nil {
 		return fail(err)
 	}
-	envParams, err := s.encryptedKeyParamsForDeviceOrInviteeWith(resolvedAccountID, privkey, signedPubkeyRaw, resolvedAccountID, nil, client, api)
+	envParams, err := s.encryptedKeyParamsForDeviceOrInviteeWith(resolvedAccountID, privkey, signedPubkeyRaw, resolvedAccountID, nil, client, api, false)
 	if err != nil {
 		return fail(err)
 	}

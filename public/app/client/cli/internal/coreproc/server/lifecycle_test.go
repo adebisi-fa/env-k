@@ -206,6 +206,30 @@ func TestLoadInviteAcceptsKeysOnlyResponse(t *testing.T) {
 	}
 }
 
+func TestLoadInviteRejectsUntrustedEncryptedBy(t *testing.T) {
+	f, identityHash, emailToken, _, loadResponse := inviteLifecycleFixture(t)
+	graph := asMap(loadResponse["graph"])
+	graph["untrusted-device"] = map[string]any{
+		"type": "orgUserDevice", "id": "untrusted-device", "userId": testUserID,
+		"approvedByType": "invite", "inviteId": "missing-invite",
+		"pubkey": rawPubkeyForTest(t, f.pubkey),
+	}
+	for _, rawKey := range asMap(asMap(loadResponse["envs"])["keys"]) {
+		asMap(rawKey)["encryptedById"] = "untrusted-device"
+	}
+	f.api.proxy = loadResponse
+
+	if _, err := f.store.loadKeyable(inviteFlow, "c1", map[string]any{
+		"encryptionToken": identityHash + "_" + testEncryptionKey,
+		"emailToken":      emailToken,
+	}, nil, f.api); err == nil {
+		t.Fatal("untrusted encryptedById keyable must be rejected")
+	}
+	if acct := f.store.accountState("user-2"); acct != nil && len(asMap(acct["graph"])) != 0 {
+		t.Fatal("failed invite load must not keep the response graph")
+	}
+}
+
 func TestLoadAndAcceptInvite(t *testing.T) {
 	f, identityHash, emailToken, invitePrivkey, _ := inviteLifecycleFixture(t)
 	encryptionToken := identityHash + "_" + testEncryptionKey

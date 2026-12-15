@@ -143,16 +143,23 @@ func (s *stateStore) ensureAccessEnvsFetched(accountID, userID string, access *c
 		orgRoleID = access.OrgRoleID
 	}
 	orgPerms := graph.OrgPermissions(orgRoleID)
-	needed := map[string]bool{}
+	neededEnvs := map[string]bool{}
+	neededChangesets := map[string]bool{}
 	for _, env := range graph.Environments() {
+		if env.EnvUpdatedAt == 0 {
+			continue
+		}
 		var perms map[string]bool
 		if userID != "" {
 			perms = graph.EnvPermissions(userID, env.ID)
 		} else if access != nil {
 			perms = graph.EnvPermissionsForAccess(*access, env.ID)
 		}
-		if perms["read"] || perms["read_meta"] || perms["read_inherits"] || perms["read_history"] {
-			needed[env.EnvParentID] = true
+		if perms["read"] || perms["read_meta"] || perms["read_inherits"] {
+			neededEnvs[env.EnvParentID] = true
+		}
+		if perms["read_history"] {
+			neededChangesets[env.EnvParentID] = true
 		}
 	}
 	for _, parent := range append(graph.Apps(), graph.Blocks()...) {
@@ -165,12 +172,15 @@ func (s *stateStore) ensureAccessEnvsFetched(accountID, userID string, access *c
 		} else if access != nil {
 			parentPerms = graph.EnvParentPermissionsForAccess(*access, parent.ID)
 		}
-		if (parent.Type == coreproc.TypeBlock && orgPerms["blocks_read_all"]) ||
-			parentPerms["app_read_user_locals"] || parentPerms["app_read_user_locals_history"] {
-			needed[parent.ID] = true
+		allBlockLocals := parent.Type == coreproc.TypeBlock && orgPerms["blocks_read_all"]
+		if allBlockLocals || parentPerms["app_read_user_locals"] {
+			neededEnvs[parent.ID] = true
+		}
+		if allBlockLocals || parentPerms["app_read_user_locals_history"] {
+			neededChangesets[parent.ID] = true
 		}
 	}
-	return s.ensureEnvParentsFetched(accountID, needed, client, api)
+	return s.ensureEnvParentsFetched(accountID, neededEnvs, neededChangesets, true, client, api)
 }
 
 // encryptedKeyParamsForDeviceOrInvitee mirrors the newDevice envelope from
@@ -181,18 +191,21 @@ func (s *stateStore) encryptedKeyParamsForDeviceOrInvitee(accountID string, targ
 	if err != nil {
 		return nil, err
 	}
-	return s.encryptedKeyParamsForDeviceOrInviteeWith(accountID, privkey, targetPubkey, userID, access, client, api)
+	return s.encryptedKeyParamsForDeviceOrInviteeWith(accountID, privkey, targetPubkey, userID, access, client, api, true)
 }
 
 // encryptedKeyParamsForDeviceOrInviteeWith wraps from an explicit sender
-// privkey (accept flows seal from the new device).
-func (s *stateStore) encryptedKeyParamsForDeviceOrInviteeWith(accountID string, privkey *crypto.Privkey, targetPubkey any, userID string, access *coreproc.AccessParams, client any, api apiPoster) (map[string]any, error) {
+// privkey (accept flows seal from the new device and already loaded keys-only
+// env material in LOAD_*).
+func (s *stateStore) encryptedKeyParamsForDeviceOrInviteeWith(accountID string, privkey *crypto.Privkey, targetPubkey any, userID string, access *coreproc.AccessParams, client any, api apiPoster, ensureFetched bool) (map[string]any, error) {
 	graph, err := graphForAuthz(s.graph(accountID))
 	if err != nil {
 		return nil, err
 	}
-	if err := s.ensureAccessEnvsFetched(accountID, userID, access, client, api); err != nil {
-		return nil, err
+	if ensureFetched {
+		if err := s.ensureAccessEnvsFetched(accountID, userID, access, client, api); err != nil {
+			return nil, err
+		}
 	}
 	target, err := decodePubkey(targetPubkey)
 	if err != nil {

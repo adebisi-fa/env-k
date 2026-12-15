@@ -271,36 +271,66 @@ func (s *stateStore) bulkSubAction(accountID, uiAction string, item map[string]a
 	return bulkSubAction{}, errors.New("unsupported bulk grant action " + uiAction)
 }
 
-// envParentLoaded reports whether every environment of the parent has a
-// decrypted config key in the account state.
-func (s *stateStore) envParentLoaded(accountID, parentID string) bool {
-	for id, raw := range s.graph(accountID) {
-		env := asMap(raw)
-		if asString(env["type"]) != "environment" || asString(env["envParentId"]) != parentID {
-			continue
-		}
-		if s.envEntry(accountID, envComposite(id, "env")) == nil {
-			return false
-		}
+func (s *stateStore) envsNeedFetch(accountID, parentID string) bool {
+	acct := s.accountStates[accountID]
+	parent := asMap(s.graph(accountID)[parentID])
+	if acct == nil || parent == nil {
+		return false
 	}
-	return true // all present, or no environments to fetch
+	updatedAt, ok := numberInt(parent["envsOrLocalsUpdatedAt"])
+	if !ok || updatedAt == 0 {
+		return false
+	}
+	fetchedAt, ok := numberInt(asMap(acct["envsFetchedAt"])[parentID])
+	return !ok || fetchedAt == 0 || updatedAt > fetchedAt
 }
 
-// ensureEnvParentsFetched fetches the env parents whose config keys the
-// wrapping needs (fetchRequiredEnvs keysOnly equivalent; the full fetch also
-// populates the plaintext, which is harmless).
-func (s *stateStore) ensureEnvParentsFetched(accountID string, parents map[string]bool, client any, api apiPoster) error {
+func (s *stateStore) changesetsNeedFetch(accountID, parentID string) bool {
+	acct := s.accountStates[accountID]
+	parent := asMap(s.graph(accountID)[parentID])
+	if acct == nil || parent == nil {
+		return false
+	}
+	updatedAt, ok := numberInt(parent["envsOrLocalsUpdatedAt"])
+	if !ok || updatedAt == 0 {
+		return false
+	}
+	fetchedAt, ok := numberInt(asMap(acct["changesetsFetchedAt"])[parentID])
+	return !ok || fetchedAt == 0 || updatedAt > fetchedAt
+}
+
+// ensureEnvParentsFetched mirrors fetchRequiredEnvs: fetch only the env and/or
+// changeset keys that are required and stale, with keysOnly matching the TS
+// graph-action prepass.
+func (s *stateStore) ensureEnvParentsFetched(accountID string, envs, changesets map[string]bool, keysOnly bool, client any, api apiPoster) error {
+	parents := map[string]bool{}
+	for parentID := range envs {
+		parents[parentID] = true
+	}
+	for parentID := range changesets {
+		parents[parentID] = true
+	}
 	byParent := map[string]any{}
 	for parentID := range parents {
-		if s.envParentLoaded(accountID, parentID) {
-			continue
+		entry := map[string]any{}
+		if envs[parentID] && s.envsNeedFetch(accountID, parentID) {
+			entry["envs"] = true
 		}
-		byParent[parentID] = map[string]any{"envs": true, "changesets": true}
+		if changesets[parentID] && s.changesetsNeedFetch(accountID, parentID) {
+			entry["changesets"] = true
+		}
+		if len(entry) > 0 {
+			byParent[parentID] = entry
+		}
 	}
 	if len(byParent) == 0 {
 		return nil
 	}
-	_, err := s.fetchEnvs(accountID, map[string]any{"byEnvParentId": byParent}, client, api)
+	payload := map[string]any{"byEnvParentId": byParent}
+	if keysOnly {
+		payload["keysOnly"] = true
+	}
+	_, err := s.fetchEnvs(accountID, payload, client, api)
 	return err
 }
 
@@ -324,7 +354,8 @@ func (s *stateStore) bulkGrant(accountID, uiAction string, items []any, client a
 		toSet map[string]any
 	}
 	var diffs []diffedSub
-	required := map[string]bool{}
+	requiredEnvs := map[string]bool{}
+	requiredChangesets := map[string]bool{}
 
 	for _, raw := range items {
 		item := asMap(raw)
@@ -339,14 +370,17 @@ func (s *stateStore) bulkGrant(accountID, uiAction string, items []any, client a
 			sub.proposed.CurrentEncryptedKeys(sub.scope, now, true),
 			currentGraph.CurrentEncryptedKeys(sub.scope, now, true),
 		)
-		envs, _ := coreproc.RequiredEnvsForKeySet(sub.proposed, toSet)
+		envs, changesets := coreproc.RequiredEnvsForKeySet(sub.proposed, toSet)
 		for parentID := range envs {
-			required[parentID] = true
+			requiredEnvs[parentID] = true
+		}
+		for parentID := range changesets {
+			requiredChangesets[parentID] = true
 		}
 		diffs = append(diffs, diffedSub{sub: sub, toSet: toSet})
 	}
 
-	if err := s.ensureEnvParentsFetched(accountID, required, client, api); err != nil {
+	if err := s.ensureEnvParentsFetched(accountID, requiredEnvs, requiredChangesets, true, client, api); err != nil {
 		return nil, err
 	}
 

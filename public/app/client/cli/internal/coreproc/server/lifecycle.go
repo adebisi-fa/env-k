@@ -293,16 +293,19 @@ func (s *stateStore) loadKeyable(flow keyableFlow, clientID string, payload map[
 	}
 	// LOAD_INVITE / LOAD_DEVICE_GRANT only decrypts env keys; blobs are
 	// fetched separately after the device exists (TS passes keysOnly=true).
-	envs, changesets, err := decryptEnvsResponseWithGraph(s, graph, res, privkey, true)
-	if err != nil {
-		return fail(err)
-	}
-	// Commit account state only after every integrity/decryption check passed.
+	// Install the response graph/root so decryptEnvs can verify keyables,
+	// rolling back if verification/decryption fails.
+	snap := s.snapshotAccount(accountID)
 	acct := s.ensureAccount(accountID)
 	acct["graph"] = res["graph"]
 	acct["graphUpdatedAt"] = res["graphUpdatedAt"]
 	acct["signedTrustedRoot"] = res["signedTrustedRoot"]
 	acct["trustedRoot"] = trustedRoot
+	envs, changesets, err := s.decryptEnvsResponse(accountID, res, privkey, true)
+	if err != nil {
+		s.restoreAccount(accountID, snap)
+		return fail(err)
+	}
 	acct["envs"] = envs
 	acct["changesets"] = changesets
 	if err := s.afterGraphUpdate(accountID, false, client, api); err != nil {
@@ -383,7 +386,7 @@ func (s *stateStore) acceptKeyable(flow keyableFlow, clientID string, payload ma
 		return fail(err)
 	}
 
-	envParams, err := s.encryptedKeyParamsForDeviceOrInviteeWith(accountID, devicePrivkey, signedPubkeyRaw, accountID, nil, client, api)
+	envParams, err := s.encryptedKeyParamsForDeviceOrInviteeWith(accountID, devicePrivkey, signedPubkeyRaw, accountID, nil, client, api, false)
 	if err != nil {
 		return fail(err)
 	}

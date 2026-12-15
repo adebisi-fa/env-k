@@ -227,8 +227,8 @@ func (s *stateStore) updateEnvironmentRole(accountID, clientID string, payload m
 		proposed.CurrentEncryptedKeys(coreproc.OrgAccessScope{}, now, true),
 		current.CurrentEncryptedKeys(coreproc.OrgAccessScope{}, now, true),
 	)
-	envs, _ := coreproc.RequiredEnvsForKeySet(proposed, toSet)
-	if err := s.ensureEnvParentsFetched(accountID, envs, client, api); err != nil {
+	envs, changesets := coreproc.RequiredEnvsForKeySet(proposed, toSet)
+	if err := s.ensureEnvParentsFetched(accountID, envs, changesets, true, client, api); err != nil {
 		return fail(err)
 	}
 	envParams, err := s.encryptedKeyParamsForKeySet(accountID, s.graph(accountID), proposed, toSet)
