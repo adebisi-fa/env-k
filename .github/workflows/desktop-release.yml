@@ -217,12 +217,48 @@ jobs:
           fi
 
       - name: Build and bundle (tauri-action)
+        id: bundle
+        continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         uses: tauri-apps/tauri-action@v1
         with:
           uploadWorkflowArtifacts: true
           args: --target ${{ matrix.target }} ${{ env.TAURI_BUILD_CONFIG }}
+
+      # The macOS DMG bundler mounts a temporary image and intermittently
+      # fails to eject it ("hdiutil: couldn't eject ... Resource busy") after
+      # the app itself built fine. Detach only images backed by /var/folders
+      # (the bundler's temp dirs, never the runner's system disk) and retry
+      # the bundle once.
+      - name: Clean up stale disk images (macOS)
+        if: runner.os == 'macOS' && steps.bundle.outcome == 'failure'
+        run: |
+          set -euo pipefail
+          pkill -f diskimages-help || true
+          hdiutil info | awk -v RS='====' '/\/var\/folders/ {
+            for (i = 1; i <= NF; i++) if ($i ~ /^\/dev\/disk[0-9]+/) print $i
+          }' | sort -u | while read -r dev; do
+            [ -n "$dev" ] || continue
+            echo "detaching $dev"
+            hdiutil detach "$dev" -force || true
+          done
+
+      - name: Retry build and bundle after stale disk image (tauri-action)
+        id: bundle-retry
+        if: runner.os == 'macOS' && steps.bundle.outcome == 'failure'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        uses: tauri-apps/tauri-action@v1
+        with:
+          uploadWorkflowArtifacts: true
+          args: --target ${{ matrix.target }} ${{ env.TAURI_BUILD_CONFIG }}
+
+      - name: Fail when bundling failed
+        if: steps.bundle.outcome == 'failure' && steps.bundle-retry.outcome != 'success'
+        run: |
+          echo "::error::tauri build/bundle failed"
+          exit 1
 
       # Post-build proof that signing ACTUALLY happened (task 7.2) — a green
       # tauri build alone proves nothing. Gated on env.APPLE_CERTIFICATE, which
