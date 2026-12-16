@@ -1079,7 +1079,7 @@ dependencies = [
 
 [[package]]
 name = "envk"
-version = "3.0.9"
+version = "3.0.10"
 dependencies = [
  "aes",
  "base64 0.23.1",
