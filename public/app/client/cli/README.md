@@ -78,6 +78,18 @@ keeps the existing device identity valid (a fresh server needs sign-in, invite,
 device grant, or recovery); CLI-key accounts embed their host in the key and
 need new keys issued on the target server.
 
+Local ENVKEYs are server-bound too: a generated `ENVKEY` (and the
+`~/.envkey/apps/<appId>.env` file `envk-source` reads) was minted by the old
+server. After switching hosts, delete that file or let `envk-source` regenerate
+it. Auto-generated local keys are now replaced on regeneration instead of
+accumulating duplicates.
+
+If `envk-source` reports `ENVKEY missing` right after finding `.envkey`, check
+that the `envkey` CLI is on `PATH`: the auto-key path runs
+`envkey local-keys create`. The fork now reports a missing CLI explicitly
+instead of failing as if `.envkey` were absent.
+
+
 The same release adds the TypeScript core's stale-graph recovery: a
 `400 client graph outdated` response now refreshes the session (or
 re-authenticates a CLI key) and re-dispatches the action once instead of

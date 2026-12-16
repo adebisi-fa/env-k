@@ -252,6 +252,9 @@ from the new host. `--all` updates every account; `--from` limits it to
 accounts currently on that host. Only a migrated database keeps the existing
 device valid; a fresh server needs sign-in, invite, device grant, or recovery.
 CLI-key accounts embed their host and need new keys on the target server.
+Generated local ENVKEYs are also server-bound: remove
+`~/.envkey/apps/<appId>.env` after switching, or let `envk-source` regenerate
+it (auto keys are replaced, not duplicated).
 
 ### Other command flags
 

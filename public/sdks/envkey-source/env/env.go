@@ -196,7 +196,7 @@ func genLocalKey(orgId string, appId string, verboseOutput bool, localDevHost bo
 	cliPath, err := exec.LookPath("envkey")
 
 	if err != nil {
-		return "", nil
+		return "", errors.New("could not find the envkey CLI on PATH; install it with the envk installer, or set ENVKEY explicitly")
 	}
 
 	if verboseOutput {

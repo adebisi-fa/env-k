@@ -26,7 +26,7 @@ func isOutdatedGraphError(err error) bool {
 // Custom-auth flows (invite/device-grant/recovery accept) have no session to
 // refresh, so they keep the original failure, matching TS's behavior when no
 // refresh action is available.
-func (s *stateStore) refreshAfterOutdatedGraph(accountID, clientID, actionType string, client any, api apiPoster) error {
+func (s *stateStore) refreshAfterOutdatedGraph(accountID, clientID, actionType string, payload map[string]any, client any, api apiPoster) error {
 	auth := s.lookupAuth(accountID)
 	if auth == nil {
 		return errors.New("no account to refresh")
@@ -40,11 +40,36 @@ func (s *stateStore) refreshAfterOutdatedGraph(accountID, clientID, actionType s
 		_, err := s.authenticateCLIKey(clientID, map[string]any{"cliKey": accountID}, client, api)
 		return err
 	}
-	payload := map[string]any{}
+	refreshPayload := map[string]any{}
 	switch actionType {
 	case "envkey/api/UPDATE_ENVS", "envkey/api/REENCRYPT_ENVS":
-		payload["skipWaitForReencryption"] = true
+		refreshPayload["skipWaitForReencryption"] = true
 	}
-	_, err := s.refreshSession(accountID, payload, client, api)
-	return err
+	if _, err := s.refreshSession(accountID, refreshPayload, client, api); err != nil {
+		return err
+	}
+	// handler.ts refetches the blobs' env parents after the refresh so the
+	// retried UPDATE_ENVS/REENCRYPT_ENVS wraps against current env material.
+	if actionType == "envkey/api/UPDATE_ENVS" || actionType == "envkey/api/REENCRYPT_ENVS" {
+		if parents := blobEnvParentIDs(payload); len(parents) > 0 {
+			needed := make(map[string]bool, len(parents))
+			for id := range parents {
+				needed[id] = true
+			}
+			if err := s.ensureEnvParentsFetched(accountID, needed, nil, false, client, api); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// blobEnvParentIDs mirrors getBlobParamsEnvParentIds: the env-parent ids are
+// the top-level keys of the payload's blobs map.
+func blobEnvParentIDs(payload map[string]any) map[string]bool {
+	out := map[string]bool{}
+	for id := range asMap(payload["blobs"]) {
+		out[id] = true
+	}
+	return out
 }

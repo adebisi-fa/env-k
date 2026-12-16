@@ -1,9 +1,11 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -132,10 +134,15 @@ func run(cmd *cobra.Command, args []string, firstAttempt bool) {
 	}
 
 	if err != nil && err.Error() == "ENVKEY invalid" && appConfig.AppId != "" && firstAttempt {
-		// clear out incorrect ENVKEY and try again
-		env.ClearAppEnvkey(appConfig.AppId)
-		run(cmd, args, false)
-		return
+		// clear out incorrect ENVKEY and try again — but only when the CLI can
+		// actually mint a replacement. Otherwise keep the file and surface the
+		// real problem (missing CLI/PATH) instead of "ENVKEY missing".
+		if _, lookErr := exec.LookPath("envkey"); lookErr == nil {
+			env.ClearAppEnvkey(appConfig.AppId)
+			run(cmd, args, false)
+			return
+		}
+		utils.CheckError(errors.New("ENVKEY invalid and the envkey CLI is not on PATH; install it or set ENVKEY explicitly"), execCmdArg != "")
 	}
 
 	utils.CheckError(err, execCmdArg != "")

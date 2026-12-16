@@ -626,7 +626,7 @@ dispatch:
 	}
 
 	if actionErr != nil && !retriedOutdatedGraph && isOutdatedGraphError(actionErr) {
-		if refreshErr := store.refreshAfterOutdatedGraph(accountID, clientID, actionType, client, s.api); refreshErr == nil {
+		if refreshErr := store.refreshAfterOutdatedGraph(accountID, clientID, actionType, payload, client, s.api); refreshErr == nil {
 			retriedOutdatedGraph = true
 			now = nowMillis()
 			store.touch(accountID, clientID, now)
