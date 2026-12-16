@@ -44,6 +44,9 @@ type fakeAPI struct {
 	lastGraphUpdatedAt any
 	proxyErr           error
 	actionHook         func(actionType string, payload any) map[string]any
+	// outdatedOnce simulates the API's optimistic-concurrency rejection once
+	// per action type ("client graph outdated").
+	outdatedOnce map[string]bool
 }
 
 func (f *fakeAPI) postAPIAction(store *stateStore, accountID, actionType string, payload any, client any, loggableTypes []string, graphUpdatedAt any, extraMeta map[string]any) (map[string]any, error) {
@@ -51,6 +54,12 @@ func (f *fakeAPI) postAPIAction(store *stateStore, accountID, actionType string,
 	f.lastPayload = asMap(payload)
 	f.payloads = append(f.payloads, f.lastPayload)
 	f.lastRawPayload = payload
+	if f.outdatedOnce[actionType] {
+		delete(f.outdatedOnce, actionType)
+		return nil, &apiError{Message: "client graph outdated", Code: 400,
+			Body: map[string]any{"type": "error", "error": map[string]any{
+				"message": "client graph outdated", "code": 400}}}
+	}
 	if canned, ok := f.perAction[actionType]; ok {
 		return canned, nil
 	}

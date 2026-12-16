@@ -240,8 +240,18 @@ aliases); `show`, `diffs`, and `revert` also take `--vars`/`-k`/`--keys`.
 | --- | --- |
 | `accounts accept-invite` | `--invite-token`/`-i`, `--encryption-token`/`-e`, `--name` |
 | `accounts sign-in` | `--org-id` (hidden) |
+| `accounts set-host` | `--all`, `--from <host>` |
 | `accounts set-passphrase` / `org require-passphrase` | `--remove` |
 | `accounts set-lockout` / `org require-lockout` | `--remove` |
+
+`accounts set-host <host>` repoints stored accounts at a different API host
+(for example moving a deployment from the TypeScript community API to
+`envk-server`). It keeps the device key, account key, token, ids, and trust
+roots, and clears cached graph/environment state so the next command fetches
+from the new host. `--all` updates every account; `--from` limits it to
+accounts currently on that host. Only a migrated database keeps the existing
+device valid; a fresh server needs sign-in, invite, device grant, or recovery.
+CLI-key accounts embed their host and need new keys on the target server.
 
 ### Other command flags
 

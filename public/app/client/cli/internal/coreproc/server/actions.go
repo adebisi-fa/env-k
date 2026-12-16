@@ -157,6 +157,8 @@ var recordedActionSubset = map[string]actionSpec{
 	"envkey/client/LOCK_DEVICE":             {kind: actionClient},
 	"envkey/client/INIT_DEVICE":             {kind: actionClient},
 	"envkey/client/FORGET_DEVICE":           {kind: actionAsync},
+	// Fork-local: repoint one stored account at a different API host.
+	actionSetAccountHost: {kind: actionClient},
 	// Misc offline tier (clientactions.go).
 	"envkey/client/INTEGRATIONS_VANTA_RESET_EXTERNAL_AUTH": {kind: actionClient},
 	"envkey/client/RESET_V1_UPGRADE":                       {kind: actionClient},
@@ -418,8 +420,20 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	// the new account, so its graph/trustedRoot land in the response diffs.
 	resultAccountID := accountID
 
+	// handler.ts retries an apiRequestAction once when the API answers 400
+	// "client graph outdated": jitter, refresh the session (or re-authenticate
+	// a CLI key), then re-dispatch the root action. The retry re-runs the whole
+	// switch so payloads are rebuilt from the refreshed graph state.
+	retriedOutdatedGraph := false
+
+dispatch:
 	switch actionType {
+	case actionSetAccountHost:
+		successPayload, actionErr = store.setAccountHost(accountID, asString(payload["hostUrl"]))
+		resultAction = successAction(actionType, action, successPayload)
 	case actionSetUIURL:
+		setOrDelete(store.proc, "uiLastSelectedUrl", payload["url"])
+		resultAction = action
 		setOrDelete(store.proc, "uiLastSelectedUrl", payload["url"])
 		resultAction = action
 	case actionUpdateEntryVal:
@@ -609,6 +623,17 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 			successPayload, actionErr = store.proxyGraphAction(accountID, actionType, payload, client, s.api, spec)
 		}
 		resultAction = successAction(actionType, action, successPayload)
+	}
+
+	if actionErr != nil && !retriedOutdatedGraph && isOutdatedGraphError(actionErr) {
+		if refreshErr := store.refreshAfterOutdatedGraph(accountID, clientID, actionType, client, s.api); refreshErr == nil {
+			retriedOutdatedGraph = true
+			now = nowMillis()
+			store.touch(accountID, clientID, now)
+			resultAction, successPayload, actionErr = nil, nil, nil
+			resultAccountID = accountID
+			goto dispatch
+		}
 	}
 
 	// handler.ts success reducers: clear revoked/outdated trusted session

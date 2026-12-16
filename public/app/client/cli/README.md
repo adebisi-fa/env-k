@@ -27,7 +27,7 @@ authoritative command/flag list:
 
 - **accounts** — list, device settings, accept-invite, sign-in (email or SAML),
   sign-out, lock, unlock, set/clear passphrase, set/clear lockout, set default
-  account, set default device name, forget.
+  account, set default device name, forget, set-host (fork addition).
 - **apps** — list, collaborators, create, current, delete, duplicate, cli-keys,
   grant-access, update-access, revoke-access.
 - **archives** — export. **blocks** — list, create, connect, disconnect, delete.
@@ -52,6 +52,37 @@ authoritative command/flag list:
 
 Behavior is still gated by the recorded parity corpus plus TS-generated fixtures
 for the ported command paths.
+
+### Server host switch (fork addition)
+
+`envk accounts set-host <host>` repoints stored org accounts at a different API
+origin without re-onboarding devices. It is the client-side half of moving a
+deployment from the TypeScript community API to the Go `envk-server`: the
+device key, account private key, token, user/org/device ids, and trust roots
+stay as they are, while the cached graph, environment keys/blobs, and fetch
+timestamps are cleared so the next command fetches from the new origin.
+
+```bash
+envk accounts set-host https://envk.example.com --account you@example.com
+envk accounts set-host envk.example.com --all --from old.example.com
+```
+
+`--all` updates every stored account; `--from` restricts it to accounts
+currently on that host. The mutation runs in the core process
+(`envkey/client/SET_ACCOUNT_HOST`, a fork-local action), so CLI, desktop, and
+browser UI share the same persisted state. Pointing an account back at its old
+host is the rollback.
+
+Scope limits: the target must be HTTPS-reachable; only a migrated database
+keeps the existing device identity valid (a fresh server needs sign-in, invite,
+device grant, or recovery); CLI-key accounts embed their host in the key and
+need new keys issued on the target server.
+
+The same release adds the TypeScript core's stale-graph recovery: a
+`400 client graph outdated` response now refreshes the session (or
+re-authenticates a CLI key) and re-dispatches the action once instead of
+surfacing the error.
+
 
 Local overrides: `envs show|set|commit --local-override`/`-l` read, stage, and
 commit the current user's locals (`envParentId|userId`); the

@@ -148,6 +148,26 @@ func (a *app) accountsCommand() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE:  func(*cobra.Command, []string) error { return a.runAccountsForget() },
 	})
+
+	var setHostAll bool
+	var setHostFrom string
+	var setHostCmd = &cobra.Command{
+		Use:   "set-host <host>",
+		Short: "Point a stored account at a different API host (server migration)",
+		Long: "Point a stored account at a different API host.\n\n" +
+			"Use this after moving a deployment (for example TypeScript community API -> Go envk-server). " +
+			"The device key, account key, token, user/org/device ids and trust roots are kept; cached graph and " +
+			"environments are cleared so the next command fetches from the new host. Only an identical/migrated " +
+			"database keeps the existing device identity valid; a fresh server needs sign-in, invite, device grant " +
+			"or recovery. CLI-key accounts embed their host and must issue new keys on the target server.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			return a.runAccountsSetHost(args[0], setHostAll, setHostFrom)
+		},
+	}
+	setHostCmd.Flags().BoolVar(&setHostAll, "all", false, "update every account on this device")
+	setHostCmd.Flags().StringVar(&setHostFrom, "from", "", "with --all, only update accounts currently on this host")
+	cmd.AddCommand(setHostCmd)
 	return cmd
 }
 
