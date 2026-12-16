@@ -282,6 +282,13 @@ func genLocalKey(orgId string, appId string, verboseOutput bool, localDevHost bo
 
 	envkey := localKeyRes.LocalKey
 
+	if envkey == "" {
+		// A zero-exit CLI response without localKey used to become an empty
+		// ENVKEY ("ENVKEY missing") with no explanation. Fail with the output
+		// so the real cause (signed-out CLI, wrong org, wrapper script) shows.
+		return "", errors.New("envkey local-keys create returned no localKey: " + strings.TrimSpace(string(jsonBytes)))
+	}
+
 	if localDevHost {
 		envkey = envkey + "-localdev-cloud.envkey.com:2999"
 	}

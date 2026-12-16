@@ -95,7 +95,9 @@ func run(cmd *cobra.Command, args []string, firstAttempt bool) {
 		if ignoreMissing {
 			os.Exit(0)
 		} else {
-			utils.Fatal("ENVKEY missing\n", execCmdArg != "")
+			// Name what was checked so this error is diagnosable: .envkey is a
+			// config file, not an ENVKEY, and it only works with a local key.
+			utils.Fatal("ENVKEY missing\n(checked the ENVKEY environment variable, .env, .envkey + ~/.envkey/apps/<appId>.env, and ~/.env; run `envk-source --verbose` for the paths it tried)", execCmdArg != "")
 		}
 	}
 
