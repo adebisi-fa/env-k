@@ -37,7 +37,8 @@
     "node-deprecation",
     "node-deprecation-hint",
     "uptime",
-    "pid"
+    "pid",
+    "core-version"
   ],
   "groups": [
     {
