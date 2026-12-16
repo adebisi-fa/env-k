@@ -129,3 +129,24 @@ func TestSecureRandomAlphanumeric(t *testing.T) {
 		t.Errorf("two random tokens identical: %q", a)
 	}
 }
+
+func TestGetPubkeyHashRawCanonicalOrder(t *testing.T) {
+	tsOrder := json.RawMessage(`{"keys":{"signingKey":"sig","encryptionKey":"enc"},"signature":"s"}`)
+	sortedOrder := json.RawMessage(`{"keys":{"encryptionKey":"enc","signingKey":"sig"},"signature":"s"}`)
+	withoutSig := json.RawMessage(`{"keys":{"encryptionKey":"enc","signingKey":"sig"}}`)
+
+	want := Sha256(`{"keys":{"signingKey":"sig","encryptionKey":"enc"},"signature":"s"}`)
+	if got := GetPubkeyHashRaw(tsOrder); got != want {
+		t.Fatalf("ts order hash = %s, want %s", got, want)
+	}
+	if got := GetPubkeyHashRaw(sortedOrder); got != want {
+		t.Fatalf("go-sorted order hash = %s, want the TS hash %s", got, want)
+	}
+	wantNoSig := Sha256(`{"keys":{"signingKey":"sig","encryptionKey":"enc"}}`)
+	if got := GetPubkeyHashRaw(withoutSig); got != wantNoSig {
+		t.Fatalf("no-signature hash = %s, want %s", got, wantNoSig)
+	}
+	if got := GetPubkeyHashRaw(nil); got != "" {
+		t.Fatalf("empty pubkey hash = %q", got)
+	}
+}

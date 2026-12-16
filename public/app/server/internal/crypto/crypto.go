@@ -112,9 +112,13 @@ type PubkeyKeys struct {
 	EncryptionKey string `json:"encryptionKey"`
 }
 
-// GetPubkeyHashRaw hashes the pubkey exactly as the client sent it: compacting the
-// request's JSON is what JSON.stringify(JSON.parse(body)) produces. Re-marshalling a
-// decoded struct would reorder keys and so change the hash.
+// GetPubkeyHashRaw hashes the pubkey the way the TypeScript server does:
+// sha256(JSON.stringify(pubkey)) over the canonical field order {keys:
+// {signingKey, encryptionKey}, signature?}. Stored bodies may have been
+// re-marshalled by Go (which sorts map keys), so hashing the stored bytes would
+// produce a different id than the client's getPubkeyHash and break trust-chain
+// lookups (envk-source "Signer not trusted"). Canonicalizing fixes that for
+// TS- and Go-written rows alike.
 //
 // A missing/empty pubkey returns "" rather than a shared sha256("") hash, so a
 // malformed payload cannot pass a pubkey-id comparison by accident. Invalid
@@ -123,11 +127,32 @@ func GetPubkeyHashRaw(raw json.RawMessage) string {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return ""
 	}
+	if canonical, ok := canonicalPubkeyJSON(raw); ok {
+		return Sha256(string(canonical))
+	}
 	var buf bytes.Buffer
 	if err := json.Compact(&buf, raw); err != nil {
 		return Sha256(string(raw))
 	}
 	return Sha256(buf.String())
+}
+
+// canonicalPubkeyJSON re-serializes a pubkey in TS property order. It reports
+// false when raw is not a pubkey object with key material, so callers can fall
+// back to their previous behavior.
+func canonicalPubkeyJSON(raw json.RawMessage) ([]byte, bool) {
+	var p Pubkey
+	if err := json.Unmarshal(raw, &p); err != nil ||
+		p.Keys.SigningKey == "" || p.Keys.EncryptionKey == "" {
+		return nil, false
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(p); err != nil {
+		return nil, false
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), true
 }
 
 // GetPubkeyHash is core's getPubkeyHash: sha256(JSON.stringify(pubkey)).
