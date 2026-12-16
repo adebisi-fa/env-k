@@ -38,6 +38,9 @@ func postAPI(api apiPoster, store *stateStore, accountID, actionType string,
 	if refreshErr := store.refreshAfterOutdatedGraph(accountID, actionType, payload, client, api); refreshErr != nil {
 		return res, err
 	}
+	if store.logf != nil {
+		store.logf("retrying %s after client graph outdated", actionType)
+	}
 	restampGraphUpdatedAt(payload, store.graphUpdatedAt(accountID))
 	return api.postAPIAction(store, accountID, actionType, payload, client,
 		loggableTypes, store.graphUpdatedAt(accountID), extraMeta)

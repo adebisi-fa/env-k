@@ -58,6 +58,50 @@ func TestOutdatedGraphRetriesAfterRefresh(t *testing.T) {
 	}
 }
 
+// A multi-call client action must not repeat an earlier successful API call
+// when a later call retries. This is why the retry lives at the call boundary
+// (postAPI), not around the whole action.
+func TestPostAPIRetryDoesNotRepeatEarlierCalls(t *testing.T) {
+	f := loadedEnvFixture(t)
+	oldJitter := outdatedGraphRefreshMaxJitterMs
+	outdatedGraphRefreshMaxJitterMs = 0
+	defer func() { outdatedGraphRefreshMaxJitterMs = oldJitter }()
+
+	asMap(asMap(f.store.accountState(testUserID)["graph"])[testOrgID])["upgradedCrypto-2.1.0"] = true
+	f.session["graphUpdatedAt"] = int64(888)
+	f.api.perAction = map[string]map[string]any{
+		"envkey/api/RENAME_APP":   {"type": "success"},
+		"envkey/api/RENAME_BLOCK": {"type": "success"},
+	}
+	f.api.outdatedOnce = map[string]bool{"envkey/api/RENAME_BLOCK": true}
+
+	call := func(actionType string) {
+		t.Helper()
+		if _, err := postAPI(f.api, f.store, testUserID, actionType, map[string]any{}, nil,
+			[]string{"orgAction"}, f.store.graphUpdatedAt(testUserID), nil); err != nil {
+			t.Fatalf("%s: %v", actionType, err)
+		}
+	}
+	call("envkey/api/RENAME_APP")
+	call("envkey/api/RENAME_BLOCK")
+
+	var renames, blocks int
+	for _, c := range f.api.calls {
+		switch c {
+		case "envkey/api/RENAME_APP":
+			renames++
+		case "envkey/api/RENAME_BLOCK":
+			blocks++
+		}
+	}
+	if renames != 1 {
+		t.Fatalf("earlier RENAME_APP repeated %d times, want 1: %v", renames, f.api.calls)
+	}
+	if blocks != 2 {
+		t.Fatalf("RENAME_BLOCK calls = %d, want failed + retried: %v", blocks, f.api.calls)
+	}
+}
+
 // Direct UPDATE_ENVS retries at the API call boundary: refresh the session,
 // refetch the payload's env parents, then re-post only that action.
 func TestOutdatedUpdateEnvsRefetchesParentsAndRetries(t *testing.T) {
