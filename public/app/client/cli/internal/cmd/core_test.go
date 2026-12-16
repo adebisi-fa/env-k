@@ -49,7 +49,7 @@ func TestCoreStatusUsesStatusPort(t *testing.T) {
 		if code := Run(Options{Out: &out, Err: &errOut}, args); code != 0 {
 			t.Fatalf("%v exit = %d, stderr = %q", args, code, errOut.String())
 		}
-		if out.String() != "EnvKey core process is running.\n" {
+		if out.String() != "EnvKey core process is running.\nCore version: 2.5.0\n" {
 			t.Fatalf("%v stdout = %q", args, out.String())
 		}
 	}

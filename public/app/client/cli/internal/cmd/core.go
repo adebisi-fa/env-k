@@ -352,8 +352,15 @@ func (a *app) runCoreRestart(authMode, allowedOrigins string) error {
 }
 
 func (a *app) runCoreStatus() error {
-	if _, alive := coreproc.IsAlive(); alive {
+	if version, alive := coreproc.IsAlive(); alive {
 		a.line("EnvKey core process is running.")
+		if version != "" {
+			a.line("Core version:", version)
+			if version != coreproc.CLIVersion {
+				a.line("This core is from a different release than the CLI (" + coreproc.CLIVersion + ").")
+				a.line("Run", "`envk core restart`", "to load this CLI's core (stale cores miss fixes such as stale-graph retry).")
+			}
+		}
 	} else {
 		a.line("EnvKey core process is not running.")
 	}
