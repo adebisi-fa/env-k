@@ -50,6 +50,13 @@ func parseMultiFormat(text string, formats ...string) (*kvPairs, bool) {
 }
 
 func parseJSONEnv(text string) (*kvPairs, bool) {
+	// Anything that writes JSON to a file (jq, an editor, a shell redirect)
+	// ends it with a newline. Trim surrounding whitespace before the brace
+	// test, otherwise a trailing "\n" sends the file to the YAML and dotenv
+	// branches, which reject JSON syntax -- and a perfectly valid export
+	// fails to re-import. The TS side parses it via js-yaml, so trimming here
+	// restores parity as well.
+	text = strings.TrimSpace(text)
 	if !strings.HasPrefix(text, "{") || !strings.HasSuffix(text, "}") {
 		return nil, false
 	}

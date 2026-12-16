@@ -53,6 +53,30 @@ authoritative command/flag list:
 Behavior is still gated by the recorded parity corpus plus TS-generated fixtures
 for the ported command paths.
 
+### `envs import` — formats and failure behaviour
+
+`envk envs import <app> <env> <file>` reads a file (never stdin) and tries, in
+order: a JSON object of `KEY: "value"` pairs, a flat YAML map, then dotenv.
+
+- JSON is the exact format. Multi-line values — PEM keys above all — survive with
+  no quoting rules, and surrounding whitespace is trimmed, so a file written by
+  `jq` (which always ends with a newline) imports as written. Without that trim a
+  valid jq export fell through to the YAML and dotenv parsers, which reject JSON
+  syntax, and the import failed.
+- Dotenv unescapes `\n` only inside a double-quoted value. A single-quoted PEM
+  from another tool keeps literal backslash-n instead of line breaks, so prefer
+  JSON when any value can span lines.
+- A file that parses into key names matching nothing still succeeds; check the
+  reported key list rather than assuming the format was guessed correctly.
+- Import stages pending changes; `envs commit` applies them, `envs reset` discards
+  them. Nothing reaches the environment before the commit.
+- **A parse failure never prints the file.** The error names the path and its
+  size only. Environment files hold secret values, and that message reaches
+  terminals, CI logs and agent transcripts: fix the format instead of dumping the
+  file, and never fall back to `envs set KEY=<value>`. Two tests hold this
+  behaviour: `TestEnvsImportAcceptsJSONWithTrailingNewline` and
+  `TestEnvsImportDoesNotEchoFileOnParseFailure`.
+
 ### Server host switch (fork addition)
 
 `envk accounts set-host <host>` repoints stored org accounts at a different API

@@ -23,6 +23,9 @@
    itself; the values never enter your context.
 4. Verify by key names only, never by values.
 5. Delete any temp file you created once the import is committed.
+6. A failed `envs import` reports the file's path and size, never its contents.
+   If you see a parser error, fix the format — do not `cat` the file to diagnose
+   it, and do not fall back to `envs set` with values inline.
 
 ## Preflight
 
@@ -88,6 +91,13 @@ values are not. Never run a bare `env` or `printenv`.
 
 Do not use `env | grep '^(KEY1|KEY2)=' > tmp` as a shortcut: it truncates multi-line
 values (PEM keys) silently. The jq form is safe for any value.
+
+`envs import` accepts a JSON object of `KEY: "value"` pairs, a flat YAML map, or
+dotenv, tried in that order. JSON is the exact format: it carries multi-line and PEM
+values with no quoting rules, and a file written by `jq` (which always ends with a
+newline) parses as written. In dotenv, `\n` is unescaped only inside a double-quoted
+value, so a single-quoted PEM produced by another tool arrives with literal
+backslash-n instead of line breaks. Use JSON whenever a value can span lines.
 
 ### From an envkey/envk export file
 

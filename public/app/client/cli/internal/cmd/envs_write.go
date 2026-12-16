@@ -684,9 +684,17 @@ func (a *app) runEnvsImport(appArg, envArg, filePath string) error {
 	if readErr != nil {
 		return fmt.Errorf("Failed reading environment file.%v", readErr)
 	}
+	if len(strings.TrimSpace(string(text))) == 0 {
+		return fmt.Errorf("Failed parsing the environment file: %s is empty", filePath)
+	}
 	parsed, ok := parseMultiFormat(string(text), "json", "yaml", "env")
 	if !ok {
-		return fmt.Errorf("Failed parsing the environment file, or it is empty: %s", string(text))
+		// Never echo the file: it holds secret values, and this error reaches
+		// the terminal, CI logs and any agent transcript driving the CLI.
+		return fmt.Errorf(
+			"Failed parsing the environment file: %s (%d bytes) is not a JSON object, a flat YAML map, or dotenv. Contents are not shown because environment files hold secrets.",
+			filePath, len(text),
+		)
 	}
 	a.line("Successfully parsed environment...")
 

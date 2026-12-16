@@ -120,3 +120,59 @@ func TestEnvsImportDispatchesYAMLValues(t *testing.T) {
 	}
 	t.Fatalf("IMPORT_ENVIRONMENT was not dispatched: %#v", actions)
 }
+
+// Anything that writes JSON to a file ends it with a newline, jq included.
+// Before this was handled, a valid export failed to re-import and the parse
+// error printed the file's contents -- secrets included.
+func TestEnvsImportAcceptsJSONWithTrailingNewline(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "env.json")
+	body := "{\n  \"FOO\": \"one\",\n  \"PEM\": \"-----BEGIN KEY-----\\nAAA\\n-----END KEY-----\"\n}\n"
+	if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state := writeState()
+	var actions []logsRecordedAction
+	srv := recordingCore(t, state, &actions)
+	stdout, stderr, code := runWithFakeCore(t, srv.URL, tempConfig(t),
+		"envs", "import", "parity-app", "development", file, "--json")
+	if code != 0 {
+		t.Fatalf("exit = %d (stdout %q stderr %q)", code, stdout, stderr)
+	}
+	for _, action := range actions {
+		if action.Type != "envkey/client/IMPORT_ENVIRONMENT" {
+			continue
+		}
+		parsed, _ := action.Payload["parsed"].(map[string]any)
+		if parsed["FOO"] != "one" {
+			t.Fatalf("FOO = %#v", parsed["FOO"])
+		}
+		if parsed["PEM"] != "-----BEGIN KEY-----\nAAA\n-----END KEY-----" {
+			t.Fatalf("multiline value did not survive: %#v", parsed["PEM"])
+		}
+		return
+	}
+	t.Fatalf("IMPORT_ENVIRONMENT was not dispatched: %#v", actions)
+}
+
+func TestEnvsImportDoesNotEchoFileOnParseFailure(t *testing.T) {
+	secret := "SUPERSECRETVALUE123"
+	file := filepath.Join(t.TempDir(), "env.txt")
+	if err := os.WriteFile(file, []byte("not a format at all "+secret+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state := writeState()
+	var actions []logsRecordedAction
+	srv := recordingCore(t, state, &actions)
+	stdout, stderr, code := runWithFakeCore(t, srv.URL, tempConfig(t),
+		"envs", "import", "parity-app", "development", file, "--json")
+	if code == 0 {
+		t.Fatal("expected a parse failure")
+	}
+	out := stdout + stderr
+	if strings.Contains(out, secret) {
+		t.Fatalf("parse error echoed file contents: %q", out)
+	}
+	if !strings.Contains(out, "Contents are not shown") {
+		t.Fatalf("unexpected error text: %q", out)
+	}
+}
