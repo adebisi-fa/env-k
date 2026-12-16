@@ -96,9 +96,22 @@ type Context struct {
 	// SocketClear closes matching live device sockets after commit; empty
 	// UserID = every user in the org, empty DeviceID = every device of the user.
 	SocketClear *SocketClear
+	// UpdatedGeneratedEnvkeyIDs mirrors graphHandlerResult.updatedGeneratedEnvkeyIds:
+	// envkey sockets receive an update after commit.
+	UpdatedGeneratedEnvkeyIDs []string
+	// ClearEnvkeySockets mirrors graphHandlerResult.clearEnvkeySockets:
+	// matching envkey sockets close after commit.
+	ClearEnvkeySockets []EnvkeySocketClear
 	// PostCommit runs after the transaction commits (transactional emails —
 	// TS postUpdateActions). Failures are logged, never surfaced.
 	PostCommit []func()
+}
+
+// EnvkeySocketClear is one ClearEnvkeySocketParams entry: empty
+// GeneratedEnvkeyID clears every envkey socket in the org.
+type EnvkeySocketClear struct {
+	OrgID             string
+	GeneratedEnvkeyID string
 }
 
 // SocketClear is one clearUserSockets entry (handler.ts): a device, a user's

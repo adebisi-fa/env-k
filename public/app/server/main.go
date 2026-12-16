@@ -32,6 +32,8 @@ import (
 	"github.com/envkey/envkey/public/app/server/internal/server"
 	"github.com/envkey/envkey/public/app/server/internal/sessions"
 	"github.com/envkey/envkey/public/app/server/internal/socket"
+	"github.com/envkey/envkey/public/app/server/internal/trust"
+	"github.com/envkey/envkey/public/app/server/internal/upgrades"
 )
 
 // version is the release stamp, injected at build time with
@@ -58,13 +60,23 @@ var graphActions = map[string]graphaction.Handler{
 	"RENAME_BLOCK":                          blocks.RenameBlock,
 	"UPDATE_BLOCK_SETTINGS":                 blocks.UpdateBlockSettings,
 	"CREATE_ENVIRONMENT":                    envs.CreateEnvironment,
+	"DELETE_ENVIRONMENT":                    envs.DeleteEnvironment,
+	"UPDATE_ENVIRONMENT_SETTINGS":           envs.UpdateEnvironmentSettings,
+	"CREATE_VARIABLE_GROUP":                 envs.CreateVariableGroup,
+	"DELETE_VARIABLE_GROUP":                 envs.DeleteVariableGroup,
 	"CREATE_SERVER":                         envs.CreateServer,
+	"DELETE_SERVER":                         envs.DeleteServer,
 	"CREATE_LOCAL_KEY":                      envs.CreateLocalKey,
 	"CREATE_RECOVERY_KEY":                   recovery.CreateRecoveryKey,
 	"LOAD_RECOVERY_KEY":                     recovery.LoadRecoveryKey,
 	"REDEEM_RECOVERY_KEY":                   recovery.RedeemRecoveryKey,
 	"DELETE_LOCAL_KEY":                      envs.DeleteLocalKey,
 	"GENERATE_KEY":                          envs.GenerateKey,
+	"REVOKE_KEY":                            envs.RevokeKey,
+	"REENCRYPT_ENVS":                        envs.ReencryptEnvs,
+	"REVOKE_TRUSTED_PUBKEYS":                trust.RevokeTrustedPubkeys,
+	"UPGRADE_SELF_HOSTED":                   upgrades.UpgradeSelfHosted,
+	"UPGRADE_SELF_HOSTED_FORCE_CLEAR":       upgrades.UpgradeSelfHostedForceClear,
 	"RENAME_ORG":                            orgs.RenameOrg,
 	"DELETE_ORG":                            orgs.DeleteOrg,
 	"REMOVE_FROM_ORG":                       orgs.RemoveUser,
@@ -100,17 +112,20 @@ var graphActions = map[string]graphaction.Handler{
 
 // routes maps action types (without the envkey/api/ prefix) to their handlers.
 var routes = map[string]api.Route{
-	"CREATE_EMAIL_VERIFICATION": {Handler: emailverify.Create},
-	"CHECK_EMAIL_TOKEN_VALID":   {Handler: emailverify.Check},
-	"CREATE_SESSION":            {Handler: sessions.CreateSession},
-	"GET_SESSION":               {Authenticated: true, Handler: sessions.GetSession},
-	"CLEAR_TOKEN":               {Authenticated: true, Handler: sessions.ClearToken},
-	"CLEAR_USER_TOKENS":         {Authenticated: true, Handler: sessions.ClearUserTokens},
-	"CLEAR_ORG_TOKENS":          {Authenticated: true, Handler: sessions.ClearOrgTokens},
-	"AUTHENTICATE_CLI_KEY":      {Handler: cliusers.AuthenticateCliKey},
-	"CHECK_ENVKEY":              {Handler: fetch.CheckEnvkey},
-	"REGISTER":                  {Handler: register.Register},
-	"BULK_GRAPH_ACTION":         {Authenticated: true, Handler: graphaction.Bulk(graphActions)},
+	"CREATE_EMAIL_VERIFICATION":               {Handler: emailverify.Create},
+	"CHECK_EMAIL_TOKEN_VALID":                 {Handler: emailverify.Check},
+	"CREATE_SESSION":                          {Handler: sessions.CreateSession},
+	"GET_SESSION":                             {Authenticated: true, Handler: sessions.GetSession},
+	"CLEAR_TOKEN":                             {Authenticated: true, Handler: sessions.ClearToken},
+	"CLEAR_USER_TOKENS":                       {Authenticated: true, Handler: sessions.ClearUserTokens},
+	"CLEAR_ORG_TOKENS":                        {Authenticated: true, Handler: sessions.ClearOrgTokens},
+	"AUTHENTICATE_CLI_KEY":                    {Handler: cliusers.AuthenticateCliKey},
+	"CHECK_ENVKEY":                            {Handler: fetch.CheckEnvkey},
+	"FETCH_ENVKEY":                            {Handler: fetch.FetchEnvkey},
+	"ENVKEY_FETCH_UPDATE_TRUSTED_ROOT_PUBKEY": {Handler: fetch.UpdateTrustedRootPubkey},
+	"UPDATE_TRUSTED_ROOT_PUBKEY":              {Authenticated: true, Handler: trust.UpdateTrustedRootPubkey},
+	"REGISTER":                                {Handler: register.Register},
+	"BULK_GRAPH_ACTION":                       {Authenticated: true, Handler: graphaction.Bulk(graphActions)},
 }
 
 func init() {

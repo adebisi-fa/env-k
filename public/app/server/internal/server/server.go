@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html"
 	"io"
 	"log"
@@ -12,7 +13,6 @@ import (
 	"net/http"
 	"path"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -234,6 +234,11 @@ func handleAction(pool DB, env *api.Env, routes map[string]api.Route) http.Handl
 			TransactionID: uid.New()}
 
 		if route.Authenticated {
+			if action.Meta.Auth.Type == "" {
+				writeError(w, http.StatusUnauthorized, "Error",
+					fmt.Sprintf("Authentication failed (%s)", c.TransactionID))
+				return
+			}
 			authCtx, err := auth.Authenticate(r.Context(), tx, action.Meta.Auth,
 				clientIP(r), c.Now, env.NodeEnv)
 			if err != nil {
@@ -307,7 +312,20 @@ func handleAction(pool DB, env *api.Env, routes map[string]api.Route) http.Handl
 			skipDevice := c.Auth.DeviceID()
 			socket.BroadcastOrg(c.OrgID(), c.SocketActionTypes, c.UserID(), skipDevice,
 				c.SocketUserIDs, nil)
-			socket.BroadcastEnvkeys(c.OrgID(), updatedEnvkeys)
+			envkeyIDs := updatedEnvkeys
+			for _, id := range c.UpdatedGeneratedEnvkeyIDs {
+				if id != "" && !containsString(envkeyIDs, id) {
+					envkeyIDs = append(envkeyIDs, id)
+				}
+			}
+			socket.BroadcastEnvkeys(c.OrgID(), envkeyIDs)
+		}
+		for _, clear := range c.ClearEnvkeySockets {
+			if clear.GeneratedEnvkeyID != "" {
+				socket.ClearEnvkey(clear.OrgID, clear.GeneratedEnvkeyID)
+			} else {
+				socket.ClearOrgEnvkeys(clear.OrgID)
+			}
 		}
 		if c.SocketClear != nil {
 			switch {
@@ -332,6 +350,15 @@ func handleAction(pool DB, env *api.Env, routes map[string]api.Route) http.Handl
 			runQuiet(fn)
 		}
 	}
+}
+
+func containsString(list []string, want string) bool {
+	for _, s := range list {
+		if s == want {
+			return true
+		}
+	}
+	return false
 }
 
 // runQuiet runs one best-effort post-commit action, logging panics instead of
@@ -386,170 +413,27 @@ func handleFetch(database DB, env *api.Env) http.HandlerFunc {
 			return
 		}
 		ctx := r.Context()
-		generatedEnvkey, err := db.GetDBBySecondaryIndex(ctx, database, envkeyIDPart, nil, "")
+		res, err := fetch.Load(ctx, database, envkeyIDPart, ip)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "Error", err.Error())
-			return
-		}
-		if generatedEnvkey == nil || generatedEnvkey.DeletedAt != nil ||
-			bodyStrOf(generatedEnvkey, "envkeyIdPartHash") != crypto.Sha256(envkeyIDPart) {
-			notFound(true)
-			return
-		}
-		if ips := anyStrings(generatedEnvkey.Body["allowedIps"]); ips != nil &&
-			!auth.IPMatchesAny(ip, ips) {
-			notFound(true)
-			return
-		}
-		keys, err := db.Query(ctx, database, db.QueryParams{Pkey: []string{"envkey|" + envkeyIDPart}})
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "Error", err.Error())
-			return
-		}
-		orgID := generatedEnvkey.Pkey
-		scopes := make([]string, 0, len(keys))
-		seen := map[string]bool{}
-		for i := range keys {
-			envParentID := bodyStrOf(&keys[i], "blockId")
-			if envParentID == "" {
-				envParentID = bodyStrOf(&keys[i], "envParentId")
-			}
-			scope := "env|" + envParentID + "|" + bodyStrOf(&keys[i], "environmentId") + "|env"
-			if !seen[scope] {
-				seen[scope] = true
-				scopes = append(scopes, scope)
-			}
-		}
-		var blobs []db.Object
-		if len(scopes) > 0 {
-			blobs, err = db.Query(ctx, database, db.QueryParams{
-				Pkey: []string{"encryptedBlobs|" + orgID}, Scope: scopes})
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, "Error", err.Error())
+			var apiErr *api.Error
+			if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
+				notFound(true)
 				return
 			}
-		}
-		byComposite := map[string]*db.Object{}
-		for i := range blobs {
-			byComposite[fetch.Composite(&blobs[i])] = &blobs[i]
-		}
-		replacements, err := db.Query(ctx, database, db.QueryParams{
-			Pkey: []string{orgID}, Scope: []string{"g|rootPubkeyReplacement|"},
-			SortBy: "createdAt"})
-		if err != nil {
 			writeError(w, http.StatusInternalServerError, "Error", err.Error())
 			return
 		}
-		response := fetch.Response(generatedEnvkey, keys, byComposite, replacements)
 		clientName := r.URL.Query().Get("clientName")
 		clientVersion := r.URL.Query().Get("clientVersion")
 		fetchServiceVersion := r.URL.Query().Get("fetchServiceVersion")
 		if isHead {
 			w.WriteHeader(http.StatusOK)
 		} else {
-			writeJSON(w, http.StatusOK, response)
+			writeJSON(w, http.StatusOK, res.Response)
 		}
 		// TS answers first and commits fetch logs fire-and-forget
-		go logEnvkeyFetch(database, generatedEnvkey, keys, clientName,
+		go fetch.LogEnvkeyFetchAsync(database, res.GeneratedEnvkey, res.Keys, clientName,
 			clientVersion, fetchServiceVersion, ip)
-	}
-}
-
-func bodyStrOf(o *db.Object, k string) string {
-	if o == nil {
-		return ""
-	}
-	s, _ := o.Body[k].(string)
-	return s
-}
-
-// anyStrings flattens a JSON string array (allowedIps round-trips as []any).
-func anyStrings(v any) []string {
-	list, ok := v.([]any)
-	if !ok {
-		if ss, ok := v.([]string); ok {
-			return ss
-		}
-		return nil
-	}
-	out := make([]string, 0, len(list))
-	for _, x := range list {
-		if s, ok := x.(string); ok {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-// logEnvkeyFetch writes the fetchEnvkeyAction log row (fetch_handlers/fetch.ts
-// getTargetIds + getHandlerContext): targets are app/keyable/envkey, block ids
-// and the per-key environment ids (background targets land in the same table).
-func logEnvkeyFetch(database DB, generatedEnvkey *db.Object, keys []db.Object,
-	clientName, clientVersion, fetchServiceVersion, ip string) {
-	orgID := generatedEnvkey.Pkey
-	bodyStr := func(o *db.Object, k string) string {
-		if o == nil {
-			return ""
-		}
-		v, _ := o.Body[k].(string)
-		return v
-	}
-	appID := bodyStr(generatedEnvkey, "appId")
-	keyableParentID := bodyStr(generatedEnvkey, "keyableParentId")
-	envkeyID := bodyStr(generatedEnvkey, "id")
-	actorID, deviceID := keyableParentID, ""
-	if bodyStr(generatedEnvkey, "keyableParentType") == "localKey" {
-		actorID = bodyStr(generatedEnvkey, "userId")
-		deviceID = bodyStr(generatedEnvkey, "deviceId")
-	}
-	seen := map[string]bool{}
-	var targets []string
-	add := func(id string) {
-		if id != "" && !seen[id] {
-			seen[id] = true
-			targets = append(targets, id)
-		}
-	}
-	add(appID)
-	add(keyableParentID)
-	add(envkeyID)
-	for i := range keys {
-		key := &keys[i]
-		add(bodyStr(key, "blockId"))
-		add(bodyStr(key, "environmentId"))
-		if userID := bodyStr(key, "userId"); userID != "" {
-			if blockID := bodyStr(key, "blockId"); blockID != "" {
-				add(blockID + "|" + userID)
-			} else {
-				add(appID + "|" + userID)
-			}
-		}
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	tx, err := database.BeginTx(ctx, nil)
-	if err != nil {
-		return
-	}
-	defer tx.Rollback()
-	action := &api.Action{Type: "envkey/api/FETCH_ENVKEY"}
-	action.Meta.Client.ClientName = clientName
-	action.Meta.Client.ClientVersion = clientVersion
-	c := &api.Context{Ctx: ctx, Tx: tx, Action: action, Now: time.Now().UnixMilli(),
-		RequestIP: ip, TransactionID: uid.New()}
-	version := 0
-	if fetchServiceVersion != "" {
-		version, _ = strconv.Atoi(fetchServiceVersion)
-	}
-	stmts := logs.Statements(logs.Params{
-		C: c, ActionType: "envkey/api/FETCH_ENVKEY",
-		LoggableType: "fetchEnvkeyAction", ResponseType: "fetchResult",
-		OrgID: orgID, ActorID: actorID, DeviceID: deviceID, TargetIDs: targets,
-		Extra: map[string]any{"generatedEnvkeyId": envkeyID, "fetchServiceVersion": version},
-	})
-	if err := db.ExecuteTransactionStatements(ctx, tx, stmts); err == nil {
-		tx.Commit()
 	}
 }
 

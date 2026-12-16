@@ -417,6 +417,59 @@ func (s *socketServer) broadcastEnvkeys(orgID string, generatedEnvkeyIDs []strin
 	}
 }
 
+// ClearEnvkey closes and forgets every connection of one generated envkey
+// (clearEnvkeySockets with noReconnect=true).
+func ClearEnvkey(orgID, generatedEnvkeyID string) {
+	if Default == nil {
+		return
+	}
+	Default.clearMatchingEnvkey(func(e *envkeyConn) bool {
+		return e.orgID == orgID && e.generatedEnvkeyID == generatedEnvkeyID
+	})
+}
+
+// ClearOrgEnvkeys closes every envkey connection in one org
+// (clearOrgEnvkeySockets with noReconnect=true).
+func ClearOrgEnvkeys(orgID string) {
+	if Default == nil {
+		return
+	}
+	Default.clearMatchingEnvkey(func(e *envkeyConn) bool {
+		return e.orgID == orgID
+	})
+}
+
+func (s *socketServer) clearMatchingEnvkey(match func(*envkeyConn) bool) {
+	s.mu.Lock()
+	var closes []*websocket.Conn
+	for connectionID, e := range s.byConnection {
+		if !match(e) {
+			continue
+		}
+		closes = append(closes, e.conn)
+		delete(s.byConnection, connectionID)
+		if byEnvkey := s.envkeyConnections[e.orgID]; byEnvkey != nil {
+			if conns := byEnvkey[e.generatedEnvkeyID]; conns != nil && conns[e.connectionID] == e {
+				delete(conns, e.connectionID)
+				if len(conns) == 0 {
+					delete(byEnvkey, e.generatedEnvkeyID)
+				}
+			}
+			if len(byEnvkey) == 0 {
+				delete(s.envkeyConnections, e.orgID)
+			}
+		}
+	}
+	s.mu.Unlock()
+	for _, conn := range closes {
+		conn.SetWriteDeadline(time.Now().Add(time.Second))
+		conn.WriteControl(websocket.CloseMessage,
+			websocket.FormatCloseMessage(closeForbidden, "forbidden"),
+			time.Now().Add(time.Second))
+		conn.Close()
+	}
+}
+
 // ClearDevice closes and forgets one device connection (clearDeviceSocket).
 func ClearDevice(orgID, userID, deviceID string) {
 	if Default == nil {

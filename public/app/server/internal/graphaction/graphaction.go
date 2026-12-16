@@ -66,6 +66,11 @@ type Result struct {
 	// LogTargets mirrors handler.ts logTargetIds; nil falls back to the
 	// generic changed-id derivation.
 	LogTargets []string
+	// UpdatedGeneratedEnvkeyIDs mirrors graphHandlerResult.updatedGeneratedEnvkeyIds:
+	// stamp blobsUpdatedAt/updatedAt and notify their envkey sockets.
+	UpdatedGeneratedEnvkeyIDs []string
+	// ClearEnvkeySockets mirrors graphHandlerResult.clearEnvkeySockets.
+	ClearEnvkeySockets []api.EnvkeySocketClear
 }
 
 // Bulk serves BULK_GRAPH_ACTION over the given graph-action routes.
@@ -94,6 +99,9 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 	var handlerCtx map[string]any
 	var response func(c *api.Context, g map[string]*db.Object, hc map[string]any, userGraph map[string]map[string]any, graphUpdatedAt, now int64) any
 	rbacUpdate := false
+	var updatedEnvkeyIDs []string
+	updatedEnvkeySeen := map[string]bool{}
+	var clearEnvkeySockets []api.EnvkeySocketClear
 
 	// handler.ts only takes the locking re-read for a bulk action or an
 	// orgAction; single reads compare against the org loaded during auth, and
@@ -159,6 +167,13 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 		if err != nil {
 			return nil, items, err
 		}
+		for _, id := range res.UpdatedGeneratedEnvkeyIDs {
+			if id != "" && !updatedEnvkeySeen[id] {
+				updatedEnvkeySeen[id] = true
+				updatedEnvkeyIDs = append(updatedEnvkeyIDs, id)
+			}
+		}
+		clearEnvkeySockets = append(clearEnvkeySockets, res.ClearEnvkeySockets...)
 		if h.ClearOrphanedLocals {
 			res.Items = db.Merge(res.Items, graph.NewCtx(g).ClearOrphanedLocals(c.Now))
 		}
@@ -208,6 +223,12 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 		}
 	}
 
+	// handler.ts stamps blobsUpdatedAt/updatedAt on updated generated envkeys
+	// before diffing the graph.
+	stampUpdatedGeneratedEnvkeys(g, updatedEnvkeyIDs, c.Now)
+	c.UpdatedGeneratedEnvkeyIDs = append(c.UpdatedGeneratedEnvkeyIDs, updatedEnvkeyIDs...)
+	c.ClearEnvkeySockets = append(c.ClearEnvkeySockets, clearEnvkeySockets...)
+
 	graphItems := graph.GetGraphTransactionItems(prev, g, c.Now)
 	items = db.Merge(items, graphItems)
 	// hasGraphTransactionItems: env-key/blob rows are not graph changes and
@@ -242,6 +263,21 @@ func run(c *api.Context, routes map[string]Handler, subs []SubAction) (any, db.O
 		"graphUpdatedAt": graphUpdatedAt,
 		"timestamp":      c.Now,
 	}, items, nil
+}
+
+// stampUpdatedGeneratedEnvkeys mirrors handler.ts's updatedGeneratedEnvkeyIds
+// block: bump blobsUpdatedAt/updatedAt on each named generated envkey.
+func stampUpdatedGeneratedEnvkeys(g map[string]*db.Object, ids []string, now int64) {
+	for _, id := range ids {
+		if g[id] == nil {
+			continue
+		}
+		next := graph.Replace(g, id)
+		next.Body["blobsUpdatedAt"] = now
+		next.Body["updatedAt"] = now
+		next.UpdatedAt = now
+		g[id] = next
+	}
 }
 
 // EnvParamsApplier is installed by the blob package (it owns the env-param

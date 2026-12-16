@@ -6,11 +6,6 @@ import "github.com/envkey/envkey/public/app/server/internal/db"
 // getPermittedGraphObjects. The TS returns them grouped by type; getUserGraph
 // immediately flattens those values and drops empties, so the flat list is all
 // anything downstream needs.
-//
-// pubkeyRevocationRequests are omitted: the TS filters them with
-// authz.canRevokeTrustedUserPubkey, which belongs to the authz layer (not yet
-// ported). The permitted-graph fixture contains none, so parity holds until one
-// appears — add them together with the authz port.
 func (c *Ctx) PermittedObjects(userID, deviceID string) []*db.Object {
 	return c.permittedObjects(userID, deviceID, false)
 }
@@ -171,6 +166,14 @@ func (c *Ctx) permittedObjects(userID, deviceID string, includeDeleted bool) []*
 	permitted = append(permitted, byType["appRoleEnvironmentRoles"]...)
 	permitted = append(permitted, byType["externalAuthProviders"]...)
 	permitted = append(permitted, byType["scimProvisioningProviders"]...)
+
+	permitted = append(permitted, filter(byType["pubkeyRevocationRequests"],
+		func(request *db.Object) bool {
+			if isDeleted(request) || bodyInt(request, "deletedAt") > 0 {
+				return false
+			}
+			return c.CanRevokeTrustedUserPubkey(userID, bodyStr(request, "targetId"))
+		})...)
 
 	permitted = append(permitted, filter(byType["rootPubkeyReplacements"],
 		func(r *db.Object) bool {
