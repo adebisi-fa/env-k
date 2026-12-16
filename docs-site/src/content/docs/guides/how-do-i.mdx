@@ -1,0 +1,178 @@
+---
+title: How Do I . . .
+description: Short answers for joining an org and managing an app's variables, from the web UI or the CLI.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Task-sized answers for the things people do right after a server is running.
+Each section has a web UI path and a CLI path; use whichever matches where you
+work.
+
+## Accept an invitation to an org
+
+An invite needs two separate secrets:
+
+| Token | Where it comes from |
+| --- | --- |
+| **Invite Token** | The invite email sent to you by the EnvKey server |
+| **Encryption Token** | Sent directly by the person who invited you, through a channel you trust |
+
+They are deliberately not sent together. If you only have one, ask the
+inviter before trying again.
+
+### In the web UI
+
+1. Open the web UI and choose **Accept Invite** in the sidebar, or follow the
+   link in the invite email.
+2. Paste the **Invite Token** from the email.
+3. Paste the **Encryption Token** from the inviter.
+4. Choose **Next**. The invite is loaded and verified; check that the listed
+   sender is the person you expect.
+5. Give the device a unique **Device Name**, then choose **Sign In**.
+6. If the organization requires a device passphrase or uses SSO, complete that
+   prompt.
+
+The new device appears under your account, and the apps your roles allow appear
+in the app list.
+
+### In the CLI
+
+Start the local core once, then accept the invite:
+
+```bash
+envk core start
+
+envk accounts accept-invite \
+  --invite-token "$INVITE_TOKEN" \
+  --encryption-token "$ENCRYPTION_TOKEN" \
+  --name work-laptop
+```
+
+`--name` is the device name; choose one that identifies the machine and is not
+already used by another active device on your account. Then verify:
+
+```bash
+envk whoami
+envk apps list
+```
+
+Device grants use the same screen and command: they authorize another device
+for an existing account instead of joining a new org.
+
+<Aside type="caution" title="Tokens are one-time credentials">
+  Do not paste tokens into a shared issue, chat channel, or commit. If a token
+  is exposed, ask an org admin to revoke the invite or device and issue a new
+  one.
+</Aside>
+
+### If accepting fails
+
+- **Invite Token invalid** — the invite expired, was already accepted, or was
+  copied incompletely. Ask for a fresh invite.
+- **There was a problem loading and verifying your invite** — the two tokens
+  are usually swapped or truncated. Paste the invite token in the first field
+  and the encryption token in the second.
+- **You already have a device with the same name** — pick a different device
+  name in the web UI.
+- **Authentication required** — start the local core (`envk core start`) and
+  run the CLI command again.
+
+## Manage variables for an App
+
+Variables belong to one environment of one app. Edits are staged as **pending
+changes** and become visible to `envk-source` only after you commit them.
+
+Your role decides what you can do: a read role can view values, a write role
+can change them. Production usually grants write to fewer people than
+development.
+
+### In the web UI
+
+1. Open the app, then select the environment column you want to change.
+2. To add a variable, choose **Add Variable**, enter the key and value, and
+   confirm.
+3. To edit, click the value cell and enter the new value. To remove, delete the
+   entry from the grid.
+4. Review the staged edits under **Pending Changes**.
+5. Choose **Commit Pending Changes**, add a message, and confirm.
+
+The committed values are what new runtime fetches receive.
+
+### In the CLI
+
+List the app's environments and show the current values:
+
+```bash
+envk envs list my-app
+envk envs show my-app development
+```
+
+Set, remove, or empty variables:
+
+```bash
+envk envs set my-app development DATABASE_URL=postgres://localhost/app
+envk envs set my-app development FEATURE_FLAG_URL=https://flags.internal
+
+envk envs set my-app development --remove OLD_KEY
+envk envs set my-app development --empty OPTIONAL_KEY
+```
+
+Those commands stage changes. Review and commit them:
+
+```bash
+envk envs pending
+envk envs commit my-app development --message "add database URL"
+```
+
+For a one-step change, commit in the same command:
+
+```bash
+envk envs set my-app production \
+  FEATURE_FLAG_URL=https://flags.internal \
+  --commit --message "promote feature flag"
+```
+
+### Move values in bulk
+
+Import a dotenv, JSON, or YAML file, then commit:
+
+```bash
+envk envs import my-app development .env.local
+envk envs pending
+envk envs commit my-app development --message "import local secrets"
+```
+
+Export for a backup or a review (the file contains plaintext secrets, so write
+it somewhere private and delete it when done):
+
+```bash
+envk envs export my-app development ./my-app-dev.json --format json-pretty
+envk envs export my-app production ./my-app-prod.env --format env
+```
+
+Supported `--format` values are `json` (default), `json-pretty`, `yaml`, and
+`env`.
+
+### Review history
+
+```bash
+envk versions list my-app production
+envk versions diffs my-app production
+```
+
+Use `envk versions revert` to return an environment, or specific variables, to
+an earlier commit.
+
+### Consume the values at runtime
+
+`envk-source` fetches the committed environment for the `ENVKEY` it is given:
+
+```bash
+envk-source -- ./run-app
+```
+
+Restart the app after a commit, or run `envk-source --watch -- ./run-app` to
+reload when the environment changes. See [Clients](/install/clients/) for
+installing `envk-source` and [Team workflow](/guides/team-workflow/) for roles,
+promotion, and offboarding.
