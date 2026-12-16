@@ -21,7 +21,7 @@ import (
 // graph into the account state. On success it returns the API payload as the
 // resultAction payload, exactly like TS's handleSuccess.
 func (s *stateStore) proxyGraphAction(accountID, actionType string, payload map[string]any, client any, api apiPoster, spec actionSpec) (map[string]any, error) {
-	if s.ensureAccount(accountID) == nil {
+	if !spec.unauthenticated && s.ensureAccount(accountID) == nil {
 		return nil, errors.New("Action requires authentication.")
 	}
 	acct := s.accountStates[accountID]
@@ -49,9 +49,9 @@ func (s *stateStore) proxyGraphAction(accountID, actionType string, payload map[
 		payload = withEnvelope
 	}
 	if spec.unauthenticated {
-		// Pin to the account's own host: sign-in actions run pre-token
-		// against self-hosted servers, not the default cloud host.
-		res, err = postUnauthAt(api, s, s.hostURL(accountID), actionType, payload, client, loggable)
+		// Sign-in/up actions run before an account exists, so route via
+		// context.hostUrl or the known account's host, falling back to cloud.
+		res, err = postUnauthAt(api, s, s.effectiveHostURL(accountID), actionType, payload, client, loggable)
 	} else {
 		res, err = api.postAPIAction(s, accountID, actionType, payload, client, loggable, graphUpdatedAt, nil)
 	}
@@ -61,20 +61,25 @@ func (s *stateStore) proxyGraphAction(accountID, actionType string, payload map[
 
 	// handler.ts success reducer (graphAction branch).
 	if spec.graphAction {
-		if graph, ok := asGraph(res["graph"]); ok {
-			acct["graph"] = graph
-			acct["graphUpdatedAt"] = res["graphUpdatedAt"]
-			s.clearOrphanedEnvUpdates(accountID)
-		} else if diffsRaw, ok := res["diffs"]; ok {
-			patched, err := applyGraphPatch(acct["graph"], diffsRaw)
-			if err != nil {
-				return nil, fmt.Errorf("applying graph diffs: %w", err)
-			}
-			acct["graph"] = patched
-			acct["graphUpdatedAt"] = res["graphUpdatedAt"]
-			s.clearOrphanedEnvUpdates(accountID)
+		if acct == nil {
+			acct = s.ensureAccount(accountID)
 		}
-		s.clearRevokedOrOutdatedSessionPubkeys(accountID)
+		if acct != nil {
+			if graph, ok := asGraph(res["graph"]); ok {
+				acct["graph"] = graph
+				acct["graphUpdatedAt"] = res["graphUpdatedAt"]
+				s.clearOrphanedEnvUpdates(accountID)
+			} else if diffsRaw, ok := res["diffs"]; ok {
+				patched, err := applyGraphPatch(acct["graph"], diffsRaw)
+				if err != nil {
+					return nil, fmt.Errorf("applying graph diffs: %w", err)
+				}
+				acct["graph"] = patched
+				acct["graphUpdatedAt"] = res["graphUpdatedAt"]
+				s.clearOrphanedEnvUpdates(accountID)
+			}
+			s.clearRevokedOrOutdatedSessionPubkeys(accountID)
+		}
 	}
 	return res, nil
 }

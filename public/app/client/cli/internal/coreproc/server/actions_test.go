@@ -615,6 +615,29 @@ func TestEmailVerificationWorksSignedOut(t *testing.T) {
 	}
 }
 
+func TestEmailVerificationWorksWithoutAccountContext(t *testing.T) {
+	// Fresh UI sign-up/sign-in dispatch has no accountIdOrCliKey yet. TS only
+	// requires authentication when actionParams.authenticated is true, so an
+	// unauthenticated action must still dispatch and honor context.hostUrl.
+	f := newTestFixture(t)
+	f.api.proxy = map[string]any{"type": "success"}
+	body := `{"action":{"type":"envkey/api/CREATE_EMAIL_VERIFICATION","payload":{"authType":"sign_up","email":"test@example.test"}},"context":{"clientId":"client-1","hostUrl":"envk.example.test"}}`
+	res := runAction(t, f, body)
+	var parsed map[string]any
+	if err := json.Unmarshal(res.Body.Bytes(), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if success, _ := parsed["success"].(bool); !success {
+		t.Fatalf("accountless CREATE_EMAIL_VERIFICATION failed: %s", res.Body.String())
+	}
+	if len(f.api.unauthCalls) != 1 || f.api.unauthCalls[0] != "envkey/api/CREATE_EMAIL_VERIFICATION" {
+		t.Fatalf("action did not go out unauthenticated: %v", f.api.unauthCalls)
+	}
+	if got := f.api.lastHost; got != "https://envk.example.test" {
+		t.Fatalf("unauthenticated action host = %q, want context.hostUrl", got)
+	}
+}
+
 func TestAccountStateDefaultsAreIsolated(t *testing.T) {
 	f := newTestFixture(t)
 	one := f.store.ensureAccount("account-one")
