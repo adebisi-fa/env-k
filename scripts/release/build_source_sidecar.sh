@@ -37,7 +37,7 @@ command -v go >/dev/null || { echo "build_source_sidecar: go is required" >&2; e
 
 VERSION=${2:-$(curl -fsSL "https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100" 2> /dev/null |
   grep -o '"tag_name":[[:space:]]*"source-v[0-9][^"]*"' |
-  head -1 | sed 's/.*"source-v\([^"]*\)".*/\1/')}
+  sed 's/.*"source-v\([^"]*\)".*/\1/' | sort -V | tail -1)}
 [ -n "$VERSION" ] || { echo "build_source_sidecar: no source-v* release found; pass a version explicitly" >&2; exit 1; }
 
 OUT="$BIN_DIR/envk-source-$TARGET$EXE"

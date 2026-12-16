@@ -72,8 +72,8 @@ jobs:
           [ -z "$v" ] && [ "$EVENT" = "workflow_run" ] && case "$WF_TAG" in server-v*) v="${WF_TAG#server-v}" ;; esac
           if [ -z "$v" ]; then
             v=$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" "https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100" \
-              | grep -o '"tag_name":[[:space:]]*"server-v[0-9][^"]*"' | head -1 \
-              | sed 's/.*"server-v\([^"]*\)".*/\1/')
+              | grep -o '"tag_name":[[:space:]]*"server-v[0-9][^"]*"' \
+              | sed 's/.*"server-v\([^"]*\)".*/\1/' | sort -V | tail -1)
           fi
           [ -n "$v" ] || { echo "::error::no server-v* release found; publish one or pass a version"; exit 1; }
           # Resolve the UI version here while authenticated: the Dockerfile's
@@ -81,8 +81,8 @@ jobs:
           ui_v="$INPUT_UI"
           if [ -z "$ui_v" ]; then
             ui_v=$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" "https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100" \
-              | grep -o '"tag_name":[[:space:]]*"web-ui-v[0-9][^"]*"' | head -1 \
-              | sed 's/.*"web-ui-v\([^"]*\)".*/\1/')
+              | grep -o '"tag_name":[[:space:]]*"web-ui-v[0-9][^"]*"' \
+              | sed 's/.*"web-ui-v\([^"]*\)".*/\1/' | sort -V | tail -1)
           fi
           [ -n "$ui_v" ] || { echo "::error::no web-ui-v* release found"; exit 1; }
           # UI-only rebuilds get a tag suffix revealing the baked bundle; the
@@ -137,8 +137,8 @@ jobs:
           [ -z "$v" ] && [ "$EVENT" = "workflow_run" ] && v="${WF_TAG#web-ui-v}"
           if [ -z "$v" ]; then
             v=$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" "https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100" \
-              | grep -o '"tag_name":[[:space:]]*"web-ui-v[0-9][^"]*"' | head -1 \
-              | sed 's/.*"web-ui-v\([^"]*\)".*/\1/')
+              | grep -o '"tag_name":[[:space:]]*"web-ui-v[0-9][^"]*"' \
+              | sed 's/.*"web-ui-v\([^"]*\)".*/\1/' | sort -V | tail -1)
           fi
           [ -n "$v" ] || { echo "::error::no web-ui-v* release found; publish one or pass a version"; exit 1; }
           echo "version=$v" >> "$GITHUB_OUTPUT"

@@ -275,3 +275,41 @@ func TestRunAutoRequiresYes(t *testing.T) {
 		t.Fatalf("auto mode error = %v", err)
 	}
 }
+
+func TestNewestVersionIgnoresReleaseListOrder(t *testing.T) {
+	tags := []string{
+		"cli-v2.9.9", "cli-v2.9.8", "cli-v2.9.7", "cli-v2.9.11", "cli-v2.9.10",
+		"source-v2.5.4", "web-ui-v1.0.10",
+	}
+	if got := newestVersion(tags, "cli-v"); got != "2.9.11" {
+		t.Fatalf("newest cli = %q, want 2.9.11", got)
+	}
+	if got := newestVersion(tags, "source-v"); got != "2.5.4" {
+		t.Fatalf("newest source = %q, want 2.5.4", got)
+	}
+	if got := newestVersion(tags, "server-v"); got != "" {
+		t.Fatalf("newest server = %q, want none", got)
+	}
+}
+
+func TestLatestVersionPrefersPointer(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/cli/version.txt" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte("2.9.12\n"))
+	}))
+	t.Cleanup(ts.Close)
+
+	version, err := latestVersion(context.Background(), Options{
+		TagPrefix:  "cli-v",
+		VersionURL: ts.URL + "/cli/version.txt",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if version != "2.9.12" {
+		t.Fatalf("latestVersion = %q, want the pointer's 2.9.12", version)
+	}
+}

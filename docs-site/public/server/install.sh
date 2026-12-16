@@ -112,7 +112,8 @@ else
     if [ -n "${GITHUB_TOKEN:-}" ]; then auth=(-H "Authorization: Bearer $GITHUB_TOKEN"); fi
     VERSION=$(curl -fsSL "${auth[@]}" "$RELEASES_API" 2> /dev/null |
       grep -o '"tag_name":[[:space:]]*"server-v[0-9][^"]*"' |
-      head -1 | sed 's/.*"server-v\([^"]*\)".*/\1/')
+      sed 's/.*"server-v\([^"]*\)".*/\1/' |
+      sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
     if [ -z "$VERSION" ]; then
       VERSION=$DEFAULT_VERSION
       warn "version lookup failed (network or GitHub rate limit); installing $VERSION, the version current when this script was last deployed"

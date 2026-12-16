@@ -37,9 +37,14 @@ type Options struct {
 	// CurrentVersion is the installed version.
 	CurrentVersion string
 	// VersionURLEnv optionally points at a plain-text version endpoint (the
-	// same mirror hook the installers use). Empty falls back to the GitHub
-	// release list.
+	// same mirror hook the installers use). Empty falls back to VersionURL,
+	// then the GitHub release list.
 	VersionURLEnv string
+	// VersionURL is the component's plain-text pointer file, e.g.
+	// https://env-k.dev/cli/version.txt. Upgrades prefer it over the GitHub
+	// API for the same reason the installers do: unauthenticated API calls
+	// are limited to 60/hour per IP and shared networks exhaust that.
+	VersionURL string
 	// VersionEnv is the installer variable to pin, e.g. ENVKEY_CLI_VERSION.
 	VersionEnv string
 	// InstallDirEnv is the installer variable that overrides the install
@@ -185,14 +190,19 @@ func DefaultInstallDir() string {
 func latestVersion(ctx context.Context, o Options) (string, error) {
 	if o.VersionURLEnv != "" {
 		if url := strings.TrimSpace(os.Getenv(o.VersionURLEnv)); url != "" {
-			body, err := get(ctx, url)
+			version, err := pointerVersion(ctx, url)
 			if err != nil {
 				return "", fmt.Errorf("reading %s: %w", o.VersionURLEnv, err)
 			}
-			version := strings.TrimSpace(string(body))
-			if !validVersion(version) {
-				return "", fmt.Errorf("%s returned an invalid version %q", o.VersionURLEnv, version)
-			}
+			return version, nil
+		}
+	}
+
+	// Prefer the env-k.dev pointer, as the installers do. A missing or stale
+	// pointer must not block upgrades, so any failure falls through to the
+	// release list.
+	if o.VersionURL != "" {
+		if version, err := pointerVersion(ctx, o.VersionURL); err == nil {
 			return version, nil
 		}
 	}
@@ -208,15 +218,49 @@ func latestVersion(ctx context.Context, o Options) (string, error) {
 	if err := json.Unmarshal(body, &releases); err != nil {
 		return "", fmt.Errorf("parsing release list: %w", err)
 	}
+	tags := make([]string, 0, len(releases))
 	for _, release := range releases {
-		if strings.HasPrefix(release.TagName, o.TagPrefix) {
-			version := strings.TrimPrefix(release.TagName, o.TagPrefix)
-			if validVersion(version) {
-				return version, nil
-			}
+		tags = append(tags, release.TagName)
+	}
+	version := newestVersion(tags, o.TagPrefix)
+	if version == "" {
+		return "", fmt.Errorf("no %s* release found", o.TagPrefix)
+	}
+	return version, nil
+}
+
+// pointerVersion reads a plain-text version file and validates it.
+func pointerVersion(ctx context.Context, url string) (string, error) {
+	body, err := get(ctx, url)
+	if err != nil {
+		return "", err
+	}
+	version := strings.TrimSpace(string(body))
+	if !validVersion(version) {
+		return "", fmt.Errorf("%s returned an invalid version %q", url, version)
+	}
+	return version, nil
+}
+
+// newestVersion returns the highest version among tags with the given prefix.
+// It does not trust the release list's order: GitHub has returned newer
+// releases after older ones, which made "first match" report a stale latest
+// (e.g. cli-v2.9.9 when cli-v2.9.11 existed).
+func newestVersion(tags []string, prefix string) string {
+	newest := ""
+	for _, tag := range tags {
+		if !strings.HasPrefix(tag, prefix) {
+			continue
+		}
+		version := strings.TrimPrefix(tag, prefix)
+		if !validVersion(version) {
+			continue
+		}
+		if newest == "" || IsNewer(newest, version) {
+			newest = version
 		}
 	}
-	return "", fmt.Errorf("no %s* release found", o.TagPrefix)
+	return newest
 }
 
 func validVersion(version string) bool {

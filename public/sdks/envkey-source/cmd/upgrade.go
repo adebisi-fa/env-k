@@ -22,6 +22,7 @@ func upgradeCommand() *cobra.Command {
 				TagPrefix:       "source-v",
 				CurrentVersion:  version.Version,
 				VersionURLEnv:   "ENVK_SOURCE_VERSION_URL",
+				VersionURL:      "https://env-k.dev/source/version.txt",
 				VersionEnv:      "ENVK_SOURCE_VERSION",
 				InstallDirEnv:   "ENVK_SOURCE_INSTALL_DIR",
 				BinaryName:      "envk-source",

@@ -66,7 +66,8 @@ jobs:
           for c in source cli server web-ui desktop; do
             v=$(printf '%s\n' "$releases" |
               grep -o "\"tag_name\":[[:space:]]*\"$c-v[0-9][^\"]*\"" |
-              head -1 | sed "s/.*\"$c-v\([^\"]*\)\".*/\1/")
+              sed "s/.*\"$c-v\([^\"]*\)\".*/\1/" |
+              sort -V | tail -1)
             [ -n "$v" ] || { echo "no $c-v* release found; refusing to stamp" >&2; exit 1; }
             mkdir -p "docs-site/dist/$c"
             printf '%s\n' "$v" > "docs-site/dist/$c/version.txt"

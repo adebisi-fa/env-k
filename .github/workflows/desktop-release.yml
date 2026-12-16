@@ -120,8 +120,8 @@ jobs:
           # Authenticated: the unauthenticated releases API is rate-limited (403)
           # from shared runner IPs.
           versions=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName')
-          v=$(printf '%s\n' "$versions" | sed -n 's/^cli-v//p' | head -1)
-          source_v=$(printf '%s\n' "$versions" | sed -n 's/^source-v//p' | head -1)
+          v=$(printf '%s\n' "$versions" | sed -n 's/^cli-v//p' | sort -V | tail -1)
+          source_v=$(printf '%s\n' "$versions" | sed -n 's/^source-v//p' | sort -V | tail -1)
           [ -n "$v" ] || { echo "::error::no cli-v* release found — publish the CLI before releasing the desktop"; exit 1; }
           [ -n "$source_v" ] || { echo "::error::no source-v* release found"; exit 1; }
           printf '%s\n' "$v" > releases/cli/cli-version.txt

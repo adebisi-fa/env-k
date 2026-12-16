@@ -21,6 +21,7 @@ func (a *app) upgradeCommand() *cobra.Command {
 				TagPrefix:       "cli-v",
 				CurrentVersion:  coreproc.CLIVersion,
 				VersionURLEnv:   "ENVKEY_CLI_VERSION_URL",
+				VersionURL:      "https://env-k.dev/cli/version.txt",
 				VersionEnv:      "ENVKEY_CLI_VERSION",
 				InstallDirEnv:   "ENVKEY_CLI_INSTALL_DIR",
 				BinaryName:      "envk",
