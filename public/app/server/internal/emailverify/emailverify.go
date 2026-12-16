@@ -98,15 +98,51 @@ func Create(c *api.Context) (any, db.ObjectTransactionItems, error) {
 		db.ObjectTransactionItems{Puts: []db.Put{put}, SoftDeleteKeys: revoked}, nil
 }
 
+// Check handles CHECK_EMAIL_TOKEN_VALID: TS email_verifications.ts validates an
+// active verification token without consuming it.
+func Check(c *api.Context) (any, db.ObjectTransactionItems, error) {
+	var p struct {
+		Email string `json:"email"`
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(c.Action.Payload, &p); err != nil {
+		return nil, db.ObjectTransactionItems{}, api.Err("invalid payload", 400)
+	}
+	ev, err := getActiveEmailVerification(c.Ctx, c.Tx, p.Email, p.Token)
+	if err != nil {
+		return nil, db.ObjectTransactionItems{}, err
+	}
+	if ev == nil {
+		return nil, db.ObjectTransactionItems{}, api.Err("email token invalid", 401)
+	}
+	return map[string]any{"type": "success"}, db.ObjectTransactionItems{}, nil
+}
+
+// activeEmailVerification mirrors getActiveEmailVerification's checks.
+func activeEmailVerification(ev *db.Object, token string) bool {
+	if ev == nil || isDeleted(ev) {
+		return false
+	}
+	return crypto.Sha256(token) == crypto.Sha256(bodyStr(ev, "token"))
+}
+
+func getActiveEmailVerification(ctx context.Context, tx *sql.Tx, email, token string) (*db.Object, error) {
+	ev, err := db.GetDB(ctx, tx, db.DbKey{Pkey: Pkey(email), Skey: token}, nil, "")
+	if err != nil || !activeEmailVerification(ev, token) {
+		return nil, err
+	}
+	return ev, nil
+}
+
 // VerifyToken mirrors auth.verifyEmailToken: it returns the items that consume the
 // verification, or nil when the token is missing, revoked, already used, the wrong
 // type, or expired.
 func VerifyToken(ctx context.Context, tx *sql.Tx, email, token, authType string, now int64) (*db.ObjectTransactionItems, error) {
-	ev, err := db.GetDB(ctx, tx, db.DbKey{Pkey: Pkey(email), Skey: token}, nil, "")
+	ev, err := getActiveEmailVerification(ctx, tx, email, token)
 	if err != nil || ev == nil {
 		return nil, err
 	}
-	if isDeleted(ev) || has(ev, "verifiedAt") {
+	if has(ev, "verifiedAt") {
 		return nil, nil
 	}
 	if bodyStr(ev, "authType") != authType {

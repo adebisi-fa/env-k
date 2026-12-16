@@ -101,6 +101,7 @@ var graphActions = map[string]graphaction.Handler{
 // routes maps action types (without the envkey/api/ prefix) to their handlers.
 var routes = map[string]api.Route{
 	"CREATE_EMAIL_VERIFICATION": {Handler: emailverify.Create},
+	"CHECK_EMAIL_TOKEN_VALID":   {Handler: emailverify.Check},
 	"CREATE_SESSION":            {Handler: sessions.CreateSession},
 	"GET_SESSION":               {Authenticated: true, Handler: sessions.GetSession},
 	"CLEAR_TOKEN":               {Authenticated: true, Handler: sessions.ClearToken},

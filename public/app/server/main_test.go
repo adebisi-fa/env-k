@@ -53,3 +53,10 @@ func TestSMTPFlagValues(t *testing.T) {
 		t.Fatalf("values %+v", v)
 	}
 }
+
+func TestCheckEmailTokenValidRoute(t *testing.T) {
+	route, ok := routes["CHECK_EMAIL_TOKEN_VALID"]
+	if !ok || route.Handler == nil || route.Authenticated {
+		t.Fatalf("CHECK_EMAIL_TOKEN_VALID route = %+v, ok=%v", route, ok)
+	}
+}

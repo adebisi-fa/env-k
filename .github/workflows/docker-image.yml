@@ -61,6 +61,7 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
           WF_TAG: ${{ github.event.workflow_run.head_branch }}
           INPUT: ${{ inputs.server_version }}
+          INPUT_UI: ${{ inputs.web_ui_version }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
@@ -75,23 +76,35 @@ jobs:
               | sed 's/.*"server-v\([^"]*\)".*/\1/')
           fi
           [ -n "$v" ] || { echo "::error::no server-v* release found; publish one or pass a version"; exit 1; }
+          # Resolve the UI version here while authenticated: the Dockerfile's
+          # unauthenticated release-list lookup hits GitHub's rate limit (403).
+          ui_v="$INPUT_UI"
+          if [ -z "$ui_v" ]; then
+            ui_v=$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" "https://api.github.com/repos/adebisi-fa/env-k/releases?per_page=100" \
+              | grep -o '"tag_name":[[:space:]]*"web-ui-v[0-9][^"]*"' | head -1 \
+              | sed 's/.*"web-ui-v\([^"]*\)".*/\1/')
+          fi
+          [ -n "$ui_v" ] || { echo "::error::no web-ui-v* release found"; exit 1; }
           # UI-only rebuilds get a tag suffix revealing the baked bundle; the
           # fetched release asset stays the plain server version.
           tag="$v"
           case "${WF_TAG:-}" in web-ui-v*) tag="$tag--ui-${WF_TAG#web-ui-v}" ;; esac
           echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "ui-version=$ui_v" >> "$GITHUB_OUTPUT"
           echo "image-tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "baking envk-server $tag"
+          echo "baking envk-server $tag (UI $ui_v)"
 
       - name: Build + push
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UI_VERSION: ${{ steps.v.outputs.ui-version }}
         run: |
           set -euo pipefail
           v="${{ steps.v.outputs.version }}"
           tag="${{ steps.v.outputs.image-tag }}"
           docker build -f deploy/docker/Dockerfile.server \
             --build-arg SERVER_VERSION="$v" \
+            --build-arg UI_VERSION="$UI_VERSION" \
             -t "$REGISTRY/envk-server:$tag" -t "$REGISTRY/envk-server:latest" .
           echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker push "$REGISTRY/envk-server:$tag"
