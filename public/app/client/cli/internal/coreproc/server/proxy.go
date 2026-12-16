@@ -53,7 +53,7 @@ func (s *stateStore) proxyGraphAction(accountID, actionType string, payload map[
 		// context.hostUrl or the known account's host, falling back to cloud.
 		res, err = postUnauthAt(api, s, s.effectiveHostURL(accountID), actionType, payload, client, loggable)
 	} else {
-		res, err = api.postAPIAction(s, accountID, actionType, payload, client, loggable, graphUpdatedAt, nil)
+		res, err = postAPI(api, s, accountID, actionType, payload, client, loggable, graphUpdatedAt, nil)
 	}
 	if err != nil {
 		return nil, err

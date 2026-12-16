@@ -178,7 +178,7 @@ func (s *stateStore) processRootPubkeyReplacements(accountID string, commit bool
 	if err != nil {
 		return err
 	}
-	if _, err := api.postAPIAction(s, accountID, "envkey/api/UPDATE_TRUSTED_ROOT_PUBKEY",
+	if _, err := postAPI(api, s, accountID, "envkey/api/UPDATE_TRUSTED_ROOT_PUBKEY",
 		map[string]any{
 			"signedTrustedRoot": map[string]any{"data": signedRoot.Data},
 			"replacementIds":    replacementIDs,

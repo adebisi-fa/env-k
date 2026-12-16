@@ -109,7 +109,7 @@ func (s *stateStore) fetchEnvs(accountID string, rootPayload map[string]any, req
 		apiByParent[envParentID] = entry
 	}
 
-	res, err := api.postAPIAction(s, accountID, "envkey/api/FETCH_ENVS", apiPayload,
+	res, err := postAPI(api, s, accountID, "envkey/api/FETCH_ENVS", apiPayload,
 		requestClient, []string{"fetchMetaAction"}, graphUpdatedAt, nil)
 	if err != nil {
 		return nil, err

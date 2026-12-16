@@ -244,7 +244,7 @@ func (s *stateStore) updateEnvironmentRole(accountID, clientID string, payload m
 	}
 
 	graphUpdatedAt := s.graphUpdatedAt(accountID)
-	res, err := api.postAPIAction(s, accountID, "envkey/api/RBAC_UPDATE_ENVIRONMENT_ROLE",
+	res, err := postAPI(api, s, accountID, "envkey/api/RBAC_UPDATE_ENVIRONMENT_ROLE",
 		requestPayload, client, []string{"orgAction"}, graphUpdatedAt, nil)
 	if err != nil {
 		return fail(err)

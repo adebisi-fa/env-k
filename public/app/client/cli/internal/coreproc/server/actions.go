@@ -420,20 +420,11 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	// the new account, so its graph/trustedRoot land in the response diffs.
 	resultAccountID := accountID
 
-	// handler.ts retries an apiRequestAction once when the API answers 400
-	// "client graph outdated": jitter, refresh the session (or re-authenticate
-	// a CLI key), then re-dispatch the root action. The retry re-runs the whole
-	// switch so payloads are rebuilt from the refreshed graph state.
-	retriedOutdatedGraph := false
-
-dispatch:
 	switch actionType {
 	case actionSetAccountHost:
 		successPayload, actionErr = store.setAccountHost(accountID, asString(payload["hostUrl"]))
 		resultAction = successAction(actionType, action, successPayload)
 	case actionSetUIURL:
-		setOrDelete(store.proc, "uiLastSelectedUrl", payload["url"])
-		resultAction = action
 		setOrDelete(store.proc, "uiLastSelectedUrl", payload["url"])
 		resultAction = action
 	case actionUpdateEntryVal:
@@ -623,17 +614,6 @@ dispatch:
 			successPayload, actionErr = store.proxyGraphAction(accountID, actionType, payload, client, s.api, spec)
 		}
 		resultAction = successAction(actionType, action, successPayload)
-	}
-
-	if actionErr != nil && !retriedOutdatedGraph && isOutdatedGraphError(actionErr) {
-		if refreshErr := store.refreshAfterOutdatedGraph(accountID, clientID, actionType, payload, client, s.api); refreshErr == nil {
-			retriedOutdatedGraph = true
-			now = nowMillis()
-			store.touch(accountID, clientID, now)
-			resultAction, successPayload, actionErr = nil, nil, nil
-			resultAccountID = accountID
-			goto dispatch
-		}
 	}
 
 	// handler.ts success reducers: clear revoked/outdated trusted session
@@ -1045,7 +1025,7 @@ func (s *stateStore) refreshSession(accountID string, payload map[string]any, cl
 			apiPayload["graphUpdatedAt"] = gu
 		}
 	}
-	res, err := api.postAPIAction(s, accountID, "envkey/api/GET_SESSION", apiPayload,
+	res, err := postAPI(api, s, accountID, "envkey/api/GET_SESSION", apiPayload,
 		client, []string{"fetchMetaAction"}, nil, nil)
 	if err != nil {
 		return nil, err

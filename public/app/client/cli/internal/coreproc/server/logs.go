@@ -57,7 +57,7 @@ func (s *stateStore) fetchLogs(accountID, clientID string, payload map[string]an
 	c["isFetchingLogs"] = true
 	defer delete(c, "isFetchingLogs")
 
-	res, err := api.postAPIAction(s, accountID, "envkey/api/FETCH_LOGS", payload,
+	res, err := postAPI(api, s, accountID, "envkey/api/FETCH_LOGS", payload,
 		client, []string{"fetchLogsAction"}, nil, nil)
 	if err != nil {
 		return nil, err

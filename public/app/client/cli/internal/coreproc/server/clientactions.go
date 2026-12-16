@@ -428,7 +428,7 @@ func (s *stateStore) signOut(contextAccountID, clientID string, payload map[stri
 		accountID = contextAccountID
 	}
 	// "if it fails we still just sign out on the client-side"
-	_, _ = api.postAPIAction(s, accountID, "envkey/api/CLEAR_TOKEN", map[string]any{}, client, nil, nil, nil)
+	_, _ = postAPI(api, s, accountID, "envkey/api/CLEAR_TOKEN", map[string]any{}, client, nil, nil, nil)
 	s.resetAccountToDefaults(accountID)
 	delete(s.clientStates, clientID)
 	if accounts, _ := s.proc["orgUserAccounts"].(map[string]any); accounts != nil {

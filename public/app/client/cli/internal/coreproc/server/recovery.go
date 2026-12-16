@@ -103,7 +103,7 @@ func (s *stateStore) createRecoveryKey(accountID, clientID string, client any, a
 	}
 
 	graphUpdatedAt := s.graphUpdatedAt(accountID)
-	res, err := api.postAPIAction(s, accountID, "envkey/api/CREATE_RECOVERY_KEY",
+	res, err := postAPI(api, s, accountID, "envkey/api/CREATE_RECOVERY_KEY",
 		requestPayload, client, []string{"orgAction"}, graphUpdatedAt, nil)
 	if err != nil {
 		return fail(err)

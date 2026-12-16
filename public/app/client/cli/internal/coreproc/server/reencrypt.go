@@ -503,7 +503,7 @@ func (s *stateStore) reencryptEnvs(accountID, clientID string, payload map[strin
 		requestPayload["encryptedByTrustChain"] = map[string]any{"data": signed.Data}
 	}
 
-	res, err := api.postAPIAction(s, accountID, "envkey/api/REENCRYPT_ENVS",
+	res, err := postAPI(api, s, accountID, "envkey/api/REENCRYPT_ENVS",
 		requestPayload, client, []string{"orgAction"}, s.graphUpdatedAt(accountID), nil)
 	if err != nil {
 		return fail(err)

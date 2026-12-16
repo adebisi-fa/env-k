@@ -120,7 +120,7 @@ func (s *stateStore) createCliUser(accountID, clientID string, payload map[strin
 	}
 
 	graphUpdatedAt := s.graphUpdatedAt(accountID)
-	res, err := api.postAPIAction(s, accountID, "envkey/api/CREATE_CLI_USER",
+	res, err := postAPI(api, s, accountID, "envkey/api/CREATE_CLI_USER",
 		requestPayload, client, []string{"orgAction"}, graphUpdatedAt, nil)
 	if err != nil {
 		return fail(err)

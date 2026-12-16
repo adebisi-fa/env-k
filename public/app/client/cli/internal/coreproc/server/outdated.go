@@ -22,11 +22,32 @@ func isOutdatedGraphError(err error) bool {
 		apiErr.Message == "client graph outdated"
 }
 
+// postAPI is the single graph-API call boundary for the whole core. It mirrors
+// handler.ts: on a 400 "client graph outdated" it refreshes the session (or
+// CLI-key auth), re-stamps the envelope's graphUpdatedAt, and re-posts this one
+// action. Retrying at the call, not around the client action, preserves any
+// earlier successful steps of a multi-call handler.
+func postAPI(api apiPoster, store *stateStore, accountID, actionType string,
+	payload any, client any, loggableTypes []string, graphUpdatedAt any,
+	extraMeta map[string]any) (map[string]any, error) {
+	res, err := api.postAPIAction(store, accountID, actionType, payload, client,
+		loggableTypes, graphUpdatedAt, extraMeta)
+	if err == nil || !isOutdatedGraphError(err) {
+		return res, err
+	}
+	if refreshErr := store.refreshAfterOutdatedGraph(accountID, actionType, payload, client, api); refreshErr != nil {
+		return res, err
+	}
+	restampGraphUpdatedAt(payload, store.graphUpdatedAt(accountID))
+	return api.postAPIAction(store, accountID, actionType, payload, client,
+		loggableTypes, store.graphUpdatedAt(accountID), extraMeta)
+}
+
 // refreshAfterOutdatedGraph refreshes the stale account view before the retry.
-// Custom-auth flows (invite/device-grant/recovery accept) have no session to
-// refresh, so they keep the original failure, matching TS's behavior when no
-// refresh action is available.
-func (s *stateStore) refreshAfterOutdatedGraph(accountID, clientID, actionType string, payload map[string]any, client any, api apiPoster) error {
+// Custom-auth flows (invite/device-grant/recovery accept) never reach this:
+// they post through postActionWithAuthAtHost, and TS has no session to refresh
+// there either.
+func (s *stateStore) refreshAfterOutdatedGraph(accountID, actionType string, payload any, client any, api apiPoster) error {
 	auth := s.lookupAuth(accountID)
 	if auth == nil {
 		return errors.New("no account to refresh")
@@ -37,7 +58,7 @@ func (s *stateStore) refreshAfterOutdatedGraph(accountID, clientID, actionType s
 		time.Sleep(time.Duration(rand.Intn(max)) * time.Millisecond)
 	}
 	if asString(auth["type"]) == "clientCliAuth" {
-		_, err := s.authenticateCLIKey(clientID, map[string]any{"cliKey": accountID}, client, api)
+		_, err := s.authenticateCLIKey("", map[string]any{"cliKey": accountID}, client, api)
 		return err
 	}
 	refreshPayload := map[string]any{}
@@ -52,11 +73,7 @@ func (s *stateStore) refreshAfterOutdatedGraph(accountID, clientID, actionType s
 	// retried UPDATE_ENVS/REENCRYPT_ENVS wraps against current env material.
 	if actionType == "envkey/api/UPDATE_ENVS" || actionType == "envkey/api/REENCRYPT_ENVS" {
 		if parents := blobEnvParentIDs(payload); len(parents) > 0 {
-			needed := make(map[string]bool, len(parents))
-			for id := range parents {
-				needed[id] = true
-			}
-			if err := s.ensureEnvParentsFetched(accountID, needed, nil, false, client, api); err != nil {
+			if err := s.ensureEnvParentsFetched(accountID, parents, nil, false, client, api); err != nil {
 				return err
 			}
 		}
@@ -66,10 +83,33 @@ func (s *stateStore) refreshAfterOutdatedGraph(accountID, clientID, actionType s
 
 // blobEnvParentIDs mirrors getBlobParamsEnvParentIds: the env-parent ids are
 // the top-level keys of the payload's blobs map.
-func blobEnvParentIDs(payload map[string]any) map[string]bool {
+func blobEnvParentIDs(payload any) map[string]bool {
 	out := map[string]bool{}
-	for id := range asMap(payload["blobs"]) {
+	for id := range asMap(asMap(payload)["blobs"]) {
 		out[id] = true
 	}
 	return out
+}
+
+// restampGraphUpdatedAt rewrites the envelope's concurrency stamp in place.
+// Bulk payloads carry one meta per sub-action, so every nested graphUpdatedAt
+// (top-level payload fields and sub-action metas) moves together.
+func restampGraphUpdatedAt(value any, at any) {
+	switch v := value.(type) {
+	case map[string]any:
+		if _, ok := v["graphUpdatedAt"]; ok {
+			if at == nil {
+				delete(v, "graphUpdatedAt")
+			} else {
+				v["graphUpdatedAt"] = at
+			}
+		}
+		for _, child := range v {
+			restampGraphUpdatedAt(child, at)
+		}
+	case []any:
+		for _, child := range v {
+			restampGraphUpdatedAt(child, at)
+		}
+	}
 }

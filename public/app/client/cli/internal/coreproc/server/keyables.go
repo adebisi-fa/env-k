@@ -284,7 +284,7 @@ func (s *stateStore) generateKey(accountID, clientID string, payload map[string]
 	}
 
 	graphUpdatedAt := s.graphUpdatedAt(accountID)
-	res, err := api.postAPIAction(s, accountID, "envkey/api/GENERATE_KEY",
+	res, err := postAPI(api, s, accountID, "envkey/api/GENERATE_KEY",
 		requestPayload, client, []string{"orgAction"}, graphUpdatedAt, nil)
 	if err != nil {
 		return fail(err)

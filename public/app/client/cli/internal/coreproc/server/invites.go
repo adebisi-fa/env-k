@@ -552,7 +552,7 @@ func (s *stateStore) postBulkGraph(accountID string, client any, api apiPoster, 
 		return nil, errors.New("bulk action produced no sub-actions")
 	}
 	graphUpdatedAt := s.graphUpdatedAt(accountID)
-	res, err := api.postAPIAction(s, accountID, "envkey/api/BULK_GRAPH_ACTION", apiActions,
+	res, err := postAPI(api, s, accountID, "envkey/api/BULK_GRAPH_ACTION", apiActions,
 		client, []string{""}, graphUpdatedAt, nil)
 	if err != nil {
 		return nil, err

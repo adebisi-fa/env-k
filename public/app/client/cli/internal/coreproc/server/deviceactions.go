@@ -236,7 +236,7 @@ func (s *stateStore) forgetDevice(contextAccountID, clientID string, payload map
 	accounts, _ := s.proc["orgUserAccounts"].(map[string]any)
 	if auth := asMap(accounts[accountID]); auth != nil && asString(auth["token"]) != "" {
 		// "try to revoke device from server; if we can't, still clear it"
-		_, _ = api.postAPIAction(s, accountID, "envkey/api/FORGET_DEVICE", map[string]any{}, client, nil, nil, nil)
+		_, _ = postAPI(api, s, accountID, "envkey/api/FORGET_DEVICE", map[string]any{}, client, nil, nil, nil)
 	}
 	delete(accounts, accountID)
 	delete(s.accountStates, accountID)

@@ -416,7 +416,7 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 		apiPayload["encryptedByTrustChain"] = initResult.trustChain
 	}
 
-	apiRes, err := api.postAPIAction(s, accountID, "envkey/api/UPDATE_ENVS",
+	apiRes, err := postAPI(api, s, accountID, "envkey/api/UPDATE_ENVS",
 		apiPayload,
 		requestClient, []string{"orgAction", "updateEnvsAction"}, s.graphUpdatedAt(accountID), nil)
 	if err != nil {

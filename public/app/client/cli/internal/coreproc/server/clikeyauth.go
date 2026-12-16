@@ -31,7 +31,10 @@ func (s *stateStore) authenticateCLIKey(clientID string, payload map[string]any,
 		hostURL = "https://" + hostURL
 	}
 
-	c := s.clientSlice(clientID)
+	c := map[string]any{}
+	if clientID != "" {
+		c = s.clientSlice(clientID)
+	}
 	c["isAuthenticatingCliKey"] = true
 	delete(c, "authenticateCliKeyError")
 	end := func() { delete(c, "isAuthenticatingCliKey") }
