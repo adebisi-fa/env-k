@@ -65,6 +65,8 @@ const SCRUB_RULES = [
   // core process status volatility
   ["uptime", /\bup (?:\d+ (?:seconds?|minutes?|hours?|days?)[^\n]*)/gi, "up <uptime>"],
   ["pid", /\b(pid|PID)\s*[:=]?\s*\d+/g, "$1 <pid>"],
+  // core status reports the running core's version, which moves with releases
+  ["core-version", /^Core version: .*$/gm, "Core version: <version>"],
 ];
 
 const scrub = (text) => {

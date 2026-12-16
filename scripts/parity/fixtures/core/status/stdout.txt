@@ -1,1 +1,2 @@
 EnvKey core process is running.
+Core version: <version>
