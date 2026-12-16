@@ -14,7 +14,10 @@ import (
 
 const actionCreateSession = "envkey/client/CREATE_SESSION"
 
-func (s *stateStore) createSession(accountID, clientID string, payload map[string]any, client any, api apiPoster) (map[string]any, error) {
+func (s *stateStore) createSession(clientID string, payload map[string]any, client any, api apiPoster) (map[string]any, error) {
+	// handlers/sessions.ts resolves auth from payload.accountId (the request
+	// context may have no account yet on a fresh UI sign-in).
+	accountID := asString(payload["accountId"])
 	c := s.clientSlice(clientID)
 	c["isCreatingSession"] = true
 	delete(c, "createSessionError")

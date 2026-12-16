@@ -1,6 +1,8 @@
 package server
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -19,7 +21,8 @@ func TestCreateSession(t *testing.T) {
 		"signedTrustedRoot": f.signedRoot,
 		"email":             "test@example.test", "provider": "email",
 	}
-	res, err := f.store.createSession(testUserID, "c1", map[string]any{
+	res, err := f.store.createSession("c1", map[string]any{
+		"accountId":              testUserID,
 		"emailVerificationToken": "evt",
 	}, nil, f.api)
 	if err != nil {
@@ -58,7 +61,7 @@ func TestCreateSession(t *testing.T) {
 
 func TestCreateSessionRequiresEmailToken(t *testing.T) {
 	f := newTestFixture(t)
-	_, err := f.store.createSession(testUserID, "c1", map[string]any{}, nil, f.api)
+	_, err := f.store.createSession("c1", map[string]any{"accountId": testUserID}, nil, f.api)
 	if err == nil || err.Error() != "emailVerificationToken required" {
 		t.Fatalf("err = %v", err)
 	}
@@ -82,9 +85,51 @@ func TestCreateSessionRejectsBadTrustedRoot(t *testing.T) {
 		"graph": f.graph, "graphUpdatedAt": 300, "timestamp": 999,
 		"signedTrustedRoot": map[string]any{"data": "Zm9v"},
 	}
-	if _, err := f.store.createSession(testUserID, "c1", map[string]any{
+	if _, err := f.store.createSession("c1", map[string]any{
+		"accountId":              testUserID,
 		"emailVerificationToken": "evt",
 	}, nil, f.api); err == nil {
 		t.Fatal("a bad signedTrustedRoot must fail verification")
+	}
+}
+
+func TestCreateSessionUsesPayloadAccountWithoutContextAccount(t *testing.T) {
+	// UI dispatch on /sign-in/:accountId sends payload.accountId, while a
+	// fresh browser/desktop UI may have no selected account in the request
+	// context. TS uses payload.accountId to resolve auth and the response
+	// diff context.
+	f := newTestFixture(t)
+	accounts, _ := f.store.proc["orgUserAccounts"].(map[string]any)
+	delete(asMap(accounts[testUserID]), "token")
+	f.api.proxy = f.session
+
+	body := `{"action":{"type":"envkey/client/CREATE_SESSION","payload":{"accountId":"` + testUserID + `","emailVerificationToken":"evt"}},"context":{"clientId":"c1","hostUrl":"test.local"}}`
+	res := runAction(t, f, body)
+	var parsed map[string]any
+	if err := json.Unmarshal(res.Body.Bytes(), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if success, _ := parsed["success"].(bool); !success {
+		t.Fatalf("sign-in without context accountId failed: %s", res.Body.String())
+	}
+	if got := asString(f.store.auth(testUserID)["token"]); got != "session-token" {
+		t.Fatalf("token after sign-in = %q", got)
+	}
+	diffsJSON, _ := json.Marshal(parsed["diffs"])
+	if !strings.Contains(string(diffsJSON), `"/orgUserAccounts/`+testUserID+`/token"`) {
+		t.Fatalf("response diffs do not expose the signed-in account token: %s", diffsJSON)
+	}
+}
+
+func TestCreateSessionUnknownPayloadAccount(t *testing.T) {
+	f := newTestFixture(t)
+	if _, err := f.store.createSession("c1", map[string]any{
+		"accountId":              "unknown-account",
+		"emailVerificationToken": "evt",
+	}, nil, f.api); err == nil || err.Error() != "Invalid account" {
+		t.Fatalf("err = %v, want Invalid account", err)
+	}
+	if len(f.api.unauthCalls) != 0 {
+		t.Fatalf("unknown account made API calls: %v", f.api.unauthCalls)
 	}
 }

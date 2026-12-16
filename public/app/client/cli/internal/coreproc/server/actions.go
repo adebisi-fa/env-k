@@ -580,7 +580,10 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		}
 		resultAction = successAction(actionType, action, successPayload)
 	case actionCreateSession:
-		successPayload, actionErr = store.createSession(accountID, clientID, payload, client, s.api)
+		if sessionAccountID := asString(payload["accountId"]); sessionAccountID != "" {
+			resultAccountID = sessionAccountID
+		}
+		successPayload, actionErr = store.createSession(clientID, payload, client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
 	case actionAuthenticateCliKey:
 		successPayload, actionErr = store.authenticateCLIKey(clientID, payload, client, s.api)
@@ -644,7 +647,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		// failure producers (spinners, error maps) mutate state the UI needs.
 		response["diffs"] = createPatch(
 			filterActionDiffState(actionType, before),
-			filterActionDiffState(actionType, store.snapshot(clientID, accountID)))
+			filterActionDiffState(actionType, store.snapshot(clientID, resultAccountID)))
 		writeJSON(w, http.StatusOK, response)
 		return
 	}
