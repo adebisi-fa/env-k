@@ -99,6 +99,11 @@ func startServerAt(t *testing.T, dir string, mutate func(*Config)) (*Server, str
 	if err := srv.Start(); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
+	// Existing server tests use the recorded fixture host, which is not a
+	// reachable org socket endpoint. Their local-socket assertions cover the
+	// action push path only; orgsockets_test.go owns the remote-socket tests.
+	srv.orgSockets.closeAll()
+	srv.orgSockets = nil
 	t.Cleanup(srv.Shutdown)
 	return srv, token
 }

@@ -342,6 +342,14 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 			s.cfg.Logf("websocket: %s broadcast to %d client(s)", wsMsg["type"], sent)
 		}
 	}()
+	actionSucceeded := false
+	// Defer order (LIFO): unlock, then reconcile org sockets outside the state
+	// lock, then broadcast the local diff.
+	defer func() {
+		if actionSucceeded && s.orgSockets != nil {
+			s.orgSockets.resolve(true)
+		}
+	}()
 	defer store.mu.Unlock()
 
 	// Apply context.hostUrl while the dispatch lock is held; this defer runs
@@ -439,7 +447,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		store.clearLogs(clientID)
 		resultAction = action
 	case actionRefreshSession:
-		successPayload, actionErr = store.refreshSession(accountID, payload, client, s.api)
+		successPayload, actionErr = store.refreshAccountSession(accountID, clientID, payload, client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
 	case actionFetchEnvs:
 		successPayload, actionErr = store.fetchEnvs(accountID, payload, client, s.api)
@@ -684,6 +692,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	// server.ts: queuePersistState(updatedProcState) on every successful
 	// dispatch, in the background so the response is not delayed.
 	s.persister.notify()
+	actionSucceeded = true
 	writeJSON(w, http.StatusOK, response)
 }
 
@@ -1094,6 +1103,22 @@ func (s *stateStore) refreshSession(accountID string, payload map[string]any, cl
 		return nil, err
 	}
 	return map[string]any{"timestamp": timestamp}, nil
+}
+
+// refreshAccountSession is the REFRESH_SESSION state effect shared by the
+// action and org-socket paths. It touches the account and clears blobs the
+// refreshed graph no longer references. The caller holds store.mu and handles
+// persistence and local-socket notification.
+func (s *stateStore) refreshAccountSession(accountID, clientID string, payload map[string]any, client any, api apiPoster) (map[string]any, error) {
+	s.touch(accountID, clientID, nowMillis())
+	res, err := s.refreshSession(accountID, payload, client, api)
+	if err != nil {
+		return nil, err
+	}
+	if notModified, _ := res["notModified"].(bool); !notModified {
+		s.clearOrphanedBlobs(accountID)
+	}
+	return res, nil
 }
 
 // upgradeSessionCrypto mirrors upgradeCryptoIfNeeded: when the org has not

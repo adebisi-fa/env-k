@@ -127,9 +127,10 @@ type Server struct {
 	statusFails    failLimiter
 	wsFails        failLimiter
 
-	store     *stateStore
-	persister *persister
-	api       apiPoster
+	store      *stateStore
+	persister  *persister
+	api        apiPoster
+	orgSockets *orgSocketManager
 
 	mainStarted bool
 	done        chan struct{}
@@ -178,7 +179,7 @@ func New(cfg Config) (*Server, error) {
 	for _, o := range cfg.AllowedOrigins {
 		allowed[o] = struct{}{}
 	}
-	return &Server{
+	srv := &Server{
 		cfg:            cfg,
 		auth:           &authenticator{dir: cfg.ConfigDir, keyring: cfg.Keyring},
 		ws:             newWSHub(),
@@ -188,7 +189,9 @@ func New(cfg Config) (*Server, error) {
 		allowedOrigins: allowed,
 		allowedHosts:   originHosts(cfg.AllowedOrigins),
 		done:           make(chan struct{}),
-	}, nil
+	}
+	srv.orgSockets = newOrgSocketManager(srv)
+	return srv, nil
 }
 
 // Start binds 127.0.0.1 on the three listener ports and starts serving.
@@ -257,6 +260,9 @@ func (s *Server) Start() error {
 		// the device key; write it on boot so deviceKeyUpdatedAt survives.
 		s.persister.notify()
 	}
+	if s.orgSockets != nil {
+		s.orgSockets.resolve(true)
+	}
 	go s.lockoutLoop()
 	go s.serve(s.mainServer, mainLn, "main")
 	go s.serve(s.wsServer, wsLn, "websocket")
@@ -297,6 +303,9 @@ func (s *Server) Wait(ctx context.Context) {
 // than once and from the /stop handler.
 func (s *Server) Shutdown() {
 	s.closeOnce.Do(func() {
+		if s.orgSockets != nil {
+			s.orgSockets.closeAll()
+		}
 		// TS shutdownNetworking: tell local-socket clients the core is going
 		// away (the UI reconnects and refetches full state).
 		if s.ws != nil {

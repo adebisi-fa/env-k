@@ -44,6 +44,9 @@ type fakeAPI struct {
 	lastGraphUpdatedAt any
 	proxyErr           error
 	actionHook         func(actionType string, payload any) map[string]any
+	// onPost runs for every authenticated post before the canned response
+	// lookup; org-socket tests use it as a race-free call counter.
+	onPost func(actionType string)
 	// outdatedOnce simulates the API's optimistic-concurrency rejection once
 	// per action type ("client graph outdated").
 	outdatedOnce map[string]bool
@@ -54,6 +57,9 @@ func (f *fakeAPI) postAPIAction(store *stateStore, accountID, actionType string,
 	f.lastPayload = asMap(payload)
 	f.payloads = append(f.payloads, f.lastPayload)
 	f.lastRawPayload = payload
+	if f.onPost != nil {
+		f.onPost(actionType)
+	}
 	if f.outdatedOnce[actionType] {
 		delete(f.outdatedOnce, actionType)
 		return nil, &apiError{Message: "client graph outdated", Code: 400,
@@ -388,6 +394,25 @@ func TestRefreshSessionSubset(t *testing.T) {
 	}
 	if got := asString(auth["orgName"]); got != "Test Org" {
 		t.Fatalf("orgName = %q", got)
+	}
+}
+
+func TestRefreshAccountSessionClearsOrphanedBlobs(t *testing.T) {
+	f := newTestFixture(t)
+	acct := f.store.ensureAccount(testUserID)
+	acct["envs"] = map[string]any{
+		"gone|env": map[string]any{"type": "encryptedBlob"},
+	}
+	acct["envsFetchedAt"] = map[string]any{"gone": 1}
+
+	if _, err := f.store.refreshAccountSession(testUserID, "app", map[string]any{"omitGraphUpdatedAt": true}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	if asMap(acct["envs"])["gone|env"] != nil {
+		t.Fatal("orphaned env blob was not cleared")
+	}
+	if asMap(acct["envsFetchedAt"])["gone"] != nil {
+		t.Fatal("orphaned env fetch timestamp was not cleared")
 	}
 }
 

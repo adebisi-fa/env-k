@@ -15,13 +15,9 @@ import (
 //   - "closing": the core is shutting down; the UI reconnects
 //
 // "update" is not cosmetic: the UI handles it by calling fetchCoreState()
-// (a full-state refetch), emitted by the TS after REFRESH_SESSION/upgrade
-// work. The Go core does not port the background refresh loop
-// (refresh_sessions), so no live source emits it today; account additions or
-// removals performed by such a background refresh therefore won't reach the
-// open UI until it reconnects/refetches. "envActionStatus"/"importStatus" are
-// progress frames and are likewise not emitted. Task 4.3 implements the
-// state-convergence subset only; see scripts/parity/ui_session/README.md.
+// (a full-state refetch). The org-socket refresh path emits a scoped update
+// after each pushed change, so another device's edits reach the open UI.
+// "envActionStatus"/"importStatus" are progress frames and are not emitted.
 const (
 	wsTypeDiffs   = "diffs"
 	wsTypeClosing = "closing"
@@ -81,6 +77,12 @@ func (h *wsHub) broadcast(msg any) int {
 		sent++
 	}
 	return sent
+}
+
+// broadcastUpdate tells open UIs to refetch state. accountID scopes the
+// refetch; the UI ignores an update addressed to a different account.
+func (h *wsHub) broadcastUpdate(accountID string) int {
+	return h.broadcast(map[string]any{"type": "update", "accountId": accountID})
 }
 
 // closeAll sends the TS shutdown `{"type":"closing"}` frame and closes every
