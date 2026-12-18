@@ -76,6 +76,14 @@ envk core start --allowed-origins localhost:5173,http://localhost:8080
 `envk core token` prints the pairing value. The device key itself is never
 printed.
 
+## Live updates
+
+The core keeps one authenticated WebSocket per signed-in organization account
+while it runs. A push from the server refreshes that account's session and tells
+open UIs to refetch, so another device's changes appear without a manual action.
+Transient disconnects reconnect with backoff; an unauthorized handshake stops
+retrying until the account changes. No setting is required.
+
 ## Files
 
 | Path | Description |
