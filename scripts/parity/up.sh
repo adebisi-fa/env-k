@@ -64,10 +64,12 @@ fi
 
 # 4. API (public/scripts/start_api_community_dev -> express runtime on 3014)
 if ! curl -sf --max-time 5 http://localhost:3014/ >/dev/null 2>&1; then
+  # setsid -f double-forks, so up.sh returns without waiting on npm; the child
+  # records its own pid before exec.
   (cd "$PUBLIC/app/api/runtimes/express" &&
     PATH="$HERE/.bin:$PATH" \
-    setsid nohup npm run start > /tmp/envkey-parity-api.log 2>&1 < /dev/null &
-    echo $! > "$HERE/.state/api.pid")
+    setsid -f sh -c 'echo $$ > "$1"; exec npm run start' sh "$HERE/.state/api.pid" \
+      > /tmp/envkey-parity-api.log 2>&1 < /dev/null)
 fi
 for _ in $(seq 1 90); do
   curl -sf --max-time 5 http://localhost:3014/ >/dev/null 2>&1 && break
