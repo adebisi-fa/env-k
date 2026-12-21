@@ -20,8 +20,9 @@ This complements, not replaces:
 - `/fetch` responses decrypted with the shared envkey-source parser, so
   inherited values are checked the way a client sees them
 
-Tier 1 scenarios live in `scenarios/tier1/`. Add tiers by directory and select
-with `--tier=N`.
+Tier 1 scenarios live in `scenarios/tier1/`: `block-connect`, `env-lifecycle`,
+`inheritance`, `locals`, `pending-reset`, and `rotation`. Add tiers by directory
+and select with `--tier=N`.
 
 ## Prerequisites
 

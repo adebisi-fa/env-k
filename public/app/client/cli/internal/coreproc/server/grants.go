@@ -432,5 +432,23 @@ func (s *stateStore) bulkGrant(accountID, uiAction string, items []any, client a
 		acct["graphUpdatedAt"] = res["graphUpdatedAt"]
 		s.clearOrphanedEnvUpdates(accountID)
 	}
+	// The grant exposes env parents that were not readable before; load their
+	// envs now, like the TS bulk dispatcher's post-grant fetch.
+	if uiAction == actionConnectBlocks {
+		byParent := map[string]any{}
+		for _, raw := range items {
+			if blockID := asString(asMap(raw)["blockId"]); blockID != "" {
+				byParent[blockID] = map[string]any{"envs": true}
+			}
+		}
+		if len(byParent) > 0 {
+			if _, err := s.fetchEnvs(accountID, map[string]any{
+				"byEnvParentId": byParent,
+				"forceFull":     true,
+			}, client, api); err != nil {
+				return nil, err
+			}
+		}
+	}
 	return res, nil
 }

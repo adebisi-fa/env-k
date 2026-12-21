@@ -110,6 +110,18 @@ const findApp = (graph, name) => {
   );
 };
 
+const findBlock = (graph, name) => {
+  const wanted = String(name).toLowerCase();
+  return Object.values(graph).find(
+    (o) => o.type === "block" && String(o.name ?? "").toLowerCase() === wanted
+  );
+};
+
+const findAppBlock = (graph, appId, blockId) =>
+  Object.values(graph).find(
+    (o) => o.type === "appBlock" && o.appId === appId && o.blockId === blockId
+  );
+
 const findEnv = (graph, appId, name) => {
   const wanted = String(name).toLowerCase();
   return Object.values(graph).find(
@@ -144,6 +156,14 @@ const resolveContext = (state, accountId, target = {}) => {
   const localKey = target.localKeyName
     ? findLocalKey(graph, target.localKeyName)
     : undefined;
+  const block = target.blockName ? findBlock(graph, target.blockName) : undefined;
+  const appBlock = block ? findAppBlock(graph, app.id, block.id) : undefined;
+  const blockEnv = block
+    ? Object.values(graph).find(
+        (o) =>
+          o.type === "environment" && o.envParentId === block.id && !o.isSub
+      )
+    : undefined;
   return {
     appId: app.id,
     envId: env.id,
@@ -153,6 +173,9 @@ const resolveContext = (state, accountId, target = {}) => {
     localsId: `${app.id}|${accountId}`,
     baseEnvId: base?.id ?? "",
     localKeyId: localKey?.id ?? "",
+    blockId: block?.id ?? "",
+    appBlockId: appBlock?.id ?? "",
+    blockEnvId: blockEnv?.id ?? "",
   };
 };
 
@@ -271,9 +294,15 @@ const main = async () => {
       }
       const payload = substitute(step.payload ?? {}, ctx);
       const result = await dispatch(step.action, payload, accountId);
-      if (step.action === "envkey/client/CREATE_LOCAL_KEY") {
+      if (
+        [
+          "envkey/client/CREATE_LOCAL_KEY",
+          "envkey/client/CONNECT_BLOCKS",
+          "envkey/api/DISCONNECT_BLOCK",
+        ].includes(step.action)
+      ) {
         state = await getState(accountId);
-        // The local key id only exists after creation.
+        // New local-key and app-block ids only exist after the action.
         Object.assign(ctx, resolveContext(state, accountId, scenario.target));
       }
       steps.push({ index, action: step.action, payload, result });

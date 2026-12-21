@@ -238,3 +238,13 @@ Tests: `TestReencryptEnvsFetchesEmptyEnvs` plus the Tier 1 `rotation` scenario
 (local key fetch, rotate, fetch again). The harness also canonicalizes changeset
 ids to `<changeset>` and sorts re-encrypted changesets by stable content, since
 ids and map key order are generated per core.
+
+## Block connect did not load the block's envs
+
+`CONNECT_BLOCKS` granted graph access but never fetched the connected block's
+env parent, so the block env stayed absent from client state even though TS
+loads it after the grant.
+
+Fixed: after a successful `CONNECT_BLOCKS`, fetch each connected block parent
+with a forced full env fetch. Test: Tier 1 `block-connect` disconnects and
+reconnects `parity-block`, then asserts the new app-block and block env exist.

@@ -1,0 +1,39 @@
+{
+  "name": "block-connect",
+  "tier": 1,
+  "target": {
+    "appName": "parity-app",
+    "environmentName": "development",
+    "blockName": "parity-block"
+  },
+  "steps": [
+    {
+      "action": "envkey/api/DISCONNECT_BLOCK",
+      "payload": {
+        "id": "{{appBlockId}}"
+      },
+      "expectSuccess": true
+    },
+    {
+      "action": "envkey/client/CONNECT_BLOCKS",
+      "payload": [
+        {
+          "appId": "{{appId}}",
+          "blockId": "{{blockId}}",
+          "orderIndex": 0
+        }
+      ],
+      "expectSuccess": true
+    }
+  ],
+  "asserts": [
+    {
+      "path": "state.graph.{{appBlockId}}",
+      "present": true
+    },
+    {
+      "path": "state.envs.{{blockEnvId}}||env",
+      "present": true
+    }
+  ]
+}
