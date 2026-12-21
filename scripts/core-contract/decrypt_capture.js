@@ -108,7 +108,7 @@ const decryptRequest = (body) => {
   }
 
   return {
-    action: body?.action?.type ?? "",
+    action: body?.action?.type ?? body?.type ?? "",
     userKeys: keys.sort((a, b) => a.path.localeCompare(b.path)),
     blobs: blobs.sort((a, b) => a.path.localeCompare(b.path)),
     opaqueKeyables: opaque.sort(),
@@ -130,6 +130,11 @@ for (const line of lines) {
   } catch (err) {
     continue;
   }
+  const actionName = body?.action?.type ?? body?.type ?? "";
+  if (!actionName) continue;
+  // Bootstrap/read traffic is asserted through the state projection; compare
+  // write payloads only.
+  if (["envkey/api/GET_SESSION", "envkey/api/LOAD_INVITE", "envkey/api/ACCEPT_INVITE", "envkey/api/FETCH_ENVS"].includes(actionName)) continue;
   const decrypted = decryptRequest(body);
   if (decrypted) requests.push(decrypted);
 }

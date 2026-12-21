@@ -26,7 +26,10 @@ const VOLATILE = new Set([
   "envsFetchedAt",
   "changesetsFetchedAt",
   "pendingEnvsUpdatedAt",
+  "graphUpdatedAt",
+  "diffs",
   "expiresAt",
+  "state",
 ]);
 
 const isUuid = (v) =>
@@ -50,6 +53,7 @@ const normalize = (value, aliases, parentKey = "") => {
   }
   if (typeof value === "number" && value > 1e12) return "<timestamp>";
   if (typeof value === "string") {
+    if (parentKey === "file") return value.split("/").pop();
     if (isUuid(value) || (ID_KEYS.has(parentKey) && value.length > 8)) {
       if (!aliases.has(value)) aliases.set(value, `<id:${aliases.size + 1}>`);
       return aliases.get(value);

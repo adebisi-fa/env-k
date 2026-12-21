@@ -10,26 +10,26 @@
 
 - [x] 2.1 Add `decrypt_capture.js` that unwraps user-device keys and decrypts env/meta/inherits/changeset/locals blobs with fixture keys.
 - [x] 2.2 Add `normalize.js` and `compare.js` for symbolic keys, ids, timestamps, and readable diffs; unit-test with two synthetic payloads.
-- [ ] 2.3 Wire nginx request-body recording into `run.sh` using a copy of the proxy config; verify one TS/Go action pair records and diffs.
+- [x] 2.3 Wire nginx request-body recording into `run.sh` using a copy of the proxy config; verify one TS/Go action pair records and diffs.
 
 ## 3. TS/Go orchestration
 
-- [ ] 3.1 Run the frozen TS core in a Docker sandbox, seed the sandbox account, and capture one read-only scenario.
-- [ ] 3.2 Run the Go core on host with sandbox HOME and `ENVK_CORE_PROC_*` ports; assert it can use the copied TS config.
-- [ ] 3.3 `run.sh --tier=1` performs reset → TS run → reset → Go run → compare and exits non-zero on any diff.
+- [x] 3.1 Run the frozen TS core in a Docker sandbox, seed the sandbox account, and capture one read-only scenario.
+- [x] 3.2 Run the Go core on host with sandbox HOME and `ENVK_CORE_PROC_*` ports; assert it can use the copied TS config.
+- [x] 3.3 `run.sh --tier=1` performs reset → TS run → reset → Go run → compare and exits non-zero on any diff.
 
 ## 4. Tier 1 scenarios
 
-- [ ] 4.1 `env-lifecycle` scenario: set → commit → read, update, delete → commit → read; assert no meta tombstone.
-- [ ] 4.2 `locals` scenario: local set → commit → fetch, delete → commit → fetch; assert base returns.
-- [ ] 4.3 `inheritance` scenario: set inherit → commit → fetch, base update → commit → sibling refresh, repair → fetch.
-- [ ] 4.4 `pending-reset-revert` scenario: pending list, reset, revert, version read.
+- [x] 4.1 `env-lifecycle` scenario: set → commit → read, update, delete → commit → read; assert no meta tombstone.
+- [x] 4.2 `locals` scenario: local set → commit → fetch, delete → commit → fetch; assert base returns.
+- [ ] 4.3 `inheritance` scenario: set inherit → commit → fetch, base update → commit → sibling refresh, repair → fetch. (Draft at `scenarios/wip/inheritance.json`; the TS oracle writes an empty override snapshot when the base env was not fetched first. Resolve the oracle path before promoting.)
+- [x] 4.4 `pending-reset-revert` scenario: pending list, reset, revert, version read.
 
 ## 5. Inventory and docs
 
 - [x] 5.1 Add `inventory.js` extracting TS actions, Go tables, routes, and WS types; emit `coverage.json` and a markdown report; fail on unclassified entries.
-- [ ] 5.2 Document local usage, tiers, fixture keys, and known limits in `scripts/core-contract/README.md`; verify commands run as written.
-- [ ] 5.3 Run `node --test scripts/core-contract/*.test.js` and the local Tier 1 suite; record results.
+- [x] 5.2 Document local usage, tiers, fixture keys, and known limits in `scripts/core-contract/README.md`; verify commands run as written.
+- [x] 5.3 Run `node --test scripts/core-contract/*.test.js` and the local Tier 1 suite; record results.
 
 ## Workflow follow-up
 

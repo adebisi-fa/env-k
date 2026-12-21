@@ -42,11 +42,12 @@ const headers = () => ({
   ...authHeaders(home, authMode),
 });
 
-const getState = async () => {
-  const res = await fetch(
-    `${coreUrl}/state?clientId=${encodeURIComponent(clientId)}`,
-    { headers: headers() }
-  );
+const getState = async (accountId = "") => {
+  const query = new URLSearchParams({ clientId });
+  if (accountId) query.set("accountIdOrCliKey", accountId);
+  const res = await fetch(`${coreUrl}/state?${query.toString()}`, {
+    headers: headers(),
+  });
   const text = await res.text();
   if (!res.ok) throw new Error(`GET /state ${res.status}: ${text}`);
   return JSON.parse(text);
@@ -120,7 +121,14 @@ const findEnv = (graph, appId, name) => {
 const resolveContext = (state, accountId, target = {}) => {
   const graph = graphOf(state, accountId);
   const app = findApp(graph, target.appName ?? "parity-app");
-  if (!app) throw new Error(`app not found: ${target.appName ?? "parity-app"}`);
+  if (!app) {
+    const apps = Object.values(graph)
+      .filter((o) => o.type === "app")
+      .map((o) => o.name);
+    throw new Error(
+      `app not found: ${target.appName ?? "parity-app"} (available: ${apps.join(", ") || "none"}; graph keys: ${Object.keys(graph).length})`
+    );
+  }
   const env = findEnv(graph, app.id, target.environmentName ?? "development");
   if (!env) {
     throw new Error(
@@ -189,9 +197,19 @@ const main = async () => {
 
   const transcripts = [];
   for (const scenario of scenarios) {
-    const state = await getState();
+    let state = await getState();
     const accountId = accountIdOf(state);
     if (!accountId) throw new Error("sandbox core has no signed-in account");
+    state = await getState(accountId);
+    if (Object.keys(graphOf(state, accountId)).length === 0) {
+      // accept-invite stores auth but not the graph; the desktop UI refreshes
+      // the session before the first render.
+      const refreshed = await dispatch("envkey/client/REFRESH_SESSION", { omitGraphUpdatedAt: true }, accountId);
+      if (refreshed.body?.success !== true) {
+        throw new Error(`REFRESH_SESSION failed: ${JSON.stringify(refreshed.body)}`);
+      }
+      state = await getState(accountId);
+    }
     const ctx = resolveContext(state, accountId, scenario.target);
     const steps = [];
     let failed = null;
@@ -211,7 +229,7 @@ const main = async () => {
       }
     }
 
-    const after = await getState();
+    const after = await getState(accountId);
     const projection = projectState(after, accountId);
     const assertionRoot = { state: projection, steps };
     for (const assertion of scenario.asserts ?? []) {
@@ -245,7 +263,7 @@ const main = async () => {
   }
 
   if (stateOut) {
-    const last = await getState();
+    const last = await getState(transcripts.at(-1)?.accountId ?? "");
     fs.mkdirSync(path.dirname(path.resolve(stateOut)), { recursive: true });
     fs.writeFileSync(stateOut, JSON.stringify(last, null, 2) + "\n");
   }

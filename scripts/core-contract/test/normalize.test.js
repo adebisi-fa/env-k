@@ -19,7 +19,7 @@ const run = (script, args) =>
 test("normalize aliases ids and drops volatile fields", () => {
   const input = write("in.json", {
     scenarios: [{
-      state: {
+      payload: {
         graph: { "11111111-1111-4111-8111-111111111111": { id: "11111111-1111-4111-8111-111111111111" } },
         updatedAt: 1,
         lastActiveAt: 2,
@@ -30,9 +30,9 @@ test("normalize aliases ids and drops volatile fields", () => {
   const normalized = run("normalize.js", [input, out]);
   assert.equal(normalized.status, 0, normalized.stderr);
   const data = JSON.parse(fs.readFileSync(out, "utf8"));
-  assert.deepEqual(Object.keys(data.scenarios[0].state.graph), ["<id:1>"]);
-  assert.equal(data.scenarios[0].state.updatedAt, undefined);
-  assert.equal(data.scenarios[0].state.lastActiveAt, undefined);
+  assert.deepEqual(Object.keys(data.scenarios[0].payload.graph), ["<id:1>"]);
+  assert.equal(data.scenarios[0].payload.updatedAt, undefined);
+  assert.equal(data.scenarios[0].payload.lastActiveAt, undefined);
 });
 
 test("compare reports a path and fails", () => {

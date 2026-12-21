@@ -66,11 +66,22 @@ done
 
 mkdir -p "$STATE" "$OUT"
 export CAROOT="$CA_ROOT"
-"$PARITY/up.sh"
+# up.sh blocks on its API child on some hosts; skip the bring-up when the stack
+# is already healthy.
+if ! (curl -sf --max-time 5 http://localhost:3014/ | grep -q "API OK" &&
+      docker ps --format '{{.Names}}' | grep -qx envkey_community_mysql8 &&
+      docker ps --format '{{.Names}}' | grep -qx nginx-https-local); then
+  "$PARITY/up.sh"
+fi
 
 reset_api() {
   docker exec -i envkey_community_mysql8 mysql envkey_development_community \
     < "$PARITY/.state/seed.sql"
+}
+
+reset_api_with_device() {
+  docker exec -i envkey_community_mysql8 mysql envkey_development_community \
+    < "$STATE/seed-with-device.sql"
 }
 
 build_ts() {
@@ -84,8 +95,7 @@ build_ts() {
 
 build_go() {
   (cd "$REPO/public/app/client/cli" &&
-    GOROOT=${GOROOT:-/home/adebisi-fa/.local/go} \
-    "${GOROOT:-/home/adebisi-fa/.local/go}/bin/go" build -o "$STATE/envk" .)
+    env -u GOROOT go build -o "$STATE/envk" .)
 }
 
 record_setup() {
@@ -159,6 +169,13 @@ run_ts() {
   encryption=$(node -e 'console.log(require(process.argv[1]).encryptionToken)' "$SEED")
   docker exec "$TS_CONTAINER" node /cli/envkey-cli.js accounts accept-invite \
     --invite-token "$token" --encryption-token "$encryption" --name contract-sandbox >/dev/null
+  # accept-invite stores auth; a normal read command refreshes the core graph.
+  docker exec "$TS_CONTAINER" node /cli/envkey-cli.js apps list --json >/dev/null
+  # Both runners must start from the same DB state, including this sandbox
+  # device. Snapshot before any scenario writes.
+  docker exec envkey_community_mysql8 mysqldump --single-transaction \
+    envkey_development_community > "$STATE/seed-with-device.sql"
+  docker exec nginx-https-local sh -c ': > /var/log/nginx/contract-record.log'
   mkdir -p "$STATE/ts-config"
   docker cp "$TS_CONTAINER:/sandbox/.config/envkey/." "$STATE/ts-config/" >/dev/null
 
@@ -171,7 +188,8 @@ run_ts() {
 
 run_go() {
   build_go
-  reset_api
+  [ -f "$STATE/seed-with-device.sql" ] || { echo "missing seed-with-device.sql; run the TS leg first" >&2; exit 2; }
+  reset_api_with_device
   rm -rf "$STATE/go-home"
   mkdir -p "$STATE/go-home/.config"
   cp -a "$STATE/ts-config" "$STATE/go-home/.config/envkey"
@@ -186,6 +204,7 @@ run_go() {
     if curl -fsS "http://127.0.0.1:$GO_MAIN_PORT/alive" >/dev/null 2>&1; then break; fi
     sleep 1
   done
+  docker exec nginx-https-local sh -c ': > /var/log/nginx/contract-record.log'
   node "$HERE/runner.js" --core-url "http://127.0.0.1:$GO_MAIN_PORT" --auth ua \
     --home "$STATE/go-home" --out "$OUT/go-transcript.json" --state-out "$OUT/go-state.json" "${scenario_args[@]}" | tee "$OUT/go-run.log"
   record_collect "$STATE/go-requests.log"

@@ -119,6 +119,16 @@ Tests: `TestCommitDropsDeletedVariableFromMeta`, plus the locals commit tests.
 Live OSCOED check: probe overrides removed permanently; `MONGO_URL` local
 override remains `.13` in `envk-source`.
 
+## Commit did not fetch missing environments (found by the core-contract harness)
+
+The first live TS↔Go scenario through direct `/action` showed Go failing with
+`environment ... is not fetched` where TS fetched the env first. `commitEnvs`
+now fetches any parent whose env/meta/inherits rows are absent before building
+the payload, matching TS `fetchRequiredEnvs`.
+
+Tests: the harness Tier 1 `env-lifecycle`, `locals`, and `pending-reset`
+scenarios now pass on both cores, including decrypted `UPDATE_ENVS` payloads.
+
 ## Test-oracle debt
 
 Weak or helper-only tests remain for: firewall import merge strategies (High

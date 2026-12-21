@@ -17,7 +17,9 @@ This complements, not replaces:
 - read-after-write semantics (fetch/commit/delete/local override/inheritance)
 - decrypted `UPDATE_ENVS` keys and blobs for the sandbox user device
 
-Tier 1 scenarios live in `scenarios/tier1/`. Add tiers by directory and select
+Tier 1 scenarios live in `scenarios/tier1/`. `scenarios/wip/` holds drafts that
+are not part of a tier yet; the inheritance draft needs a base-env fetch path
+that the frozen TS core does not exercise through direct actions. Add tiers by directory and select
 with `--tier=N`.
 
 ## Prerequisites
@@ -94,6 +96,7 @@ fake core, and decrypted capture of a user key plus an env blob.
 ## Limits
 
 - Tier 1 assumes a single sandbox user device and no keyable parents.
+- The inheritance draft is in `scenarios/wip/` pending a TS-oracle fetch path.
 - WS frames are recorded by the core but not compared yet.
 - The full TS↔Go run needs the parity Docker stack; CI is intentionally not
   wired.

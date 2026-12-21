@@ -1,12 +1,40 @@
 {
   "name": "pending-reset",
   "tier": 1,
-  "target": {"appName": "parity-app", "environmentName": "development", "variable": "CORE_CONTRACT_PENDING"},
+  "target": {
+    "appName": "parity-app",
+    "environmentName": "development",
+    "variable": "CORE_CONTRACT_PENDING"
+  },
   "steps": [
-    {"action": "envkey/client/UPDATE_ENTRY_VAL", "payload": {"envParentId": "{{appId}}", "environmentId": "{{envId}}", "entryKey": "{{variable}}", "update": {"val": "pending-value"}}, "expectSuccess": true},
-    {"action": "envkey/client/RESET_ENVS", "payload": {"envParentIds": ["{{appId}}"], "deleteEnvParentIds": [], "locales": []}, "expectSuccess": true}
+    {
+      "action": "envkey/client/UPDATE_ENTRY_VAL",
+      "payload": {
+        "envParentId": "{{appId}}",
+        "environmentId": "{{envId}}",
+        "entryKey": "{{variable}}",
+        "update": {
+          "val": "pending-value"
+        }
+      },
+      "expectSuccess": true
+    },
+    {
+      "action": "envkey/client/RESET_ENVS",
+      "payload": {
+        "envParentIds": [
+          "{{appId}}"
+        ],
+        "deleteEnvParentIds": [],
+        "locales": []
+      },
+      "expectSuccess": true
+    }
   ],
   "asserts": [
-    {"path": "state.pendingEnvUpdates", "equals": []}
+    {
+      "path": "state.pendingEnvUpdates",
+      "equals": []
+    }
   ]
 }
