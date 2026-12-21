@@ -51,8 +51,9 @@ git tag cli-v2.5.1 && git push origin cli-v2.5.1
 ```
 
 The workflow strips the prefix (`cli-v2.5.1` → `2.5.1`), stamps it into the
-binary with `-ldflags -X`, builds, signs, and publishes. Nothing publishes on
-merge to main.
+binary with `-ldflags -X`, builds, signs, and publishes. Desktop releases stamp
+the tag into the Tauri config before building, so tagging is still the only
+version step. Nothing publishes on merge to main.
 
 ## The gate: the artifact proves its version
 
@@ -67,7 +68,11 @@ the artifact rather than comparing text files:
   extracts the linux tarball and fails unless `envk-server --version` matches
   the tag.
 - **Desktop** — Tauri needs the version before bundling, so the workflow writes
-  the tag into `tauri.conf.json` instead of a source constant.
+  the tag into `tauri.conf.json` (and `Cargo.toml`/`Cargo.lock`) before building;
+  no committed bump is required. A `preflight` job resolves the version from the
+  tag (`desktop-v*`) or the `workflow_dispatch` `version` input and fails before
+  the build matrix starts. The publish job also checks the built bundles and
+  updater feed carry that version.
 - **Source** — `version.Version` is stamped the same way and `build_source.sh`
   runs the built binary before signing; the crypto corpus runs before the build.
 

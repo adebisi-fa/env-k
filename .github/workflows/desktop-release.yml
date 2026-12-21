@@ -37,6 +37,11 @@ on:
     tags:
       - 'desktop-v*'
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to stamp for a non-release build (defaults to tauri.conf.json)"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -53,8 +58,38 @@ env:
   TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
 jobs:
+  preflight:
+    name: resolve desktop version
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Tag builds take the version from the tag. Dispatch builds use the
+      # optional input, or the committed version when it is omitted. This job
+      # is the only place the release version is resolved, and it fails in
+      # seconds before any bundle is built.
+      - id: version
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/desktop-v* ]]; then
+            v="${GITHUB_REF_NAME#desktop-v}"
+          elif [ -n "${INPUT_VERSION:-}" ]; then
+            v="$INPUT_VERSION"
+          else
+            v="$(jq -r .version src-tauri/tauri.conf.json)"
+          fi
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$ ]] \
+            || { echo "::error::invalid desktop version '${v}'"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "desktop version ${v}"
+
   desktop:
     name: ${{ matrix.os }} / ${{ matrix.target }}
+    needs: preflight
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -84,6 +119,11 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+
+      # The tag is the source of truth: stamp the working copy so Tauri bundles
+      # the tagged version. Nothing is committed.
+      - name: Stamp desktop version from tag
+        run: scripts/release/stamp_desktop_version.sh "${{ needs.preflight.outputs.version }}"
 
       # Same apt set as the local dev host (task 2.x reports), plus patchelf
       # (AppImage bundling). minisign is not needed here: both sidecars are
@@ -343,13 +383,16 @@ jobs:
   # release must be the desktop release for auto-update to resolve.
   publish:
     name: publish GitHub Release
-    needs: desktop
+    needs: [desktop, preflight]
     if: startsWith(github.ref, 'refs/tags/desktop-v')
     runs-on: ubuntu-22.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+
+      - name: Stamp desktop version from tag
+        run: scripts/release/stamp_desktop_version.sh "${{ needs.preflight.outputs.version }}"
 
       - name: Download release payloads
         uses: actions/download-artifact@v4
@@ -360,7 +403,7 @@ jobs:
       - name: Assemble assets and verify version
         run: |
           set -euo pipefail
-          tag_ver="${GITHUB_REF_NAME#desktop-v}"
+          tag_ver="${{ needs.preflight.outputs.version }}"
           conf_ver="$(jq -r .version src-tauri/tauri.conf.json)"
           [ "$tag_ver" = "$conf_ver" ] \
             || { echo "::error::tag desktop-v${tag_ver} != tauri.conf.json version ${conf_ver} — refusing to publish mismatched assets"; exit 1; }
@@ -376,6 +419,8 @@ jobs:
             case "$versions" in
               *,*) echo "::error::feed fragments disagree on version (${versions}) — refusing"; exit 1 ;;
             esac
+            [ "$versions" = "$tag_ver" ] \
+              || { echo "::error::updater feed version ${versions} != tag ${tag_ver} — refusing"; exit 1; }
             jq -s '{version: .[0].version, date: .[0].date, pub_date: .[0].pub_date,
                    notes: .[0].notes,
                    platforms: (reduce .[].platforms as $p ({}; . + $p))}' \
@@ -386,6 +431,16 @@ jobs:
           fi
 
           [ -n "$(ls -A flat)" ] || { echo "::error::no assets to publish"; exit 1; }
+          # Installer names carry the version; a stale bundle must not publish.
+          for f in flat/*; do
+            base="$(basename "$f")"
+            case "$base" in
+              *.AppImage|*.deb|*.exe|*.msi|*.dmg)
+                [[ "$base" == *"$tag_ver"* ]] \
+                  || { echo "::error::${base} does not carry version ${tag_ver}"; exit 1; }
+                ;;
+            esac
+          done
           ls -l flat
 
       - name: Create GitHub Release
