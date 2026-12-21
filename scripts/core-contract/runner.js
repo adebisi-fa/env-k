@@ -1,0 +1,274 @@
+#!/usr/bin/env node
+// Core-contract scenario runner. Speaks the core process public HTTP surface
+// directly, so the same scenario file drives the frozen TS core and the Go core.
+const fs = require("fs");
+const path = require("path");
+const { authHeaders } = require("./lib/auth");
+
+const args = process.argv.slice(2);
+const opt = (name, fallback) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
+};
+const has = (name) => args.includes(`--${name}`);
+
+if (has("help")) {
+  console.log(`usage: runner.js --scenario FILE --home DIR --out FILE [options]
+
+  --core-url URL      default http://127.0.0.1:19047
+  --auth MODE         ua (default) | bearer
+  --home DIR          sandbox HOME containing .config/envkey
+  --scenario FILE     scenario json (repeatable)
+  --out FILE          transcript destination
+  --state-out FILE    optional raw /state snapshot destination
+  --client-id ID      default core-contract
+  --list              print scenario names and exit`);
+  process.exit(0);
+}
+
+const home = opt("home", process.env.HOME);
+const coreUrl = opt("core-url", "http://127.0.0.1:19047").replace(/\/$/, "");
+const authMode = opt("auth", "ua");
+const clientId = opt("client-id", "core-contract");
+const out = opt("out", path.join(process.cwd(), "transcript.json"));
+const stateOut = opt("state-out", "");
+const scenarioPaths = [];
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === "--scenario" && args[i + 1]) scenarioPaths.push(args[i + 1]);
+}
+
+const headers = () => ({
+  "content-type": "application/json",
+  ...authHeaders(home, authMode),
+});
+
+const getState = async () => {
+  const res = await fetch(
+    `${coreUrl}/state?clientId=${encodeURIComponent(clientId)}`,
+    { headers: headers() }
+  );
+  const text = await res.text();
+  if (!res.ok) throw new Error(`GET /state ${res.status}: ${text}`);
+  return JSON.parse(text);
+};
+
+const dispatch = async (action, payload, accountId) => {
+  const body = {
+    action: { type: action, payload },
+    context: {
+      client: { clientName: "core-contract", clientVersion: "2.5.0" },
+      accountIdOrCliKey: accountId,
+      clientId,
+    },
+  };
+  const res = await fetch(`${coreUrl}/action`, {
+    method: "POST",
+    headers: headers(),
+    body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (err) {
+    parsed = { parseError: text };
+  }
+  return { status: res.status, body: parsed };
+};
+
+const accountIdOf = (state) =>
+  state.defaultAccountId ??
+  Object.keys(state.orgUserAccounts ?? {})[0] ??
+  "";
+
+const graphOf = (state, accountId) =>
+  state.graph ??
+  state.orgUserAccounts?.[accountId]?.graph ??
+  state.accountStates?.[accountId]?.graph ??
+  {};
+
+const envsOf = (state, accountId) =>
+  state.envs ??
+  state.orgUserAccounts?.[accountId]?.envs ??
+  state.accountStates?.[accountId]?.envs ??
+  {};
+
+const envName = (graph, env) => {
+  const role = graph[env.environmentRoleId];
+  if (env.isSub) return `${env.subName}`;
+  return role?.defaultName ?? role?.name ?? env.name ?? env.id;
+};
+
+const findApp = (graph, name) => {
+  const wanted = String(name).toLowerCase();
+  return Object.values(graph).find(
+    (o) => o.type === "app" && String(o.name).toLowerCase() === wanted
+  );
+};
+
+const findEnv = (graph, appId, name) => {
+  const wanted = String(name).toLowerCase();
+  return Object.values(graph).find(
+    (o) =>
+      o.type === "environment" &&
+      o.envParentId === appId &&
+      !o.isSub &&
+      String(envName(graph, o)).toLowerCase() === wanted
+  );
+};
+
+const resolveContext = (state, accountId, target = {}) => {
+  const graph = graphOf(state, accountId);
+  const app = findApp(graph, target.appName ?? "parity-app");
+  if (!app) throw new Error(`app not found: ${target.appName ?? "parity-app"}`);
+  const env = findEnv(graph, app.id, target.environmentName ?? "development");
+  if (!env) {
+    throw new Error(
+      `environment not found: ${target.environmentName ?? "development"}`
+    );
+  }
+  const base = target.baseEnvironmentName
+    ? findEnv(graph, app.id, target.baseEnvironmentName)
+    : undefined;
+  return {
+    appId: app.id,
+    envId: env.id,
+    envParentId: env.envParentId,
+    variable: target.variable ?? "CORE_CONTRACT_PROBE",
+    userId: accountId,
+    localsId: `${app.id}|${accountId}`,
+    baseEnvId: base?.id ?? "",
+  };
+};
+
+const substitute = (value, ctx) => {
+  if (typeof value === "string") {
+    return value.replace(/\{\{(\w+)\}\}/g, (_, key) =>
+      ctx[key] !== undefined ? ctx[key] : `{{${key}}}`
+    );
+  }
+  if (Array.isArray(value)) return value.map((v) => substitute(v, ctx));
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) out[k] = substitute(v, ctx);
+    return out;
+  }
+  return value;
+};
+
+const getPath = (root, dotted) => {
+  let current = root;
+  for (const part of dotted.split(".")) {
+    if (current == null) return undefined;
+    current = current[part];
+  }
+  return current;
+};
+
+const projectState = (state, accountId) => {
+  const account = state.orgUserAccounts?.[accountId] ?? {};
+  return {
+    graph: graphOf(state, accountId),
+    envs: envsOf(state, accountId),
+    changesets: account.changesets ?? state.changesets ?? {},
+    pendingEnvUpdates: account.pendingEnvUpdates ?? [],
+  };
+};
+
+const main = async () => {
+  if (scenarioPaths.length === 0) throw new Error("pass --scenario FILE");
+  const scenarios = scenarioPaths.map((file) => {
+    const scenario = JSON.parse(fs.readFileSync(file, "utf8"));
+    scenario.file = path.relative(process.cwd(), file);
+    return scenario;
+  });
+  if (has("list")) {
+    for (const scenario of scenarios) console.log(scenario.name);
+    return;
+  }
+
+  const transcripts = [];
+  for (const scenario of scenarios) {
+    const state = await getState();
+    const accountId = accountIdOf(state);
+    if (!accountId) throw new Error("sandbox core has no signed-in account");
+    const ctx = resolveContext(state, accountId, scenario.target);
+    const steps = [];
+    let failed = null;
+
+    for (const [index, step] of (scenario.steps ?? []).entries()) {
+      const payload = substitute(step.payload ?? {}, ctx);
+      const result = await dispatch(step.action, payload, accountId);
+      steps.push({ index, action: step.action, payload, result });
+      const success = result.body?.success === true;
+      if (step.expectSuccess === true && !success) {
+        failed = `step ${index} ${step.action} failed: ${JSON.stringify(result.body)}`;
+        break;
+      }
+      if (step.expectSuccess === false && success) {
+        failed = `step ${index} ${step.action} unexpectedly succeeded`;
+        break;
+      }
+    }
+
+    const after = await getState();
+    const projection = projectState(after, accountId);
+    const assertionRoot = { state: projection, steps };
+    for (const assertion of scenario.asserts ?? []) {
+      const assertionPath = substitute(assertion.path, ctx);
+      const value = getPath(assertionRoot, assertionPath);
+      if (assertion.absent === true && value !== undefined) {
+        failed = `assertion ${assertionPath}: expected absent, got ${JSON.stringify(value)}`;
+        break;
+      }
+      if (assertion.present === true && value === undefined) {
+        failed = `assertion ${assertionPath}: expected present`;
+        break;
+      }
+      if ("equals" in assertion && JSON.stringify(value) !== JSON.stringify(assertion.equals)) {
+        failed = `assertion ${assertionPath}: expected ${JSON.stringify(assertion.equals)}, got ${JSON.stringify(value)}`;
+        break;
+      }
+    }
+
+    transcripts.push({
+      scenario: scenario.name,
+      file: scenario.file,
+      context: ctx,
+      accountId,
+      steps,
+      state: projection,
+      ok: failed === null,
+      error: failed,
+    });
+    if (failed) break;
+  }
+
+  if (stateOut) {
+    const last = await getState();
+    fs.mkdirSync(path.dirname(path.resolve(stateOut)), { recursive: true });
+    fs.writeFileSync(stateOut, JSON.stringify(last, null, 2) + "\n");
+  }
+  fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
+  fs.writeFileSync(
+    out,
+    JSON.stringify(
+      {
+        core: { url: coreUrl, auth: authMode },
+        scenarios: transcripts,
+        ok: transcripts.every((t) => t.ok),
+      },
+      null,
+      2
+    ) + "\n"
+  );
+  for (const t of transcripts) {
+    console.log(`${t.ok ? "ok" : "FAIL"} ${t.scenario}${t.error ? `: ${t.error}` : ""}`);
+  }
+  process.exit(transcripts.every((t) => t.ok) ? 0 : 1);
+};
+
+main().catch((err) => {
+  console.error(err.stack || err.message);
+  process.exit(2);
+});

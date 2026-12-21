@@ -1,0 +1,16 @@
+{
+  "name": "locals",
+  "tier": 1,
+  "target": {"appName": "parity-app", "environmentName": "development", "variable": "CORE_CONTRACT_LOCAL"},
+  "steps": [
+    {"action": "envkey/client/UPDATE_ENTRY_VAL", "payload": {"envParentId": "{{appId}}", "environmentId": "{{localsId}}", "entryKey": "{{variable}}", "update": {"val": "local-value"}}, "expectSuccess": true},
+    {"action": "envkey/client/COMMIT_ENVS", "payload": {"pendingEnvironmentIds": ["{{localsId}}"], "message": "contract local set"}, "expectSuccess": true},
+    {"action": "envkey/client/FETCH_ENVS", "payload": {"byEnvParentId": {"{{appId}}": {"envs": true}}, "keysOnly": false}, "expectSuccess": true},
+    {"action": "envkey/client/REMOVE_ENTRY", "payload": {"envParentId": "{{appId}}", "environmentId": "{{localsId}}", "entryKey": "{{variable}}"}, "expectSuccess": true},
+    {"action": "envkey/client/COMMIT_ENVS", "payload": {"pendingEnvironmentIds": ["{{localsId}}"], "message": "contract local delete"}, "expectSuccess": true},
+    {"action": "envkey/client/FETCH_ENVS", "payload": {"byEnvParentId": {"{{appId}}": {"envs": true}}, "keysOnly": false}, "expectSuccess": true}
+  ],
+  "asserts": [
+    {"path": "state.envs.{{localsId}}||env.env.{{variable}}", "absent": true}
+  ]
+}

@@ -1,0 +1,138 @@
+#!/usr/bin/env node
+// Decrypt captured API request bodies for comparison. Tier 1 uses a single
+// sandbox user device, so every user key row is openable with that device's
+// private encryption key. Keyable-parent rows are recorded as opaque paths
+// until a scenario supplies the generated envkey private key.
+const fs = require("fs");
+const nacl = require("tweetnacl");
+const naclUtil = require("tweetnacl-util");
+
+const arg = (name, fallback) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
+};
+const requestsPath = arg("requests");
+const statePath = arg("state");
+const outPath = arg("out");
+if (!requestsPath || !statePath || !outPath) {
+  console.error("usage: decrypt_capture.js --requests LOG --state STATE.json --out FILE");
+  process.exit(2);
+}
+
+const decode = (s) => {
+  const normalized = s.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+  return naclUtil.decodeBase64(padded);
+};
+
+const state = JSON.parse(fs.readFileSync(statePath, "utf8"));
+const accountId =
+  state.defaultAccountId ?? Object.keys(state.orgUserAccounts ?? {})[0];
+const account = state.orgUserAccounts?.[accountId];
+if (!account) throw new Error("no account in state");
+const deviceId = account.deviceId;
+const recipientPriv = decode(account.privkey.keys.encryptionKey);
+
+const openBox = (leaf, senderPubkey) => {
+  if (!leaf?.data || !leaf?.nonce || !senderPubkey?.keys?.encryptionKey) return null;
+  try {
+    return naclUtil.encodeUTF8(
+      nacl.box.open(
+        decode(leaf.data),
+        decode(leaf.nonce),
+        decode(senderPubkey.keys.encryptionKey),
+        recipientPriv
+      )
+    );
+  } catch (err) {
+    return null;
+  }
+};
+
+const openSymmetric = (leaf, key) => {
+  if (!leaf?.data || !leaf?.nonce) return null;
+  try {
+    const plain = nacl.secretbox.open(
+      decode(leaf.data),
+      decode(leaf.nonce),
+      naclUtil.decodeUTF8(key)
+    );
+    return JSON.parse(naclUtil.encodeUTF8(plain));
+  } catch (err) {
+    return null;
+  }
+};
+
+const walk = (obj, path, visit) => {
+  if (!obj || typeof obj !== "object") return;
+  if (obj.data && obj.nonce) {
+    visit(path, obj);
+    return;
+  }
+  for (const [key, value] of Object.entries(obj)) walk(value, [...path, key], visit);
+};
+
+const decryptRequest = (body) => {
+  const payload = body?.payload ?? body;
+  if (!payload || typeof payload !== "object") return null;
+  const keys = [];
+  const keymap = new Map();
+
+  walk(payload.keys?.users ?? {}, ["keys", "users"], (path, leaf) => {
+    // path = keys, users, <user>, <device>, <envParent>, ...
+    if (path[3] !== deviceId) return;
+    const sender = leaf.encryptedByPubkey;
+    const plain = openBox(leaf, sender);
+    if (plain == null) return;
+    const composite = path.slice(4).join("/");
+    keymap.set(composite, plain);
+    keys.push({ path: composite, key: "<key>" });
+  });
+
+  const blobs = [];
+  walk(payload.blobs ?? {}, ["blobs"], (path, leaf) => {
+    for (const key of keymap.values()) {
+      const plain = openSymmetric(leaf, key);
+      if (plain != null) {
+        blobs.push({ path: path.join("/"), plain });
+        break;
+      }
+    }
+  });
+
+  const opaque = [];
+  for (const family of ["keyableParents", "blockKeyableParents"]) {
+    walk(payload.keys?.[family] ?? {}, ["keys", family], (path) => {
+      opaque.push(path.join("/"));
+    });
+  }
+
+  return {
+    action: body?.action?.type ?? "",
+    userKeys: keys.sort((a, b) => a.path.localeCompare(b.path)),
+    blobs: blobs.sort((a, b) => a.path.localeCompare(b.path)),
+    opaqueKeyables: opaque.sort(),
+  };
+};
+
+const lines = fs.readFileSync(requestsPath, "utf8").split("\n").filter(Boolean);
+const requests = [];
+for (const line of lines) {
+  let entry;
+  try {
+    entry = JSON.parse(line);
+  } catch (err) {
+    continue;
+  }
+  let body;
+  try {
+    body = JSON.parse(entry.b ?? "{}");
+  } catch (err) {
+    continue;
+  }
+  const decrypted = decryptRequest(body);
+  if (decrypted) requests.push(decrypted);
+}
+
+fs.writeFileSync(outPath, JSON.stringify({ requests }, null, 2) + "\n");
+console.log(`decrypted ${requests.length} request(s) -> ${outPath}`);
