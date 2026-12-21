@@ -348,8 +348,10 @@ func (a *app) envsSet(args []string, flags *envsSetFlags) error {
 			update["val"] = value
 		}
 		// lib/envs.ts set.ts awaits each dispatch without checking success;
-		// only transport failures abort.
-		if _, err := s.dispatch(coreproc.Action{
+		// only transport failures abort. A local override removal deletes the
+		// entry instead of storing an isUndefined tombstone, so the base value
+		// reappears and the row does not stay in the locals table.
+		action := coreproc.Action{
 			Type: "envkey/client/UPDATE_ENTRY_VAL",
 			Payload: map[string]any{
 				"envParentId":   envParent.ID,
@@ -357,7 +359,18 @@ func (a *app) envsSet(args []string, flags *envsSetFlags) error {
 				"entryKey":      key,
 				"update":        update,
 			},
-		}); err != nil {
+		}
+		if key == removed && localsUserID != "" {
+			action = coreproc.Action{
+				Type: "envkey/client/REMOVE_ENTRY",
+				Payload: map[string]any{
+					"envParentId":   envParent.ID,
+					"environmentId": envID,
+					"entryKey":      key,
+				},
+			}
+		}
+		if _, err := s.dispatch(action); err != nil {
 			return err
 		}
 	}

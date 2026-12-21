@@ -101,6 +101,24 @@ Tests: `TestCommitLocalsOverride` (seeded locals + keyable decryption) and
 on OSCOED: a temporary local override appeared in `/fetch` under `locals` and in
 `envk-source` output; probes were removed afterwards.
 
+## Deleted variables resurrect (found after the locals fix)
+
+`commitEnvs` copied the previous meta blob unchanged. `envBase` overlays
+meta-only cells back into the environment, so a deleted variable reappeared on
+the next read/commit. Local override removal also stored an `isUndefined`
+tombstone, which stayed in the locals table.
+
+Fixed:
+
+- Build meta from the variables present in the committed env, keeping only
+  `inheritsEnvironmentId`/`isEmpty`/`isUndefined`; deleted keys disappear.
+- `envs set --remove -l` dispatches `REMOVE_ENTRY` for local overrides instead
+  of storing `isUndefined`.
+
+Tests: `TestCommitDropsDeletedVariableFromMeta`, plus the locals commit tests.
+Live OSCOED check: probe overrides removed permanently; `MONGO_URL` local
+override remains `.13` in `envk-source`.
+
 ## Test-oracle debt
 
 Weak or helper-only tests remain for: firewall import merge strategies (High

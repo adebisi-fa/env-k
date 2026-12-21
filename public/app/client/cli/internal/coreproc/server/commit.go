@@ -312,7 +312,22 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 		if err != nil {
 			return err
 		}
-		metaRaw, err := json.Marshal(metaEntry["env"])
+		// Rebuild meta from the variables actually present. Copying the
+		// previous meta resurrects deleted keys: envBase overlays meta-only
+		// cells back into the env on the next read/commit.
+		metaVariables := map[string]any{}
+		for key, rawCell := range envPlain {
+			cell := asMap(rawCell)
+			entry := map[string]any{}
+			for _, field := range []string{"inheritsEnvironmentId", "isEmpty", "isUndefined"} {
+				if value, ok := cell[field]; ok {
+					entry[field] = value
+				}
+			}
+			metaVariables[key] = entry
+		}
+		metaPlain := map[string]any{"variables": metaVariables, "inherits": inheritsPlain}
+		metaRaw, err := json.Marshal(metaPlain)
 		if err != nil {
 			return err
 		}
@@ -413,7 +428,7 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 		}
 
 		envsAfter[envComposite(envID, "env")] = map[string]any{"key": envKey, "env": envPlain}
-		envsAfter[envComposite(envID, "meta")] = map[string]any{"key": metaKey, "env": metaEntry["env"]}
+		envsAfter[envComposite(envID, "meta")] = map[string]any{"key": metaKey, "env": metaPlain}
 		if localsUserID == "" {
 			envsAfter[envComposite(envID, "inherits")] = map[string]any{
 				"key": inheritsKey,
