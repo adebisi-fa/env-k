@@ -8,10 +8,37 @@ package server
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/envkey/envkey/public/app/client/cli/internal/coreproc"
 	"github.com/envkey/envkey/public/sdks/envkey-source/crypto"
 )
+
+// wrapConfigKey box-seals one config key for a recipient pubkey. required
+// controls the empty-key case: inheritance override keys must exist, while
+// optional parts (optimized empty environments) may legitimately have none.
+func wrapConfigKey(keys map[string]any, path []string, key string, pubkeyRaw any, privkey *crypto.Privkey, required bool) error {
+	if pubkeyRaw == nil {
+		return nil
+	}
+	if key == "" {
+		if required {
+			return fmt.Errorf("missing config key for %s", strings.Join(path, "."))
+		}
+		return nil
+	}
+	pubkey, err := decodePubkey(pubkeyRaw)
+	if err != nil {
+		return err
+	}
+	encrypted, err := crypto.Encrypt([]byte(key), pubkey, privkey)
+	if err != nil {
+		return err
+	}
+	coreproc.SetPath(keys, path, map[string]any{"data": encrypted.Data, "nonce": encrypted.Nonce})
+	return nil
+}
 
 // configComposite is getUserEncryptedKeyOrBlobComposite:
 // [environmentId, envPart ?? "env", inheritsEnvironmentId].filter(Boolean).
@@ -164,21 +191,7 @@ func (s *stateStore) encryptedKeyParamsForKeySet(accountID string, rawGraph map[
 	keys := map[string]any{}
 
 	wrap := func(path []string, key string, pubkeyRaw any) error {
-		if key == "" || pubkeyRaw == nil {
-			return nil
-		}
-		pubkey, err := decodePubkey(pubkeyRaw)
-		if err != nil {
-			return err
-		}
-		encrypted, err := crypto.Encrypt([]byte(key), pubkey, privkey)
-		if err != nil {
-			return err
-		}
-		coreproc.SetPath(keys, path, map[string]any{
-			"data": encrypted.Data, "nonce": encrypted.Nonce,
-		})
-		return nil
+		return wrapConfigKey(keys, path, key, pubkeyRaw, privkey, false)
 	}
 
 	for userID, devicesRaw := range asMap(toSet["users"]) {

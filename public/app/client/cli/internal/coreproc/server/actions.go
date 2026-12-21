@@ -456,8 +456,12 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		successPayload, actionErr = store.fetchLogs(accountID, clientID, payload, client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
 	case actionCommitEnvs:
-		actionErr = store.commitEnvs(accountID, payload, client, s.api)
-		resultAction = successAction(actionType, action, nil)
+		if dryRun, _ := payload["dryRun"].(bool); dryRun {
+			successPayload, actionErr = store.inheritanceRepairReport(accountID, payload)
+		} else {
+			actionErr = store.commitEnvs(accountID, payload, client, s.api)
+		}
+		resultAction = successAction(actionType, action, successPayload)
 	case actionSignOut:
 		store.signOut(accountID, clientID, payload, client, s.api)
 		resultAction = successAction(actionType, action, nil)

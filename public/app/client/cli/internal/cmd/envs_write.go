@@ -1,14 +1,39 @@
 package cmd
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 
 	"github.com/envkey/envkey/public/app/client/cli/internal/cliout"
 	"github.com/envkey/envkey/public/app/client/cli/internal/coreproc"
 	"github.com/spf13/cobra"
 )
+
+type envsCommitFlags struct {
+	localOverride     bool
+	overrideForUser   string
+	message           string
+	repairInheritance bool
+	dryRun            bool
+}
+
+type inheritanceRepairReport struct {
+	EnvironmentID    string                           `json:"environmentId"`
+	EnvironmentName  string                           `json:"environmentName"`
+	BaseEnvironments map[string]inheritanceBaseReport `json:"baseEnvironments"`
+}
+
+type inheritanceBaseReport struct {
+	Name     string            `json:"name"`
+	KeyState string            `json:"keyState"`
+	Resolved []string          `json:"resolved"`
+	Omitted  []string          `json:"omitted"`
+	Kinds    map[string]string `json:"kinds"`
+	Chained  bool              `json:"chained"`
+}
 
 type envsSetFlags struct {
 	empty           string
@@ -46,11 +71,7 @@ func (a *app) envsSetCommand() *cobra.Command {
 }
 
 func (a *app) envsCommitCommand() *cobra.Command {
-	var (
-		localOverride   bool
-		overrideForUser string
-		message         string
-	)
+	flags := &envsCommitFlags{}
 	cmd := &cobra.Command{
 		Use:   "commit [app-or-block] [environment]",
 		Short: "Commit pending environment changes",
@@ -63,14 +84,16 @@ func (a *app) envsCommitCommand() *cobra.Command {
 			if len(args) > 1 {
 				envArg = strings.ToLower(args[1])
 			}
-			return a.runEnvsCommit(appArg, envArg, localOverride, overrideForUser, message)
+			return a.runEnvsCommit(appArg, envArg, *flags)
 		},
 	}
-	cmd.Flags().BoolVarP(&localOverride, "local-override", "l", false, "Commit local overrides for the current user")
-	cmd.Flags().BoolVar(&localOverride, "local-overrides", false, "alias for --local-override")
-	cmd.Flags().StringVarP(&overrideForUser, "override-for-user", "u", "", "Commit local overrides for another user")
-	cmd.Flags().StringVar(&overrideForUser, "overrides-for-user", "", "alias for --override-for-user")
-	cmd.Flags().StringVarP(&message, "message", "m", "", "Add a commit message")
+	cmd.Flags().BoolVarP(&flags.localOverride, "local-override", "l", false, "Commit local overrides for the current user")
+	cmd.Flags().BoolVar(&flags.localOverride, "local-overrides", false, "alias for --local-override")
+	cmd.Flags().StringVarP(&flags.overrideForUser, "override-for-user", "u", "", "Commit local overrides for another user")
+	cmd.Flags().StringVar(&flags.overrideForUser, "overrides-for-user", "", "alias for --override-for-user")
+	cmd.Flags().StringVarP(&flags.message, "message", "m", "", "Add a commit message")
+	cmd.Flags().BoolVar(&flags.repairInheritance, "repair-inheritance", false, "Repair missing inheritance override snapshots and keys for one environment")
+	cmd.Flags().BoolVar(&flags.dryRun, "dry-run", false, "With --repair-inheritance, report what would be repaired without writing")
 	return cmd
 }
 
@@ -412,12 +435,23 @@ func (a *app) runEnvsSet(args []string, flags *envsSetFlags) error {
 	return a.envsSet(args, flags)
 }
 
-func (a *app) runEnvsCommit(appArg, envArg string, localOverride bool, overrideForUser, message string) error {
+func (a *app) runEnvsCommit(appArg, envArg string, opts envsCommitFlags) error {
 	s, err := a.initCore(true)
 	if err != nil {
 		return err
 	}
 	g := s.state.Graph
+
+	if opts.dryRun && !opts.repairInheritance {
+		return fmt.Errorf("--dry-run requires --repair-inheritance")
+	}
+	if opts.repairInheritance {
+		if opts.localOverride || opts.overrideForUser != "" {
+			return fmt.Errorf("--repair-inheritance cannot be combined with local override flags")
+		}
+		return a.repairInheritance(s, g, appArg, envArg, opts.message, opts.dryRun)
+	}
+	localOverride, overrideForUser, message := opts.localOverride, opts.overrideForUser, opts.message
 
 	shouldCommitAll := appArg == ""
 	var envParent, environment *coreproc.Obj
@@ -744,4 +778,88 @@ func findEnvParent(g coreproc.Graph, arg string) *coreproc.Obj {
 		return app
 	}
 	return g.FindBlock(arg)
+}
+
+// repairInheritance runs `envk commit --repair-inheritance [app] [environment]`.
+// It resolves the committed environment, previews or commits missing override
+// snapshots and their keys, and never applies pending edits.
+func (a *app) repairInheritance(s *session, g coreproc.Graph, appArg, envArg, message string, dryRun bool) error {
+	if appArg == "" || envArg == "" {
+		return fmt.Errorf("--repair-inheritance requires an app and an environment")
+	}
+	envParent := findEnvParent(g, appArg)
+	if envParent == nil {
+		return fmt.Errorf("Invalid app-or-block.")
+	}
+	environment := g.FindEnvironment(envParent.ID, envArg)
+	if environment == nil {
+		return fmt.Errorf("Environment %s does not exist, or you don't have access.", envArg)
+	}
+	if err := a.fetchEnvsIfNeeded(s, envParent.ID); err != nil {
+		return err
+	}
+
+	payload := map[string]any{
+		"repairInheritance":     true,
+		"pendingEnvironmentIds": []string{environment.ID},
+	}
+	if message != "" {
+		payload["message"] = message
+	}
+	if dryRun {
+		payload["dryRun"] = true
+	}
+
+	res, err := s.dispatch(coreproc.Action{Type: "envkey/client/COMMIT_ENVS", Payload: payload})
+	if err != nil {
+		return err
+	}
+	if !res.Success {
+		return actionFailure(res, "Inheritance repair failed.")
+	}
+
+	if dryRun {
+		var result struct {
+			Payload struct {
+				Report inheritanceRepairReport `json:"report"`
+			} `json:"payload"`
+		}
+		if err := json.Unmarshal(res.ResultAction, &result); err != nil {
+			return fmt.Errorf("parsing repair report: %w", err)
+		}
+		if result.Payload.Report.EnvironmentID == "" {
+			return fmt.Errorf("core returned no inheritance repair report")
+		}
+		a.line(formatInheritanceReport(result.Payload.Report))
+		return a.writeOut(cliout.Object{{Key: "report", Value: result.Payload.Report}})
+	}
+
+	a.line(fmt.Sprintf("Repaired inheritance overrides for %s %s.\n", envParent.Name, g.EnvName(environment.ID)))
+	output, _ := showEnvs(s.state, envParent, []string{environment.ID}, nil)
+	a.line(output, "\n")
+	return a.writeOut(cliout.Object{{Key: "environmentId", Value: environment.ID}})
+}
+
+// formatInheritanceReport renders the dry-run report for humans.
+func formatInheritanceReport(report inheritanceRepairReport) string {
+	lines := []string{fmt.Sprintf("%v / %v", report.EnvironmentName, report.EnvironmentID)}
+	ids := make([]string, 0, len(report.BaseEnvironments))
+	for id := range report.BaseEnvironments {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		base := report.BaseEnvironments[id]
+		lines = append(lines, fmt.Sprintf("  %s (%s) key: %s", base.Name, id, base.KeyState))
+		for _, key := range base.Resolved {
+			lines = append(lines, fmt.Sprintf("    resolved: %s (%s)", key, base.Kinds[key]))
+		}
+		for _, key := range base.Omitted {
+			lines = append(lines, fmt.Sprintf("    omitted:  %s", key))
+		}
+		if base.Chained {
+			lines = append(lines, "    chained inheritance: yes")
+		}
+	}
+	return strings.Join(lines, "\n")
 }

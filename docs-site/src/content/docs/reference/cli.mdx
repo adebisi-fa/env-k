@@ -115,6 +115,8 @@ install); a running core keeps the old version until `envk core restart`.
 | `--local-overrides` | Alias for `--local-override`. |
 | `--override-for-user <user>`, `-u` | Commit local overrides for another user. |
 | `--overrides-for-user` | Alias for `--override-for-user`. |
+| `--repair-inheritance` | Repair missing inheritance override snapshots and keys for one environment. Requires `[app] [environment]`; ignores pending edits and records a repair version entry. |
+| `--dry-run` | With `--repair-inheritance`, report the resolved and omitted variables without writing. |
 
 ### `completion`
 

@@ -136,6 +136,8 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 	allPending := s.pendingEnvironmentIDs(accountID)
 	initEnvs, _ := payload["initEnvs"].(bool)
 	upgradeCrypto, _ := payload["upgradeCrypto"].(bool)
+	repair, _ := payload["repairInheritance"].(bool)
+	ignorePending := upgradeCrypto || repair
 
 	requested := map[string]bool{}
 	rawRequested, hasRequested := payload["pendingEnvironmentIds"]
@@ -145,7 +147,22 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 		}
 	}
 	var envIDs []string
-	if hasRequested && len(requested) == 0 && !initEnvs {
+	if repair {
+		// Repair targets explicit environments even when nothing is pending.
+		for _, raw := range asSlice(payload["pendingEnvironmentIds"]) {
+			envIDs = append(envIDs, asString(raw))
+		}
+		if len(envIDs) != 1 {
+			return fmt.Errorf("repair inheritance requires exactly one environment")
+		}
+		bases, err := s.inheritedBaseIDs(accountID, envIDs[0], nil)
+		if err != nil {
+			return err
+		}
+		if len(bases) == 0 {
+			return fmt.Errorf("%s has no inherited variables to repair", envIDs[0])
+		}
+	} else if hasRequested && len(requested) == 0 && !initEnvs {
 		// Explicit empty selection: commit nothing (TS intersects with the
 		// pending ids; an empty intersection is empty).
 	} else if (initEnvs || upgradeCrypto) && len(requested) > 0 {
@@ -251,12 +268,12 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 		inheritsKey := asString(inheritsEntry["key"])
 
 		envPending := pendingForEnvironment(updates, envID)
-		if upgradeCrypto {
+		if ignorePending {
 			envPending = nil
 		}
 		var envWithMeta map[string]any
 		var err error
-		if upgradeCrypto {
+		if ignorePending {
 			envWithMeta, err = s.envBase(accountID, envID)
 		} else {
 			envWithMeta, err = s.pendingEnvWithMetaFrom(updates, accountID, envID)
@@ -291,8 +308,14 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 				actions = append(actions, stripPendingAt(action))
 			}
 			changesetPayload := map[string]any{"actions": actions}
-			if message != "" {
-				changesetPayload["message"] = message
+			changesetMessage := message
+			if repair {
+				if changesetMessage == "" {
+					changesetMessage = "repair inheritance overrides"
+				}
+			}
+			if changesetMessage != "" {
+				changesetPayload["message"] = changesetMessage
 			}
 			changesetsRaw, err = json.Marshal([]any{changesetPayload})
 			if err != nil {
@@ -342,42 +365,6 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 			"key": inheritsKey,
 			"env": map[string]any{"inherits": inheritsPlain},
 		}
-		for _, siblingID := range s.baseSiblings(accountID, envID) {
-			composite := configComposite(envID, "env", siblingID)
-			overrides, err := s.inheritanceOverrides(accountID, envID, true, siblingID)
-			if err != nil {
-				return err
-			}
-			if data := overrides[siblingID]; len(data) > 0 {
-				if key := s.configKey(accountID, composite); key != "" {
-					raw, err := json.Marshal(data)
-					if err != nil {
-						return err
-					}
-					sealed, err := sealSymmetricPart(raw, key)
-					if err != nil {
-						return err
-					}
-					envBlob := asMap(environments[envID])
-					if envBlob == nil {
-						envBlob = map[string]any{}
-						environments[envID] = envBlob
-					}
-					byInherits := asMap(envBlob["inheritanceOverrides"])
-					if byInherits == nil {
-						byInherits = map[string]any{}
-						envBlob["inheritanceOverrides"] = byInherits
-					}
-					byInherits[siblingID] = sealed
-					envsAfter[composite] = map[string]any{"key": key, "env": data}
-					continue
-				}
-			}
-			if _, exists := envsAfter[composite]; !exists {
-				envsAfter[envComposite(siblingID, "env")+"||"+envID] = map[string]any{"env": map[string]any{}}
-				envsAfter[composite] = map[string]any{"env": map[string]any{}}
-			}
-		}
 		if !upgradeCrypto {
 			existingChangesets := changesetsEntry["changesets"]
 			if existingChangesets == nil {
@@ -405,15 +392,52 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 			changesetsAfter[envID] = value
 		}
 	}
-	apiPayload := map[string]any{"keys": map[string]any{}, "blobs": blobs}
+	keys := map[string]any{}
+	privkey, err := s.accountPrivkey(accountID)
+	if err != nil {
+		return err
+	}
+	hasKeyable, err := s.distributeEnvPartKeys(accountID, envIDs, keys, privkey)
+	if err != nil {
+		return err
+	}
+	envStates := map[string]map[string]any{}
+	for _, envID := range envIDs {
+		if vars := asMap(asMap(envsAfter[envComposite(envID, "env")])["env"]); vars != nil {
+			envStates[envID] = vars
+		}
+	}
+	inheritanceKeyable, inheritanceErr := s.distributeInheritance(accountID, envIDs, envStates, &commitOutput{
+		blobs: blobs, keys: keys, envsAfter: envsAfter,
+	})
+	if inheritanceErr != nil {
+		// upgradeCrypto/initEnvs must not be blocked by legacy invalid
+		// inheritance metadata; normal commits and repair stay fail-closed.
+		if !upgradeCrypto && !initEnvs {
+			return inheritanceErr
+		}
+		if s.logf != nil {
+			s.logf("skipping inheritance distribution: %v", inheritanceErr)
+		}
+	} else {
+		hasKeyable = hasKeyable || inheritanceKeyable
+	}
+
+	apiPayload := map[string]any{"keys": keys, "blobs": blobs}
 	if upgradeCrypto {
 		apiPayload["upgradeCrypto"] = true
 	}
 	if initResult != nil && initResult.keys != nil {
-		apiPayload["keys"] = initResult.keys
+		mergeKeyMaps(keys, initResult.keys)
 	}
 	if initResult != nil && initResult.trustChain != nil {
 		apiPayload["encryptedByTrustChain"] = initResult.trustChain
+	} else if hasKeyable {
+		trustChain, err := s.signEnvsTrustChain(accountID)
+		if err != nil {
+			return err
+		}
+		apiPayload["encryptedByTrustChain"] = trustChain
 	}
 
 	apiRes, err := postAPI(api, s, accountID, "envkey/api/UPDATE_ENVS",
@@ -446,8 +470,9 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 	}
 
 	// Remove committed updates, then merge the post-commit plaintext state.
-	// upgradeCrypto ignores pending edits (TS passes pendingEnvUpdates=[]).
-	if !upgradeCrypto {
+	// upgradeCrypto ignores pending edits (TS passes pendingEnvUpdates=[]);
+	// repair ignores them but must leave them pending for a later commit.
+	if !ignorePending {
 		remaining := make([]any, 0, len(updates))
 		committed := map[string]bool{}
 		for _, id := range envIDs {
