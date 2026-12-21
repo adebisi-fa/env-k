@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/envkey/envkey/public/app/client/cli/internal/coreproc"
 	"github.com/envkey/envkey/public/sdks/envkey-source/crypto"
@@ -183,6 +184,33 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 		// when a debounced auto-commit fires after a manual commit).
 		acct["pendingEnvsUpdatedAt"] = nowMillis()
 		return nil
+	}
+
+	// TS COMMIT_ENVS fetches any environment whose config keys/blobs are not
+	// in state before building the payload. Without this, a direct core commit
+	// fails with "environment ... is not fetched".
+	missingParents := map[string]any{}
+	for _, envID := range envIDs {
+		if strings.Contains(envID, "|") {
+			continue // locals are initialized separately
+		}
+		env := asMap(s.graph(accountID)[envID])
+		if env == nil || asString(env["type"]) != "environment" {
+			continue
+		}
+		if s.envEntry(accountID, envComposite(envID, "env")) == nil ||
+			s.envEntry(accountID, envComposite(envID, "meta")) == nil ||
+			s.envEntry(accountID, envComposite(envID, "inherits")) == nil {
+			missingParents[asString(env["envParentId"])] = map[string]any{"envs": true}
+		}
+	}
+	if len(missingParents) > 0 {
+		if _, err := s.fetchEnvs(accountID, map[string]any{
+			"byEnvParentId": missingParents,
+			"keysOnly":      false,
+		}, requestClient, api); err != nil {
+			return err
+		}
 	}
 
 	graph := s.graph(accountID)
