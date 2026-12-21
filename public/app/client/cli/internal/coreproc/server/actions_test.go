@@ -822,6 +822,53 @@ func TestCommitEnvsSelfHealsMissingChangesetKey(t *testing.T) {
 	}
 }
 
+// A plain commit for an environment the API has no changeset key for must
+// create one instead of dead-ending on "missing changesets symmetric key".
+// Optimized-empty envs are initialized without keys but marked updated, so
+// neither the fetch self-heal nor the session init sweep can repair them.
+func TestCommitEnvsRepairsAbsentChangesetKey(t *testing.T) {
+	f := newTestFixture(t)
+	if _, err := f.store.refreshSession(testUserID, map[string]any{"omitGraphUpdatedAt": true}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.fetchEnvs(testUserID, map[string]any{"byEnvParentId": map[string]any{
+		testAppID: map[string]any{"envs": true},
+	}}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	acct := f.store.accountState(testUserID)
+	// Optimized-empty shape: config entries exist but carry no keys.
+	for _, part := range []string{"env", "meta", "inherits"} {
+		asMap(acct["envs"])[envComposite(testEnvID, part)] = map[string]any{"key": "", "env": map[string]any{}}
+	}
+	acct["changesets"] = map[string]any{}
+	acct["changesetsFetchedAt"] = map[string]any{}
+	if err := f.store.updateEntryVal(testUserID, map[string]any{
+		"envParentId": testAppID, "environmentId": testEnvID,
+		"entryKey": "FOO", "update": map[string]any{"val": "two"},
+	}, nowMillis()); err != nil {
+		t.Fatal(err)
+	}
+	// The API has no changeset key for this env, so the keys-only fetch
+	// returns an empty changeset section.
+	delete(f.api.fetch, "envs")
+	f.api.fetch["changesets"] = map[string]any{"keys": map[string]any{}, "blobs": map[string]any{}}
+
+	if err := f.store.commitEnvs(testUserID, map[string]any{}, nil, f.api); err != nil {
+		t.Fatalf("plain commit should repair the absent changeset key: %v", err)
+	}
+	if len(f.store.pendingEnvUpdates(testUserID)) != 0 {
+		t.Fatal("pending updates not cleared after repaired commit")
+	}
+	if asString(asMap(asMap(acct["changesets"])[testEnvID])["key"]) == "" {
+		t.Fatal("changeset key was not created for the keyless env")
+	}
+	envBlob := asMap(asMap(asMap(asMap(f.api.updatePayload)["blobs"])[testAppID])["environments"])[testEnvID]
+	if asMap(envBlob)["changesets"] == nil {
+		t.Fatal("repaired commit must still write a changeset blob")
+	}
+}
+
 // A successful graph action purges blobs the updated graph no longer permits,
 // like handler.ts dispatching CLEAR_ORPHANED_BLOBS after every graphAction.
 func TestGraphActionPurgesOrphanedBlobs(t *testing.T) {

@@ -485,8 +485,9 @@ Scoped parity gaps and decisions:
   restarts but fetched changeset keys do not (TS `persistence.ts` parity), so
   TS dead-ends with "missing changesets symmetric key" when committing after a
   restart. The Go core instead fetches the missing changeset keys (keys-only)
-  before sealing, then commits. If the key is still unavailable the TS error
-  surfaces unchanged.
+  before sealing, then commits. If the API has no key at all (envs initialized
+  empty under `optimizeEmptyEnvs` are marked updated without one), the commit
+  initializes a key through the `initEnvs` path instead of dead-ending.
   The fixture imports `/sandbox/export.json` written by the preceding
   `envs/export` case, so it is stateful in capture/replay order and its
   selection must include `envs/export`. A `/dev/stdin` attempt failed in the

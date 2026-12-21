@@ -224,8 +224,8 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 	// so a commit after a restart dead-ended with "missing changesets
 	// symmetric key" until the user happened to reopen that env in a client
 	// that fetches. Fetch the changeset keys for envs that lack them first;
-	// applyFetchedEnvs merges keys without clobbering existing state. If the
-	// key is still absent afterwards, the per-env check below errors as before.
+	// applyFetchedEnvs merges keys without clobbering existing state. Envs the
+	// API has no key for at all are repaired through initEnvs below.
 	if !upgradeCrypto {
 		missingParents := map[string]any{}
 		for _, envID := range envIDs {
@@ -259,6 +259,31 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 		}
 	}
 
+	// Self-heal part 2: an environment initialized while empty under
+	// org.optimizeEmptyEnvs is marked updated without a changeset key, so
+	// neither FETCH_ENVS nor the session init sweep (which only visits envs
+	// with envUpdatedAt == 0) ever creates one. A plain commit for such an env
+	// dead-ended on "missing changesets symmetric key" even though no history
+	// exists to read. Initializing generates the key, reuses the existing
+	// config keys and writes an IMPORT_ENVIRONMENT changeset for the current
+	// values. Only envs with pending edits are repaired; upgradeCrypto and
+	// repairInheritance keep their own key handling.
+	repairChangesets := map[string]bool{}
+	if !upgradeCrypto && !ignorePending {
+		for _, envID := range envIDs {
+			if asString(asMap(asMap(acct["changesets"])[envID])["key"]) != "" {
+				continue
+			}
+			if len(pendingForEnvironment(updates, envID)) == 0 {
+				continue
+			}
+			if env := asMap(graph[envID]); env == nil || asString(env["type"]) != "environment" {
+				continue
+			}
+			repairChangesets[envID] = true
+		}
+	}
+
 	var initIDs []string
 	for _, envID := range envIDs {
 		env := asMap(graph[envID])
@@ -288,12 +313,17 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 		envEntry := s.envEntry(accountID, envComposite(envID, "env"))
 		metaEntry := s.envEntry(accountID, envComposite(envID, "meta"))
 		inheritsEntry := s.envEntry(accountID, envComposite(envID, "inherits"))
-		if initEnvs {
+		if initEnvs || (repairChangesets[envID] && envEntry != nil) {
 			// initEnvs initializes any requested environment whose config or
 			// changeset key is missing (reused base envs included), matching
-			// envParamsForEnvironments({initEnvs:true}).
+			// envParamsForEnvironments({initEnvs:true}). repairChangesets
+			// narrows this to a plain commit whose changeset key is absent
+			// everywhere; an unfetched env still fails closed below.
 			changesetKey := asString(asMap(asMap(acct["changesets"])[envID])["key"])
 			if envEntry == nil || changesetKey == "" {
+				if repairChangesets[envID] && s.logf != nil {
+					s.logf("commit self-heal: creating missing changeset key for env %s", envID)
+				}
 				initIDs = append(initIDs, envID)
 				continue
 			}
