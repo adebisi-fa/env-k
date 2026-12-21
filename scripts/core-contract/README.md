@@ -62,9 +62,13 @@ Artifacts land in `scripts/core-contract/.state/out/`:
    projection (`graph`, `envs`, `changesets`, `pendingEnvUpdates`).
 2. nginx records API request bodies (`contract-record.log`).
 3. `decrypt_capture.js` unwraps `keys.users` rows for the sandbox device with
-   its private encryption key. Blobs are opened with those keys and with the
+   its private encryption key. Keyable rows are opened with the generated
+   envkey's private key from `GENERATE_KEY`, and blobs with those keys plus the
    symmetric keys the core already holds in `/state` (normal commits only share
-   newly generated keys, so most blob keys are not on the wire).
+   newly generated keys, so most blob keys are not on the wire). Keys are
+   replaced by path-ordered `<key:N>` aliases, so parts that share a key on one
+   core must share it on the other. Rows for other recipients are recorded as
+   opaque paths so the recipient set is still compared.
 4. `normalize.js` replaces generated ids (whole values and inside composite
    paths), timestamps, and volatile fields with stable placeholders.
 5. `compare.js` deep-diffs the normalized transcripts (and API captures when
@@ -77,9 +81,8 @@ specific envs, variables, and snapshots that matter.
 
 `fetchEnvkey` steps call `/fetch` for a local key's generated envkey and decrypt
 the response with `contract-fetch` (`public/sdks/envkey-source/cmd/contract-fetch`),
-which uses the same parser as envkey-source. Keyable-parent wire rows are still
-recorded as opaque paths in the request diff; the fetched plaintext is the
-assertion for those paths.
+which uses the same parser as envkey-source. The `inheritance` scenario also
+revokes the local key and asserts its graph object is gone.
 
 ## Inventory
 
@@ -105,9 +108,8 @@ fake core, and decrypted capture of a user key plus an env blob.
 
 ## Limits
 
-- Tier 1 assumes a single sandbox user device.
-- Keyable-parent wire rows are compared by path only; their plaintext is checked
-  through `/fetch` (see the inheritance scenario).
+- Tier 1 assumes a single sandbox user device; other recipients' rows are
+  compared by path only, not decrypted.
 - WS frames are recorded by the core but not compared yet.
 - The full TS↔Go run needs the parity Docker stack; CI is intentionally not
   wired.

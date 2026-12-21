@@ -141,6 +141,9 @@ const resolveContext = (state, accountId, target = {}) => {
   const base = target.baseEnvironmentName
     ? findEnv(graph, app.id, target.baseEnvironmentName)
     : undefined;
+  const localKey = target.localKeyName
+    ? findLocalKey(graph, target.localKeyName)
+    : undefined;
   return {
     appId: app.id,
     envId: env.id,
@@ -149,6 +152,7 @@ const resolveContext = (state, accountId, target = {}) => {
     userId: accountId,
     localsId: `${app.id}|${accountId}`,
     baseEnvId: base?.id ?? "",
+    localKeyId: localKey?.id ?? "",
   };
 };
 
@@ -269,6 +273,8 @@ const main = async () => {
       const result = await dispatch(step.action, payload, accountId);
       if (step.action === "envkey/client/CREATE_LOCAL_KEY") {
         state = await getState(accountId);
+        // The local key id only exists after creation.
+        Object.assign(ctx, resolveContext(state, accountId, scenario.target));
       }
       steps.push({ index, action: step.action, payload, result });
       const success = result.body?.success === true;

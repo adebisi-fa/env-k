@@ -70,7 +70,7 @@ test("normalize keeps changeset diffs and drops the raw state projection", () =>
       steps: [{
         action: "envkey/client/COMMIT_ENVS",
         result: { diffs: [{ op: "add" }] },
-        fetchEnv: { plain: [{ payload: { diffs: [{ op: "add", path: "/variables/A" }] } }] },
+        fetchEnv: { plain: [{ payload: { diffs: [{ op: "add", path: "/variables/A" }], reverse: [] } }] },
       }],
     }],
   });

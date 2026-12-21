@@ -5,7 +5,8 @@
     "appName": "parity-app",
     "environmentName": "development",
     "baseEnvironmentName": "staging",
-    "variable": "PARITY_INHERIT"
+    "variable": "PARITY_INHERIT",
+    "localKeyName": "contract-local"
   },
   "steps": [
     {
@@ -48,6 +49,13 @@
       "fetchEnvkey": {
         "keyableParentName": "contract-local"
       }
+    },
+    {
+      "action": "envkey/api/DELETE_LOCAL_KEY",
+      "payload": {
+        "id": "{{localKeyId}}"
+      },
+      "expectSuccess": true
     }
   ],
   "asserts": [
@@ -70,6 +78,10 @@
     {
       "path": "state.envs.{{envId}}||env||{{baseEnvId}}.env.PARITY_INHERIT.val",
       "equals": "base-value-2"
+    },
+    {
+      "path": "state.graph.{{localKeyId}}",
+      "absent": true
     }
   ]
 }

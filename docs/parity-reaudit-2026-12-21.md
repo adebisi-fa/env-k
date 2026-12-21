@@ -203,3 +203,18 @@ Tests: `TestFetchEnvsForcesFullWhenLocalEnvsMissing` plus the inheritance
 scenario assertions for retained base/sibling keys. Without these, the base
 commit silently removed staging's `PARITY_KEY3` and the sibling fetch stayed on
 the old value.
+
+## Pending diffs were built against an empty base (found with keyable decryption)
+
+`UPDATE_ENTRY_VAL` on an environment that was fetched keys-only computed its
+pending diff against `{}`, producing `add` where TS (with the env in memory)
+produced `replace`. The commit later fetched the base and wrote the right final
+environment, so only the changeset history diverged.
+
+Fixed: `envUpdate` fetches a parent whose env part is missing or empty before
+computing the pending diff. Test: `TestUpdateEntryValFetchesBeforePendingDiff`.
+
+The harness now also decrypts keyable rows with the generated envkey private key
+carried by `GENERATE_KEY`, aliases shared keys across env and keyable rows, and
+compares non-actor recipient paths. The inheritance scenario revokes the local
+key and asserts the graph object disappears.

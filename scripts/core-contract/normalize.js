@@ -30,6 +30,7 @@ const VOLATILE = new Set([
   "diffs",
   "expiresAt",
   "state",
+  "rootAction",
 ]);
 
 const UUID_SOURCE = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -48,12 +49,11 @@ const normalize = (value, aliases, parentKey = "") => {
       return aliases.get(key);
     };
     for (const key of Object.keys(value).sort()) {
-      // The runner's per-scenario `state` projection is the state contract;
-      // only volatile fields inside action results are dropped.
-      // Scenario assertions are the state contract; the full /state projection
-      // carries generated graph objects and is not diffed. Changeset payload
-      // diffs are not volatile graph patches.
-      const volatile = VOLATILE.has(key) && !(key === "diffs" && parentKey === "payload");
+      // Changeset payload diffs carry the real variable edits; graph patches in
+      // action results reference generated ids and are not diffed.
+      const isChangesetDiffs =
+        key === "diffs" && Object.prototype.hasOwnProperty.call(value, "reverse");
+      const volatile = VOLATILE.has(key) && !isChangesetDiffs;
       if (volatile) continue;
       out[aliasKey(key)] = normalize(value[key], aliases, key);
     }

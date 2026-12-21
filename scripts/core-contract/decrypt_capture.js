@@ -35,20 +35,49 @@ const deviceId = account.deviceId;
 const recipientPriv = decode(account.privkey.keys.encryptionKey);
 const recipientPub = nacl.box.keyPair.fromSecretKey(recipientPriv).publicKey;
 
-const openBox = (leaf, senderPubkey) => {
+const openBox = (leaf, senderPubkey, priv = recipientPriv) => {
   if (!leaf?.data || !leaf?.nonce) return null;
-  // Tier 1 user keys are sealed by the sandbox device for itself; derive its
-  // public key from the stored private key when the wire leaf has no sender.
+  // User keys are sealed by the sandbox device for itself; derive its public
+  // key from the stored private key when the wire leaf has no sender. Keyable
+  // rows are sealed by the same device for the generated envkey.
   const sender = senderPubkey?.keys?.encryptionKey
     ? decode(senderPubkey.keys.encryptionKey)
     : recipientPub;
   try {
     return naclUtil.encodeUTF8(
-      nacl.box.open(decode(leaf.data), decode(leaf.nonce), sender, recipientPriv)
+      nacl.box.open(decode(leaf.data), decode(leaf.nonce), sender, priv)
     );
   } catch (err) {
     return null;
   }
+};
+
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const sortPath = (path) => path.replace(UUID_RE, "<id>");
+
+// Keyable paths differ across cores in the generated envkey id; the keyable
+// parent and the envkey role are the stable parts.
+const canonicalKeyablePath = (path) => {
+  const [prefix, family, ...rest] = path;
+  if (family === "keyableParents") {
+    const [kpID, , ...tail] = rest;
+    return [prefix, family, kpID, "generatedEnvkey", ...tail].join("/");
+  }
+  if (family === "blockKeyableParents") {
+    const [blockID, kpID, , ...tail] = rest;
+    return [prefix, family, blockID, kpID, "generatedEnvkey", ...tail].join("/");
+  }
+  return path.join("/");
+};
+
+// Unwrapped generated-envkey private keys, keyed by keyable parent. A
+// GENERATE_KEY request carries the key encrypted with the envkey's own
+// encryptionKey; later requests reuse it.
+const envkeyPrivs = new Map();
+
+const generatedEnvkeyPriv = (family, rest) => {
+  const kpID = family === "keyableParents" ? rest[0] : rest[1];
+  return envkeyPrivs.get(kpID);
 };
 
 const openSymmetric = (leaf, key) => {
@@ -75,19 +104,59 @@ const walk = (obj, path, visit) => {
 const decryptRequest = (body) => {
   const payload = body?.payload ?? body;
   if (!payload || typeof payload !== "object") return null;
-  const keys = [];
-  const keymap = new Map();
+  const userEntries = [];
+  const keyableEntries = [];
+  const opaqueUserKeys = [];
+  const opaqueKeyables = [];
+
+  if (payload.keyableParentId && payload.encryptedPrivkey) {
+    const encryptionKey =
+      state.generatedEnvkeys?.[payload.keyableParentId]?.encryptionKey;
+    const unwrapped = encryptionKey
+      ? openSymmetric(payload.encryptedPrivkey, encryptionKey)
+      : null;
+    const secret = unwrapped?.keys?.encryptionKey;
+    if (secret) envkeyPrivs.set(payload.keyableParentId, decode(secret));
+  }
 
   walk(payload.keys?.users ?? {}, ["keys", "users"], (path, leaf) => {
     // path = keys, users, <user>, <device>, <envParent>, ...
-    if (path[3] !== deviceId) return;
-    const sender = leaf.encryptedByPubkey;
-    const plain = openBox(leaf, sender);
-    if (plain == null) return;
-    const composite = path.slice(4).join("/");
-    keymap.set(composite, plain);
-    keys.push({ path: composite, key: "<key>" });
+    if (path[3] !== deviceId) {
+      // Other recipients' rows cannot be opened here, but their presence is
+      // part of the key-sharing contract.
+      opaqueUserKeys.push(path.slice(2).join("/"));
+      return;
+    }
+    const plain = openBox(leaf, leaf.encryptedByPubkey);
+    if (plain == null) {
+      opaqueUserKeys.push(path.slice(2).join("/"));
+      return;
+    }
+    userEntries.push({ path: path.slice(2).join("/"), raw: plain });
   });
+
+  for (const family of ["keyableParents", "blockKeyableParents"]) {
+    walk(payload.keys?.[family] ?? {}, ["keys", family], (path, leaf) => {
+      const canonical = canonicalKeyablePath(path);
+      const priv = generatedEnvkeyPriv(family, path.slice(2));
+      const plain = priv ? openBox(leaf, null, priv) : null;
+      if (plain == null) opaqueKeyables.push(canonical);
+      else keyableEntries.push({ path: canonical, raw: plain });
+    });
+  }
+
+  // Symbolic key aliases preserve sharing: parts with the same symmetric key
+  // get the same alias, and aliases are assigned in path order so both cores
+  // agree even though key bytes are random.
+  const aliasByKey = new Map();
+  for (const entry of [...userEntries, ...keyableEntries].sort((a, b) =>
+    sortPath(a.path).localeCompare(sortPath(b.path))
+  )) {
+    if (!aliasByKey.has(entry.raw)) {
+      aliasByKey.set(entry.raw, `<key:${aliasByKey.size + 1}>`);
+    }
+  }
+  const alias = (entry) => aliasByKey.get(entry.raw);
 
   // Commits only distribute newly generated keys, so most blob keys are not on
   // the wire. Use the symmetric keys the core already holds in its state.
@@ -95,7 +164,8 @@ const decryptRequest = (body) => {
     ...Object.values(state.envs ?? {}).map((entry) => entry?.key),
     ...Object.values(state.changesets ?? {}).map((entry) => entry?.key),
   ].filter(Boolean);
-  const candidateKeys = [...new Set([...keymap.values(), ...localKeys])];
+  const wireKeys = [...userEntries, ...keyableEntries].map((entry) => entry.raw);
+  const candidateKeys = [...new Set([...wireKeys, ...localKeys])];
 
   const blobs = [];
   walk(payload.blobs ?? {}, ["blobs"], (path, leaf) => {
@@ -108,18 +178,17 @@ const decryptRequest = (body) => {
     }
   });
 
-  const opaque = [];
-  for (const family of ["keyableParents", "blockKeyableParents"]) {
-    walk(payload.keys?.[family] ?? {}, ["keys", family], (path) => {
-      opaque.push(path.join("/"));
-    });
-  }
-
   return {
     action: body?.action?.type ?? body?.type ?? "",
-    userKeys: keys.sort((a, b) => a.path.localeCompare(b.path)),
+    userKeys: userEntries
+      .map((entry) => ({ path: entry.path, key: alias(entry) }))
+      .sort((a, b) => a.path.localeCompare(b.path)),
+    keyables: keyableEntries
+      .map((entry) => ({ path: entry.path, plain: alias(entry) }))
+      .sort((a, b) => a.path.localeCompare(b.path)),
     blobs: blobs.sort((a, b) => a.path.localeCompare(b.path)),
-    opaqueKeyables: opaque.sort(),
+    opaqueUserKeys: opaqueUserKeys.sort(),
+    opaqueKeyables: opaqueKeyables.sort(),
   };
 };
 
