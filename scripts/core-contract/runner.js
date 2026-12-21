@@ -3,6 +3,7 @@
 // directly, so the same scenario file drives the frozen TS core and the Go core.
 const fs = require("fs");
 const path = require("path");
+const { spawnSync } = require("child_process");
 const { authHeaders } = require("./lib/auth");
 
 const args = process.argv.slice(2);
@@ -21,6 +22,7 @@ if (has("help")) {
   --scenario FILE     scenario json (repeatable)
   --out FILE          transcript destination
   --state-out FILE    optional raw /state snapshot destination
+  --fetch-helper FILE contract-fetch binary (shared parser)
   --client-id ID      default core-contract
   --list              print scenario names and exit`);
   process.exit(0);
@@ -32,6 +34,7 @@ const authMode = opt("auth", "ua");
 const clientId = opt("client-id", "core-contract");
 const out = opt("out", path.join(process.cwd(), "transcript.json"));
 const stateOut = opt("state-out", "");
+const fetchHelper = opt("fetch-helper", path.join(__dirname, ".state", "fetch-oracle"));
 const scenarioPaths = [];
 for (let i = 0; i < args.length; i++) {
   if (args[i] === "--scenario" && args[i + 1]) scenarioPaths.push(args[i + 1]);
@@ -166,7 +169,7 @@ const substitute = (value, ctx) => {
 
 const getPath = (root, dotted) => {
   let current = root;
-  for (const part of dotted.split(".")) {
+  for (const part of dotted.replace(/\[(\d+)\]/g, ".$1").split(".")) {
     if (current == null) return undefined;
     current = current[part];
   }
@@ -181,6 +184,45 @@ const projectState = (state, accountId) => {
     changesets: account.changesets ?? state.changesets ?? {},
     pendingEnvUpdates: account.pendingEnvUpdates ?? [],
   };
+};
+
+const findLocalKey = (graph, name) => {
+  const wanted = String(name).toLowerCase();
+  return Object.values(graph).find(
+    (o) => o.type === "localKey" && String(o.name ?? "").toLowerCase() === wanted
+  );
+};
+
+const generatedEnvkeyFor = (state, keyableParentId) => {
+  const direct = state.generatedEnvkeys?.[keyableParentId];
+  if (direct?.envkeyIdPart) return direct;
+  for (const value of Object.values(state.generatedEnvkeys ?? {})) {
+    if (value?.keyableParentId === keyableParentId && value.envkeyIdPart) return value;
+  }
+  return undefined;
+};
+
+const fetchEnvkey = async (state, accountId, step) => {
+  const graph = graphOf(state, accountId);
+  const kp = findLocalKey(graph, step.keyableParentName);
+  if (!kp) throw new Error(`local key not found: ${step.keyableParentName}`);
+  const generated = generatedEnvkeyFor(state, kp.id);
+  if (!generated) throw new Error(`no generated envkey for local key ${kp.name}`);
+  const account = state.orgUserAccounts?.[accountId] ?? {};
+  const host = String(account.hostUrl ?? "").replace(/^https?:\/\//, "");
+  if (!host) throw new Error("account has no hostUrl");
+  const url = `https://${host}/fetch?fetchServiceVersion=3&envkeyIdPart=${encodeURIComponent(generated.envkeyIdPart)}`;
+  const res = await fetch(url);
+  const body = await res.text();
+  if (!res.ok) throw new Error(`/fetch ${res.status}: ${body}`);
+  const parsed = spawnSync(fetchHelper, [generated.encryptionKey], {
+    input: body,
+    encoding: "utf8",
+  });
+  if (parsed.status !== 0) {
+    throw new Error(`contract-fetch failed: ${parsed.stderr || parsed.stdout}`);
+  }
+  return JSON.parse(parsed.stdout);
 };
 
 const main = async () => {
@@ -215,8 +257,19 @@ const main = async () => {
     let failed = null;
 
     for (const [index, step] of (scenario.steps ?? []).entries()) {
+      if (step.fetchEnvkey) {
+        state = await getState(accountId);
+        const env = await fetchEnvkey(state, accountId, {
+          keyableParentName: substitute(step.fetchEnvkey.keyableParentName ?? "", ctx),
+        });
+        steps.push({ index, action: "fetch-envkey", fetchEnv: env });
+        continue;
+      }
       const payload = substitute(step.payload ?? {}, ctx);
       const result = await dispatch(step.action, payload, accountId);
+      if (step.action === "envkey/client/CREATE_LOCAL_KEY") {
+        state = await getState(accountId);
+      }
       steps.push({ index, action: step.action, payload, result });
       const success = result.body?.success === true;
       if (step.expectSuccess === true && !success) {
@@ -288,5 +341,6 @@ const main = async () => {
 
 main().catch((err) => {
   console.error(err.stack || err.message);
+  if (err.cause) console.error("cause:", err.cause);
   process.exit(2);
 });

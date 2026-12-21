@@ -79,9 +79,17 @@ func (s *stateStore) devicePubkeysForUser(accountID, userID string, now int64) [
 	return out
 }
 
+// initEnvOptions lets a normal commit initialize missing keys while keeping
+// the pending changeset (TS generates keys inside envParamsForEnvironments, so
+// it never substitutes an IMPORT_ENVIRONMENT changeset for a normal commit).
+type initEnvOptions struct {
+	message string
+	pending map[string][]any
+}
+
 // initEnvParams generates keys and wrapped-key params for the given
 // environment / locals ids, mirroring envParamsForEnvironments({initEnvs}).
-func (s *stateStore) initEnvParams(accountID string, envIDs []string) (*initEnvResult, error) {
+func (s *stateStore) initEnvParams(accountID string, envIDs []string, opts *initEnvOptions) (*initEnvResult, error) {
 	if s.ensureAccount(accountID) == nil {
 		return nil, errors.New("account state missing")
 	}
@@ -280,35 +288,47 @@ func (s *stateStore) initEnvParams(accountID string, envIDs []string) (*initEnvR
 			container["changesetsById"] = map[string]any{}
 		}
 		if changesetKey != "" {
-			if isEmpty {
+			if isEmpty && opts == nil {
 				container["changesetsById"] = map[string]any{}
 			} else {
-				// initEnvs writes a single IMPORT_ENVIRONMENT changeset
-				// (envParamsForEnvironments initEnvs branch).
-				entryKeys := make([]any, 0, len(variables))
-				keys := make([]string, 0, len(variables))
-				for key := range variables {
-					keys = append(keys, key)
-				}
-				sortStrings(keys)
-				for _, key := range keys {
-					entryKeys = append(entryKeys, key)
-				}
-				emptyEnv := map[string]any{"inherits": map[string]any{}, "variables": map[string]any{}}
-				filledEnv := map[string]any{"inherits": map[string]any{}, "variables": variables}
-				diffs := createPatch(emptyEnv, filledEnv)
-				reverse := createPatch(filledEnv, emptyEnv)
-				changeset := map[string]any{
-					"actions": []any{map[string]any{
-						"type": "envkey/client/IMPORT_ENVIRONMENT",
-						"payload": map[string]any{
-							"diffs": toAnySlice(diffs), "reverse": toAnySlice(reverse),
-						},
-						"meta": map[string]any{
-							"envParentId": envParentID, "environmentId": envID,
-							"entryKeys": entryKeys,
-						},
-					}},
+				var changeset map[string]any
+				if opts != nil && opts.pending[envID] != nil {
+					actions := make([]any, 0, len(opts.pending[envID]))
+					for _, action := range opts.pending[envID] {
+						actions = append(actions, stripPendingAt(action))
+					}
+					changeset = map[string]any{"actions": actions}
+					if opts.message != "" {
+						changeset["message"] = opts.message
+					}
+				} else {
+					// initEnvs writes a single IMPORT_ENVIRONMENT changeset
+					// (envParamsForEnvironments initEnvs branch).
+					entryKeys := make([]any, 0, len(variables))
+					keys := make([]string, 0, len(variables))
+					for key := range variables {
+						keys = append(keys, key)
+					}
+					sortStrings(keys)
+					for _, key := range keys {
+						entryKeys = append(entryKeys, key)
+					}
+					emptyEnv := map[string]any{"inherits": map[string]any{}, "variables": map[string]any{}}
+					filledEnv := map[string]any{"inherits": map[string]any{}, "variables": variables}
+					diffs := createPatch(emptyEnv, filledEnv)
+					reverse := createPatch(filledEnv, emptyEnv)
+					changeset = map[string]any{
+						"actions": []any{map[string]any{
+							"type": "envkey/client/IMPORT_ENVIRONMENT",
+							"payload": map[string]any{
+								"diffs": toAnySlice(diffs), "reverse": toAnySlice(reverse),
+							},
+							"meta": map[string]any{
+								"envParentId": envParentID, "environmentId": envID,
+								"entryKeys": entryKeys,
+							},
+						}},
+					}
 				}
 				changesetRaw, err := json.Marshal([]any{changeset})
 				if err != nil {

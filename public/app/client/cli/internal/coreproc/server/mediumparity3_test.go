@@ -67,7 +67,7 @@ func TestInitEnvsOptimizedEmptyWritesPlaintextBlobs(t *testing.T) {
 		"type": "environment", "id": "env-empty", "envParentId": testAppID,
 		"environmentRoleId": "env-role-1",
 	}
-	result, err := f.store.initEnvParams(testUserID, []string{"env-empty"})
+	result, err := f.store.initEnvParams(testUserID, []string{"env-empty"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

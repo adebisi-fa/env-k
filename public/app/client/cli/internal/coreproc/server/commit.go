@@ -198,7 +198,10 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 		if env == nil || asString(env["type"]) != "environment" {
 			continue
 		}
-		if s.envEntry(accountID, envComposite(envID, "env")) == nil ||
+		envEntry := s.envEntry(accountID, envComposite(envID, "env"))
+		// A keysOnly fetch stores {key, env:{}}. Treat that as unfetched, or a
+		// later commit writes only the pending keys and drops the rest.
+		if envEntry == nil || len(asMap(envEntry["env"])) == 0 ||
 			s.envEntry(accountID, envComposite(envID, "meta")) == nil ||
 			s.envEntry(accountID, envComposite(envID, "inherits")) == nil {
 			missingParents[asString(env["envParentId"])] = map[string]any{"envs": true}
@@ -208,6 +211,7 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 		if _, err := s.fetchEnvs(accountID, map[string]any{
 			"byEnvParentId": missingParents,
 			"keysOnly":      false,
+			"forceFull":     true,
 		}, requestClient, api); err != nil {
 			return err
 		}
@@ -245,6 +249,7 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 			if _, err := s.fetchEnvs(accountID, map[string]any{
 				"byEnvParentId": missingParents,
 				"keysOnly":      true,
+				"forceFull":     true,
 			}, requestClient, api); err != nil {
 				return err
 			}
@@ -508,7 +513,17 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 	var initResult *initEnvResult
 	var err error
 	if len(initIDs) > 0 {
-		initResult, err = s.initEnvParams(accountID, initIDs)
+		var initOpts *initEnvOptions
+		if !initEnvs && !upgradeCrypto {
+			// Normal commits keep their pending changeset; only real initEnvs
+			// calls substitute the synthetic IMPORT_ENVIRONMENT changeset.
+			pending := map[string][]any{}
+			for _, envID := range initIDs {
+				pending[envID] = pendingForEnvironment(updates, envID)
+			}
+			initOpts = &initEnvOptions{message: message, pending: pending}
+		}
+		initResult, err = s.initEnvParams(accountID, initIDs, initOpts)
 		if err != nil {
 			return err
 		}

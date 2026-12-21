@@ -1,0 +1,75 @@
+{
+  "name": "inheritance",
+  "tier": 1,
+  "target": {
+    "appName": "parity-app",
+    "environmentName": "development",
+    "baseEnvironmentName": "staging",
+    "variable": "PARITY_INHERIT"
+  },
+  "steps": [
+    {
+      "action": "envkey/client/CREATE_LOCAL_KEY",
+      "payload": {
+        "name": "contract-local",
+        "appId": "{{appId}}",
+        "environmentId": "{{envId}}"
+      },
+      "expectSuccess": true
+    },
+    {
+      "fetchEnvkey": {
+        "keyableParentName": "contract-local"
+      }
+    },
+    {
+      "action": "envkey/client/UPDATE_ENTRY_VAL",
+      "payload": {
+        "envParentId": "{{appId}}",
+        "environmentId": "{{baseEnvId}}",
+        "entryKey": "{{variable}}",
+        "update": {
+          "val": "base-value-2"
+        }
+      },
+      "expectSuccess": true
+    },
+    {
+      "action": "envkey/client/COMMIT_ENVS",
+      "payload": {
+        "pendingEnvironmentIds": [
+          "{{baseEnvId}}"
+        ],
+        "message": "contract base update"
+      },
+      "expectSuccess": true
+    },
+    {
+      "fetchEnvkey": {
+        "keyableParentName": "contract-local"
+      }
+    }
+  ],
+  "asserts": [
+    {
+      "path": "steps[1].fetchEnv.PARITY_INHERIT",
+      "equals": "base-value"
+    },
+    {
+      "path": "steps[4].fetchEnv.PARITY_INHERIT",
+      "equals": "base-value-2"
+    },
+    {
+      "path": "state.envs.{{baseEnvId}}||env.env.PARITY_KEY3.val",
+      "equals": "parity-value-3-staging"
+    },
+    {
+      "path": "state.envs.{{envId}}||env.env.PARITY_KEY1.val",
+      "equals": "parity-value-1"
+    },
+    {
+      "path": "state.envs.{{envId}}||env||{{baseEnvId}}.env.PARITY_INHERIT.val",
+      "equals": "base-value-2"
+    }
+  ]
+}

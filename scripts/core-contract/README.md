@@ -2,7 +2,7 @@
 
 Local, opt-in contract tests for the core process public surface. Runs the same
 action scenario against the frozen TypeScript core and the Go core, then compares
-normalized state and decrypted API payloads.
+scenario assertions and decrypted API payloads.
 
 This complements, not replaces:
 
@@ -15,12 +15,12 @@ This complements, not replaces:
 - `GET /state` snapshots
 - `POST /action` for client and forwarded API actions
 - read-after-write semantics (fetch/commit/delete/local override/inheritance)
-- decrypted `UPDATE_ENVS` keys and blobs for the sandbox user device
+- decrypted `UPDATE_ENVS` keys and blobs, including inheritance override
+  snapshots
+- `/fetch` responses decrypted with the shared envkey-source parser, so
+  inherited values are checked the way a client sees them
 
-Tier 1 scenarios live in `scenarios/tier1/`. `scenarios/wip/` holds drafts that
-are not part of a tier yet; the inheritance draft needs an envkey-fetch/decrypt oracle: the frozen TS core
-does not expose decoded override snapshots through `/state`, and the repair flag
-is Go-only. Add tiers by directory and select
+Tier 1 scenarios live in `scenarios/tier1/`. Add tiers by directory and select
 with `--tier=N`.
 
 ## Prerequisites
@@ -62,15 +62,24 @@ Artifacts land in `scripts/core-contract/.state/out/`:
    projection (`graph`, `envs`, `changesets`, `pendingEnvUpdates`).
 2. nginx records API request bodies (`contract-record.log`).
 3. `decrypt_capture.js` unwraps `keys.users` rows for the sandbox device with
-   its private encryption key, then decrypts matching blobs.
-4. `normalize.js` replaces generated ids, timestamps, and long key material with
-   stable placeholders and drops volatile state fields.
+   its private encryption key. Blobs are opened with those keys and with the
+   symmetric keys the core already holds in `/state` (normal commits only share
+   newly generated keys, so most blob keys are not on the wire).
+4. `normalize.js` replaces generated ids (whole values and inside composite
+   paths), timestamps, and volatile fields with stable placeholders.
 5. `compare.js` deep-diffs the normalized transcripts (and API captures when
    present), printing the JSON path of each difference.
 
-Keyable-parent rows are recorded as opaque paths for now; Tier 1 scenarios do
-not create them. Supporting them needs the generated envkey private key, which
-the scenario can supply through `v1EncryptionKey` in a later tier.
+Scenario assertions are the state contract. The full `/state` projection is
+recorded in the transcript for debugging but not diffed: it contains generated
+graph objects and key material that are random per core. Assertions check the
+specific envs, variables, and snapshots that matter.
+
+`fetchEnvkey` steps call `/fetch` for a local key's generated envkey and decrypt
+the response with `contract-fetch` (`public/sdks/envkey-source/cmd/contract-fetch`),
+which uses the same parser as envkey-source. Keyable-parent wire rows are still
+recorded as opaque paths in the request diff; the fetched plaintext is the
+assertion for those paths.
 
 ## Inventory
 
@@ -96,8 +105,9 @@ fake core, and decrypted capture of a user key plus an env blob.
 
 ## Limits
 
-- Tier 1 assumes a single sandbox user device and no keyable parents.
-- The inheritance draft is in `scenarios/wip/` pending a TS-oracle fetch path.
+- Tier 1 assumes a single sandbox user device.
+- Keyable-parent wire rows are compared by path only; their plaintext is checked
+  through `/fetch` (see the inheritance scenario).
 - WS frames are recorded by the core but not compared yet.
 - The full TS↔Go run needs the parity Docker stack; CI is intentionally not
   wired.

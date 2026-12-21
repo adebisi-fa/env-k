@@ -60,10 +60,39 @@ func (s *stateStore) graphUpdatedAt(accountID string) any {
 // fetchEnvs mirrors core_process handlers/envs.ts FETCH_ENVS and
 // lib/envs/decrypt.ts: call the API, unwrap per-user keys with the device
 // privkey, decrypt blobs, then merge the plaintext into the account state.
+// envParentHasLocalEnvs reports whether any environment in the parent has its
+// env part in account state (the envs map is not persisted across restarts).
+func (s *stateStore) envParentHasLocalEnvs(accountID, envParentID string) bool {
+	for _, raw := range s.graph(accountID) {
+		env := asMap(raw)
+		if env == nil || asString(env["type"]) != "environment" ||
+			asString(env["envParentId"]) != envParentID {
+			continue
+		}
+		if s.envEntry(accountID, envComposite(asString(env["id"]), "env")) != nil {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *stateStore) fetchEnvs(accountID string, rootPayload map[string]any, requestClient any, api apiPoster) (map[string]any, error) {
 	if s.ensureAccount(accountID) == nil {
 		return nil, errors.New("Action requires authentication")
 	}
+	// A persisted envsFetchedAt/graphUpdatedAt can outlive the env data (envs
+	// are not persisted), so the API would 304 and leave state empty. Force a
+	// full fetch when a requested parent has no local env parts yet.
+	forceFull := truthy(rootPayload["forceFull"])
+	if !forceFull {
+		for parentID, raw := range asMap(rootPayload["byEnvParentId"]) {
+			if truthy(asMap(raw)["envs"]) && !s.envParentHasLocalEnvs(accountID, parentID) {
+				forceFull = true
+				break
+			}
+		}
+	}
+	rootPayload["forceFull"] = forceFull
 	privkey, err := s.accountPrivkey(accountID)
 	if err != nil {
 		return nil, err
@@ -364,6 +393,7 @@ func (s *stateStore) applyFetchedEnvs(accountID string, rootPayload map[string]a
 	}
 
 	ts, _ := numberInt(timestamp)
+	forceFull := truthy(rootPayload["forceFull"])
 	envs := asMap(acct["envs"])
 	if envs == nil {
 		envs = map[string]any{}
@@ -382,7 +412,7 @@ func (s *stateStore) applyFetchedEnvs(accountID string, rootPayload map[string]a
 		} else {
 			envParentID = strings.SplitN(envID, "|", 2)[0]
 		}
-		if fetched, ok := numberInt(envsFetchedAt[envParentID]); ok && !(ts > fetched) {
+		if fetched, ok := numberInt(envsFetchedAt[envParentID]); ok && !forceFull && !(ts > fetched) {
 			continue
 		}
 		envs[composite] = val
@@ -415,7 +445,7 @@ func (s *stateStore) applyFetchedEnvs(accountID string, rootPayload map[string]a
 		} else {
 			envParentID = strings.SplitN(envID, "|", 2)[0]
 		}
-		if fetched, ok := numberInt(changesetsFetchedAt[envParentID]); ok && !(ts > fetched) {
+		if fetched, ok := numberInt(changesetsFetchedAt[envParentID]); ok && !forceFull && !(ts > fetched) {
 			continue
 		}
 		entry := asMap(raw)

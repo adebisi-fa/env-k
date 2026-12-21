@@ -4,6 +4,7 @@
 // private encryption key. Keyable-parent rows are recorded as opaque paths
 // until a scenario supplies the generated envkey private key.
 const fs = require("fs");
+const crypto = require("crypto");
 const nacl = require("tweetnacl");
 const naclUtil = require("tweetnacl-util");
 
@@ -32,17 +33,18 @@ const account = state.orgUserAccounts?.[accountId];
 if (!account) throw new Error("no account in state");
 const deviceId = account.deviceId;
 const recipientPriv = decode(account.privkey.keys.encryptionKey);
+const recipientPub = nacl.box.keyPair.fromSecretKey(recipientPriv).publicKey;
 
 const openBox = (leaf, senderPubkey) => {
-  if (!leaf?.data || !leaf?.nonce || !senderPubkey?.keys?.encryptionKey) return null;
+  if (!leaf?.data || !leaf?.nonce) return null;
+  // Tier 1 user keys are sealed by the sandbox device for itself; derive its
+  // public key from the stored private key when the wire leaf has no sender.
+  const sender = senderPubkey?.keys?.encryptionKey
+    ? decode(senderPubkey.keys.encryptionKey)
+    : recipientPub;
   try {
     return naclUtil.encodeUTF8(
-      nacl.box.open(
-        decode(leaf.data),
-        decode(leaf.nonce),
-        decode(senderPubkey.keys.encryptionKey),
-        recipientPriv
-      )
+      nacl.box.open(decode(leaf.data), decode(leaf.nonce), sender, recipientPriv)
     );
   } catch (err) {
     return null;
@@ -52,11 +54,9 @@ const openBox = (leaf, senderPubkey) => {
 const openSymmetric = (leaf, key) => {
   if (!leaf?.data || !leaf?.nonce) return null;
   try {
-    const plain = nacl.secretbox.open(
-      decode(leaf.data),
-      decode(leaf.nonce),
-      naclUtil.decodeUTF8(key)
-    );
+    // Shared core crypto: sha256(symmetricKey) is the secretbox key.
+    const derived = crypto.createHash("sha256").update(key).digest();
+    const plain = nacl.secretbox.open(decode(leaf.data), decode(leaf.nonce), derived);
     return JSON.parse(naclUtil.encodeUTF8(plain));
   } catch (err) {
     return null;
@@ -89,12 +89,20 @@ const decryptRequest = (body) => {
     keys.push({ path: composite, key: "<key>" });
   });
 
+  // Commits only distribute newly generated keys, so most blob keys are not on
+  // the wire. Use the symmetric keys the core already holds in its state.
+  const localKeys = [
+    ...Object.values(state.envs ?? {}).map((entry) => entry?.key),
+    ...Object.values(state.changesets ?? {}).map((entry) => entry?.key),
+  ].filter(Boolean);
+  const candidateKeys = [...new Set([...keymap.values(), ...localKeys])];
+
   const blobs = [];
   walk(payload.blobs ?? {}, ["blobs"], (path, leaf) => {
-    for (const key of keymap.values()) {
+    for (const key of candidateKeys) {
       const plain = openSymmetric(leaf, key);
       if (plain != null) {
-        blobs.push({ path: path.join("/"), plain });
+        blobs.push({ path: path.slice(1).join("/"), plain });
         break;
       }
     }

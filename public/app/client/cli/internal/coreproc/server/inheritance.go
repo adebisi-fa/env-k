@@ -526,23 +526,28 @@ func (s *stateStore) distributeEnvPartKeys(accountID string, envIDs []string, ke
 		metaKey := s.configKey(accountID, configComposite(envID, "meta", ""))
 		inheritsKey := s.configKey(accountID, configComposite(envID, "inherits", ""))
 		changesetKey := s.changesetKey(accountID, envID)
+		// TS envParamsForEnvironments runs with newKeysOnly on normal commits:
+		// existing env part keys are reused, so their shares are not resent.
+		envNew := envKey == ""
+		metaNew := metaKey == ""
+		inheritsNew := inheritsKey == ""
 
 		for _, user := range allUsers {
 			perms := graphTyped.EnvPermissions(user.ID, envID)
 			currentPerms := graphTyped.EnvPermissions(currentUserID, envID)
 			for _, device := range s.devicePubkeysForUser(accountID, user.ID, now) {
 				base := []string{"users", user.ID, device.ID, envParentID, "environments", envID}
-				if perms["read"] && currentPerms["read"] {
+				if perms["read"] && currentPerms["read"] && envNew {
 					if err := wrap(append(append([]string{}, base...), "env"), envKey, device.Pubkey); err != nil {
 						return false, err
 					}
 				}
-				if perms["read_meta"] && currentPerms["read_meta"] {
+				if perms["read_meta"] && currentPerms["read_meta"] && metaNew {
 					if err := wrap(append(append([]string{}, base...), "meta"), metaKey, device.Pubkey); err != nil {
 						return false, err
 					}
 				}
-				if perms["read_inherits"] && currentPerms["read_inherits"] {
+				if perms["read_inherits"] && currentPerms["read_inherits"] && inheritsNew {
 					if err := wrap(append(append([]string{}, base...), "inherits"), inheritsKey, device.Pubkey); err != nil {
 						return false, err
 					}
@@ -556,8 +561,10 @@ func (s *stateStore) distributeEnvPartKeys(accountID string, envIDs []string, ke
 		}
 
 		parentKey := ""
+		parentNew := false
 		if truthy(env["isSub"]) {
 			parentKey = s.configKey(accountID, configComposite(asString(env["parentEnvironmentId"]), "env", ""))
+			parentNew = parentKey == ""
 		}
 		for _, target := range s.inheritingKeyables(accountID, envID) {
 			envkey := s.activeGeneratedEnvkey(accountID, asString(target.obj["id"]))
@@ -566,14 +573,18 @@ func (s *stateStore) distributeEnvPartKeys(accountID string, envIDs []string, ke
 			}
 			path := append(append([]string{}, target.path...), asString(target.obj["id"]), asString(envkey["id"]))
 			if truthy(env["isSub"]) {
-				if err := wrap(append(append([]string{}, path...), "subEnv", "data"), envKey, envkey["pubkey"]); err != nil {
-					return false, err
+				if envNew {
+					if err := wrap(append(append([]string{}, path...), "subEnv", "data"), envKey, envkey["pubkey"]); err != nil {
+						return false, err
+					}
 				}
-				if err := wrap(append(append([]string{}, path...), "env", "data"), parentKey, envkey["pubkey"]); err != nil {
-					return false, err
+				if parentNew {
+					if err := wrap(append(append([]string{}, path...), "env", "data"), parentKey, envkey["pubkey"]); err != nil {
+						return false, err
+					}
 				}
-				hasKeyable = hasKeyable || envKey != "" || parentKey != ""
-			} else if envKey != "" {
+				hasKeyable = hasKeyable || (envNew && envKey != "") || (parentNew && parentKey != "")
+			} else if envNew && envKey != "" {
 				if err := wrap(append(append([]string{}, path...), "env", "data"), envKey, envkey["pubkey"]); err != nil {
 					return false, err
 				}
@@ -615,10 +626,12 @@ func (s *stateStore) distributeLocalsPartKeys(accountID string, envIDs []string,
 			continue
 		}
 		envKey := s.configKey(accountID, configComposite(envID, "env", ""))
+		envNew := envKey == ""
 		if envKey == "" {
 			envKey = asString(asMap(envsAfter[configComposite(envID, "env", "")])["key"])
 		}
 		metaKey := s.configKey(accountID, configComposite(envID, "meta", ""))
+		metaNew := metaKey == ""
 		if metaKey == "" {
 			metaKey = asString(asMap(envsAfter[configComposite(envID, "meta", "")])["key"])
 		}
@@ -631,11 +644,15 @@ func (s *stateStore) distributeLocalsPartKeys(accountID string, envIDs []string,
 			}
 			for _, device := range s.devicePubkeysForUser(accountID, user.ID, now) {
 				base := []string{"users", user.ID, device.ID, envParentID, "locals", localsUserID}
-				if err := wrap(append(append([]string{}, base...), "env"), envKey, device.Pubkey); err != nil {
-					return false, err
+				if envNew {
+					if err := wrap(append(append([]string{}, base...), "env"), envKey, device.Pubkey); err != nil {
+						return false, err
+					}
 				}
-				if err := wrap(append(append([]string{}, base...), "meta"), metaKey, device.Pubkey); err != nil {
-					return false, err
+				if metaNew {
+					if err := wrap(append(append([]string{}, base...), "meta"), metaKey, device.Pubkey); err != nil {
+						return false, err
+					}
 				}
 				if changesetKey != "" && graphTyped.CanReadLocalsVersions(user.ID, envParentID, localsUserID) {
 					if err := wrap(append(append([]string{}, base...), "changesets"), changesetKey, device.Pubkey); err != nil {
@@ -676,6 +693,11 @@ func (s *stateStore) distributeLocalsPartKeys(accountID string, envIDs []string,
 				continue
 			}
 			path := append(append([]string{}, base...), kp.ID, asString(envkey["id"]), "localOverrides", "data")
+			// TS ties localOverrides distribution to a newly generated locals
+			// env key; an existing key was already shared when it was created.
+			if !envNew {
+				continue
+			}
 			if err := wrap(path, envKey, envkey["pubkey"]); err != nil {
 				return false, err
 			}
@@ -716,6 +738,7 @@ func (s *stateStore) distributeInheritance(accountID string, envIDs []string, en
 			return nil
 		}
 
+		overrideKeyExisted := s.configKey(accountID, configComposite(inheritingID, "env", baseID)) != ""
 		key, err := s.ensureOverrideKey(accountID, inheritingID, baseID, cells)
 		if err != nil {
 			return err
@@ -748,11 +771,15 @@ func (s *stateStore) distributeInheritance(accountID string, envIDs []string, en
 		overrides[baseID] = sealed
 		envsAfter[configComposite(inheritingID, "env", baseID)] = map[string]any{"key": key, "env": cells}
 
-		addedKeyable, err := s.wrapOverrideKey(accountID, keys, inheritingID, baseID, key, privkey)
-		if err != nil {
-			return err
+		// TS only wraps override keys when it just generated one; an existing
+		// override key was distributed when the relationship was created.
+		if !overrideKeyExisted {
+			addedKeyable, err := s.wrapOverrideKey(accountID, keys, inheritingID, baseID, key, privkey)
+			if err != nil {
+				return err
+			}
+			hasKeyable = hasKeyable || addedKeyable
 		}
-		hasKeyable = hasKeyable || addedKeyable
 		return nil
 	}
 

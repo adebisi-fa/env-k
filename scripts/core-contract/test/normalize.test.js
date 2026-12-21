@@ -35,6 +35,54 @@ test("normalize aliases ids and drops volatile fields", () => {
   assert.equal(data.scenarios[0].payload.lastActiveAt, undefined);
 });
 
+test("normalize aliases ids embedded in composite paths", () => {
+  const id = "22222222-2222-4222-8222-222222222222";
+  const input = write("composite.json", {
+    path: `keys/keyableParents/${id}/generatedEnvkey/env/data`,
+    id,
+  });
+  const out = path.join(dir, "composite-out.json");
+  const normalized = run("normalize.js", [input, out]);
+  assert.equal(normalized.status, 0, normalized.stderr);
+  const data = JSON.parse(fs.readFileSync(out, "utf8"));
+  assert.equal(data.path, "keys/keyableParents/<id:1>/generatedEnvkey/env/data");
+  assert.equal(data.id, "<id:1>");
+});
+
+test("normalize keeps long plaintext such as action types", () => {
+  const input = write("long.json", {
+    action: { type: "envkey/client/UPDATE_ENTRY_VAL" },
+    path: "/variables/CORE_CONTRACT_LOCAL",
+  });
+  const out = path.join(dir, "long-out.json");
+  const normalized = run("normalize.js", [input, out]);
+  assert.equal(normalized.status, 0, normalized.stderr);
+  const data = JSON.parse(fs.readFileSync(out, "utf8"));
+  assert.equal(data.action.type, "envkey/client/UPDATE_ENTRY_VAL");
+  assert.equal(data.path, "/variables/CORE_CONTRACT_LOCAL");
+});
+
+test("normalize keeps changeset diffs and drops the raw state projection", () => {
+  const input = write("state.json", {
+    scenarios: [{
+      scenario: "probe",
+      state: { envs: { "env||env": { env: { A: { val: "1" } } } } },
+      steps: [{
+        action: "envkey/client/COMMIT_ENVS",
+        result: { diffs: [{ op: "add" }] },
+        fetchEnv: { plain: [{ payload: { diffs: [{ op: "add", path: "/variables/A" }] } }] },
+      }],
+    }],
+  });
+  const out = path.join(dir, "state-out.json");
+  const normalized = run("normalize.js", [input, out]);
+  assert.equal(normalized.status, 0, normalized.stderr);
+  const data = JSON.parse(fs.readFileSync(out, "utf8"));
+  assert.equal(data.scenarios[0].state, undefined);
+  assert.deepEqual(data.scenarios[0].steps[0].fetchEnv.plain[0].payload.diffs, [{ op: "add", path: "/variables/A" }]);
+  assert.equal(data.scenarios[0].steps[0].result.diffs, undefined);
+});
+
 test("compare reports a path and fails", () => {
   const a = write("a.json", { x: { y: 1 } });
   const b = write("b.json", { x: { y: 2 } });

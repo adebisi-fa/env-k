@@ -32,9 +32,11 @@ const VOLATILE = new Set([
   "state",
 ]);
 
-const isUuid = (v) =>
-  typeof v === "string" &&
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+const UUID_SOURCE = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const isUuid = (v) => typeof v === "string" && new RegExp(`^${UUID_SOURCE}$`, "i").test(v);
+// Generated ids also appear inside composite strings (keyable paths, locals
+// ids), so alias those too.
+const UUID_EMBEDDED = new RegExp(UUID_SOURCE, "gi");
 
 const normalize = (value, aliases, parentKey = "") => {
   if (Array.isArray(value)) return value.map((v) => normalize(v, aliases, parentKey));
@@ -46,7 +48,13 @@ const normalize = (value, aliases, parentKey = "") => {
       return aliases.get(key);
     };
     for (const key of Object.keys(value).sort()) {
-      if (VOLATILE.has(key)) continue;
+      // The runner's per-scenario `state` projection is the state contract;
+      // only volatile fields inside action results are dropped.
+      // Scenario assertions are the state contract; the full /state projection
+      // carries generated graph objects and is not diffed. Changeset payload
+      // diffs are not volatile graph patches.
+      const volatile = VOLATILE.has(key) && !(key === "diffs" && parentKey === "payload");
+      if (volatile) continue;
       out[aliasKey(key)] = normalize(value[key], aliases, key);
     }
     return out;
@@ -58,7 +66,12 @@ const normalize = (value, aliases, parentKey = "") => {
       if (!aliases.has(value)) aliases.set(value, `<id:${aliases.size + 1}>`);
       return aliases.get(value);
     }
-    if (value.length > 24 && /^[A-Za-z0-9+/=_-]+$/.test(value)) return "<key>";
+    if (value.match(UUID_EMBEDDED)) {
+      return value.replace(UUID_EMBEDDED, (id) => {
+        if (!aliases.has(id)) aliases.set(id, `<id:${aliases.size + 1}>`);
+        return aliases.get(id);
+      });
+    }
   }
   return value;
 };

@@ -39,9 +39,9 @@ type fakeAPI struct {
 	payloads           []map[string]any
 	lastPayload        map[string]any
 	lastRawPayload     any
+	lastGraphUpdatedAt any
 	lastAuth           map[string]any
 	lastHost           string
-	lastGraphUpdatedAt any
 	proxyErr           error
 	actionHook         func(actionType string, payload any) map[string]any
 	// onPost runs for every authenticated post before the canned response
@@ -55,6 +55,7 @@ type fakeAPI struct {
 func (f *fakeAPI) postAPIAction(store *stateStore, accountID, actionType string, payload any, client any, loggableTypes []string, graphUpdatedAt any, extraMeta map[string]any) (map[string]any, error) {
 	f.calls = append(f.calls, actionType)
 	f.lastPayload = asMap(payload)
+	f.lastGraphUpdatedAt = graphUpdatedAt
 	f.payloads = append(f.payloads, f.lastPayload)
 	f.lastRawPayload = payload
 	if f.onPost != nil {
@@ -447,6 +448,34 @@ func TestFetchEnvsSubset(t *testing.T) {
 	}
 	if got := numberString(asMap(fetched["changesetOptions"])["createdAfter"]); got != "100" {
 		t.Fatalf("changeset createdAfter = %q, want graphUpdatedAt", got)
+	}
+}
+
+// Envs are not persisted, so a fresh core can have fetch timestamps but no env
+// data. That request must ignore the stale timestamp gate and backfill.
+func TestFetchEnvsForcesFullWhenLocalEnvsMissing(t *testing.T) {
+	f := newTestFixture(t)
+	acct := f.store.accountState(testUserID)
+	for _, part := range []string{"env", "meta", "inherits"} {
+		delete(asMap(acct["envs"]), envComposite(testEnvID, part))
+	}
+	if f.api.outdatedOnce == nil {
+		f.api.outdatedOnce = map[string]bool{}
+	}
+	f.api.outdatedOnce["envkey/api/FETCH_ENVS"] = true
+	if _, err := f.store.fetchEnvs(testUserID, map[string]any{
+		"byEnvParentId": map[string]any{testAppID: map[string]any{"envs": true}},
+	}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	if f.api.lastGraphUpdatedAt == nil {
+		t.Fatal("fetch must still send graphUpdatedAt for the API check")
+	}
+	// A refresh may replace the account map, so re-read it.
+	acct = f.store.accountState(testUserID)
+	entry := asMap(asMap(acct["envs"])[envComposite(testEnvID, "env")])
+	if got := asString(asMap(entry["env"])["FOO"].(map[string]any)["val"]); got != "one" {
+		t.Fatalf("env was not backfilled, FOO = %q", got)
 	}
 }
 

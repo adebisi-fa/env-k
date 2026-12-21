@@ -22,14 +22,14 @@
 
 - [x] 4.1 `env-lifecycle` scenario: set → commit → read, update, delete → commit → read; assert no meta tombstone.
 - [x] 4.2 `locals` scenario: local set → commit → fetch, delete → commit → fetch; assert base returns.
-- [ ] 4.3 `inheritance` scenario: set inherit → commit → fetch, base update → commit → sibling refresh, repair → fetch. (Draft at `scenarios/wip/inheritance.json`; the TS oracle writes an empty override snapshot when the base env was not fetched first. Resolve the oracle path before promoting.)
+- [x] 4.3 `inheritance` scenario promoted to Tier 1: create a local key → fetch its generated envkey's `/fetch` response and decrypt with the shared parser (assert inherited value) → commit a base update → fetch again (assert sibling refresh), plus state assertions for retained base/sibling keys and the override snapshot. `repairInheritance` stays Go-only and is covered by Go unit tests, not the TS oracle.
 - [x] 4.4 `pending-reset-revert` scenario: pending list, reset, revert, version read.
 
 ## 5. Inventory and docs
 
 - [x] 5.1 Add `inventory.js` extracting TS actions, Go tables, routes, and WS types; emit `coverage.json` and a markdown report; fail on unclassified entries.
 - [x] 5.2 Document local usage, tiers, fixture keys, and known limits in `scripts/core-contract/README.md`; verify commands run as written.
-- [x] 5.3 Run `node --test scripts/core-contract/*.test.js` and the local Tier 1 suite; record results.
+- [x] 5.3 Run `node --test scripts/core-contract/test/*.test.js` and the local Tier 1 suite; record results.
 
 ## Workflow follow-up
 

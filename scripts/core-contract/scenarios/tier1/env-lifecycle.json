@@ -79,6 +79,10 @@
     {
       "path": "state.envs.{{envId}}||meta.env.variables.{{variable}}",
       "absent": true
+    },
+    {
+      "path": "state.envs.{{envId}}||env.env.PARITY_KEY1.val",
+      "equals": "parity-value-1"
     }
   ]
 }

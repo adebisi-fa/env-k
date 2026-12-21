@@ -137,3 +137,69 @@ metadata (#14), `importCliUsers` through a real import (#15), imported default
 environment-role settings (#16), strict positional args, and the `envs show
 --keys` alias. Their code was inspected and is fixed; the next pass should
 replace those oracles rather than add more shape assertions.
+
+## Commit redistributed every env key (found by the core-contract harness)
+
+With blob decryption working, the first three `UPDATE_ENVS` requests from the
+two cores no longer matched: TS sent only the changeset key per device, Go sent
+`env`, `meta`, `inherits`, `changesets`, and override keys on every commit.
+TS `envParamsForEnvironments` passes `newKeysOnly`, so a normal commit reuses
+existing key shares and only distributes a key when it was just generated.
+
+Fixed in `distributeEnvPartKeys`, `distributeLocalsPartKeys`, and
+`distributeInheritance`: env/meta/inherits keys and `localOverrides` keyables are
+wrapped only when the key was absent before the commit. Changeset keys still go
+out on every commit (TS does the same), and `initEnvParams` keeps wrapping keys
+for genuinely new environments.
+
+Tests: `TestCommitLocalsOverride` now asserts existing keys are not resent;
+`TestCommitLocalsOverrideSharesNewKeys` covers the new-key path. Tier 1
+`UPDATE_ENVS` captures now match key-for-key.
+
+## First local override lost its changeset (same harness run)
+
+The first locals commit with no locals keys wrote the synthetic
+`IMPORT_ENVIRONMENT` changeset from `initEnvParams` instead of the pending
+action, and dropped the commit message. TS generates missing keys inside a
+normal commit, so it writes the real pending `UPDATE_ENTRY_VAL` changeset and
+message.
+
+Fixed: `initEnvParams` accepts an optional pending-changeset context; a normal
+`commitEnvs` passes the per-environment pending actions and message, while
+explicit `initEnvs`/`upgradeCrypto` calls keep the synthetic import.
+
+Tests: `TestCommitLocalsOverrideInitializesKeys` now decrypts the first locals
+changeset and asserts both the action type and message.
+
+## Inheritance is now checked from the client side
+
+The TS core does not expose decoded override snapshots through `/state`, and
+`repairInheritance` is Go-only, so a state assertion could not act as the
+oracle. The harness now creates a local key, fetches its generated envkey's
+`/fetch` response, and decrypts it with the shared envkey-source parser. The
+`inheritance` scenario is Tier 1: it asserts the inherited base value, commits a
+base change, and asserts the sibling's next fetch sees the new value. Decrypted
+`UPDATE_ENVS` captures also compare the override snapshot plaintext.
+
+## Keys-only fetch could poison the next commit (found by the fetch oracle)
+
+Creating a local key fetches env keys with `keysOnly`, which stores
+`{key, env: {}}` for every environment. A later commit treated that empty entry
+as fetched, built the payload from pending edits only, and dropped the
+environment's other variables. The same fetch also honored a persisted
+`envsFetchedAt` that was newer than the data it had, so a fresh core could stay
+empty forever.
+
+Fixed:
+
+- `commitEnvs` treats an env part with an empty `env` map as unfetched and
+  fetches the parent before building the payload.
+- `fetchEnvs` forces a full merge (ignoring the stale `envsFetchedAt` gate) when
+  a requested parent has no local env parts.
+- Fetch still sends `graphUpdatedAt`; the API requires the stamp even for
+  `FETCH_ENVS`.
+
+Tests: `TestFetchEnvsForcesFullWhenLocalEnvsMissing` plus the inheritance
+scenario assertions for retained base/sibling keys. Without these, the base
+commit silently removed staging's `PARITY_KEY3` and the sibling fetch stayed on
+the old value.
