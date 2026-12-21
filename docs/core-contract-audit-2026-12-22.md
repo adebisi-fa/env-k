@@ -1,0 +1,137 @@
+# Core-contract audit — 2026-12-22
+
+Scope: the TS↔Go contract around the core process (`/state`, `/action`, WS,
+on-disk state, crypto payloads) and the harness that checks it.
+
+Method: three independent reviews (action/route inventory, harness oracle,
+Go parity seams), then spot-checks against the code. Findings below are marked
+**verified** when reproduced or read directly.
+
+## Confirmed High
+
+### 1. Action state diffs are not compared (verified)
+
+`normalize.js` drops every `diffs` array unless the same object has a `reverse`
+sibling. `/action` returns the authoritative state patch at `result.body.diffs`;
+none survive normalization. Current `ts.norm.json` has **0** `diffs` arrays.
+A core where commits are no-ops can still pass most scenarios.
+
+Fix: keep `result.body.diffs`, normalize volatile path segments, and assert on
+values/ops. Do not drop it just because it is called `diffs`.
+
+### 2. Stale API captures and conditional comparison (verified)
+
+`run.sh` decrypts with `2>/dev/null || true`, does not delete old
+`ts-api.json`/`go-api.json`, and skips API comparison when either is missing or
+empty. A crashed decrypt can compare two stale files, or skip entirely.
+
+Fix: delete captures before decrypt, fail on decrypt error, compare
+unconditionally, and treat `{"requests":[]}` as a failure for write scenarios.
+
+### 3. Recorder corrupts the proxy config on interruption (verified)
+
+`record_setup` backs up the site config after an earlier interrupted run may
+already have injected `access_log ... contract_body`. `record_cleanup` removes
+the format file but leaves the `access_log` line. `nginx -t` currently fails
+with `unknown log format "contract_body"`.
+
+Fix: remove any existing `contract-record.log` / `contract_body` lines before
+backup and during cleanup; never restore an injected config.
+
+### 4. Outdated-graph retry re-posts stale ciphertext (verified in code)
+
+`outdated.go` refreshes the session, then re-posts the same `keys`/`blobs`
+payload. TS fetches the outdated envs, runs `hasPendingConflicts`, and
+re-dispatches the whole root action (`handler.ts:610-666`).
+
+Consequences: a concurrent commit can be overwritten on retry, and devices
+added by the refreshed graph never receive a key share.
+
+Fix: on `client graph outdated`, rebuild the envelope from refreshed state and
+honour pending conflicts instead of re-posting the old body.
+
+### 5. Queued re-encryption and revocation requests are never processed (verified)
+
+TS after every successful API action dispatches `REENCRYPT_PERMITTED_LOOP` for
+envs with `reencryptionRequiredAt`, otherwise `processRevocationRequestsIfNeeded`
+(`handler.ts:1214-1256`). Go only clears orphan blobs and root replacements.
+After `REVOKE_DEVICE` / `REMOVE_APP_ACCESS` / `DELETE_GROUP_MEMBERSHIP`, the
+revoked key keeps readable blobs until a manual `REENCRYPT_ENVS`.
+
+Fix: port both post-success paths, including the `isReencrypting` guard.
+
+### 6. No post-success trust verification (verified in code)
+
+TS verifies the acting keyable after every success and fails with
+`Updated graph broke current user's trust chain` (`handler.ts:1186-1205`).
+Go has no equivalent; `verifyOrgKeyable` only runs in session/keywrap flows.
+Combined with `distributeEnvPartKeys` wrapping for devices read from the graph
+without verifying those recipients, key material can go to an unverified key.
+
+Fix: verify the actor after each success and every target keyable before
+wrapping.
+
+### 7. `/v1-upgrade-status` is a permanent stub (verified)
+
+Go always returns `{}` with no auth (`server.go:370`). TS returns
+`upgradeStatus` and, when finished, `inviteTokensById` behind a signed
+authorization header (`server.ts:304-360`). v1 upgrade callers never see
+completion tokens.
+
+### 8. Lock does not notify WebSocket clients (verified)
+
+`LOCK_DEVICE` returns `lockedSnapshot` but never broadcasts the TS
+`{type:"update", accountId:undefined}` message (`server.ts:866`). An open UI
+keeps rendering unlocked secrets.
+
+### 9. `FETCH_ENVS` merges without clearing, and marks empty parents fetched (verified in code)
+
+TS deletes the parent's local envs/changesets before merging
+(`handlers/envs.ts:916-961`). Go only merges, so deleted environments linger.
+Go also stamps `envsFetchedAt` for every requested parent, including parents
+that returned nothing (`envs.go:420-428`), so later fetches no-op.
+
+## Confirmed Medium
+
+- Whole-value ID aliasing collapses composites: a locals id
+  `app|user` becomes one `<id:N>`, hiding separator or id differences.
+  Alias exact UUIDs only; split composites.
+- Undecryptable blobs are silently omitted; there is no `opaqueBlobs`.
+  Candidate keys come from final state, so keys rotated later cannot open
+  earlier commits.
+- `rotation.json` does not assert the env key or ciphertext changed; a no-op
+  `REENCRYPT_ENVS` passes.
+- `block-connect.json` only asserts presence; disconnect no-op and wrong
+  `orderIndex` pass.
+- Scenario runner stops at the first failure, hiding later divergences.
+- Inventory scans action strings only. Routes and WS types are not inventoried.
+  Tier 1 exercises **9 of ~150 dispatchable actions**; all API mutations are
+  untested.
+- `RUN`/`normalize` large-number rule maps any >1e12 number to `<timestamp>`;
+  numeric env values can be hidden.
+- `run.sh` rebuilds the TS oracle only when build files are missing, so TS
+  edits can leave a stale oracle.
+- `run.sh` starts Go after `pkill` without confirming the old port is free; a
+  stale core can answer the readiness check.
+
+## Corrected / not sustained
+
+- “Group delete/reorder actions return 501” is not accurate: those API actions
+  are in `recordedActionSubset` and reach the default proxy. They remain
+  untested, not necessarily unimplemented.
+- Routes and WS types are not missing: all six TS routes and three WS types
+  exist in Go. They are only outside the inventory/diff.
+- `/fetch` belongs to the separate `envkey-source` service, not the core.
+
+## Recommended order
+
+1. Harness trust first: state diffs, stale captures, recorder cleanup,
+   opaque blobs, key/composite aliasing. Without these, PASS is weak evidence.
+2. Core retry/rotation: outdated retry conflict gate + envelope rebuild,
+   `REENCRYPT_PERMITTED_LOOP`, revocation processing, post-success trust check.
+3. Fetch/state hygiene: clear-before-merge, `envsFetchedAt` only for parents
+   that returned data.
+4. Route/WS parity: `/v1-upgrade-status`, lock broadcast, then WS comparison in
+   the harness.
+5. New scenarios: API mutations (create/delete env, RBAC env role, group
+   membership), revoke device, upgrade status, lock/unlock.
