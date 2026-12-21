@@ -182,11 +182,11 @@ func (s *stateStore) exportOrg(accountID, clientID string, payload map[string]an
 		case "server":
 			servers = append(servers, obj)
 		case "cliUser":
-			if !truthy(obj["deactivatedAt"]) && !truthy(obj["deletedAt"]) {
+			if !jsTruthy(obj["deactivatedAt"]) && !jsTruthy(obj["deletedAt"]) {
 				cliUsers = append(cliUsers, obj)
 			}
 		case "orgUser":
-			if truthy(obj["deactivatedAt"]) || truthy(obj["deletedAt"]) {
+			if jsTruthy(obj["deactivatedAt"]) || jsTruthy(obj["deletedAt"]) {
 				continue
 			}
 			switch s.inviteStatus(accountID, asString(obj["id"]), now) {

@@ -134,3 +134,20 @@ func TestUpdateEntryValRejectsCircularInheritance(t *testing.T) {
 		t.Fatalf("circular inheritance queued pending updates: %v", pendingUpdates(f))
 	}
 }
+
+// Explicit empty pendingEnvironmentIds must commit nothing even in initEnvs
+// and upgradeCrypto modes (TS uses the payload list directly).
+func TestCommitEnvsExplicitEmptyPendingIDsInitEnvs(t *testing.T) {
+	f := loadedEnvFixture(t)
+	f.api.calls = nil
+	if err := f.store.commitEnvs(testUserID, map[string]any{
+		"pendingEnvironmentIds": []any{}, "initEnvs": true,
+	}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	for _, call := range f.api.calls {
+		if call == "envkey/api/UPDATE_ENVS" {
+			t.Fatalf("empty selection posted a commit: %v", f.api.calls)
+		}
+	}
+}

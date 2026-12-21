@@ -422,7 +422,7 @@ func activeGeneratedEnvkeyInRaw(rawGraph map[string]any, keyableParentID string)
 		obj := asMap(raw)
 		if obj != nil && asString(obj["type"]) == "generatedEnvkey" &&
 			asString(obj["keyableParentId"]) == keyableParentID &&
-			!truthy(obj["deletedAt"]) {
+			!jsTruthy(obj["deletedAt"]) {
 			return obj
 		}
 	}

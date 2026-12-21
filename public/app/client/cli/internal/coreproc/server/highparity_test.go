@@ -89,4 +89,19 @@ func TestCLIDeviceSelection(t *testing.T) {
 	if len(inactive) != 0 {
 		t.Fatalf("inactive CLI user devices = %+v, want none", inactive)
 	}
+
+	// Org-user devices carry numeric deactivation timestamps too.
+	graph["u-active"] = map[string]any{"type": "orgUser", "id": "u-active", "orgRoleId": "role-1"}
+	graph["d-active"] = map[string]any{
+		"type": "orgUserDevice", "id": "d-active", "userId": "u-active",
+		"pubkey": rawPubkeyForTest(t, f.pubkey),
+	}
+	graph["d-dead"] = map[string]any{
+		"type": "orgUserDevice", "id": "d-dead", "userId": "u-active",
+		"deactivatedAt": 1700000000000, "pubkey": rawPubkeyForTest(t, f.pubkey),
+	}
+	devices := f.store.devicePubkeysForUser(testUserID, "u-active", nowMillis())
+	if len(devices) != 1 || devices[0].ID != "d-active" {
+		t.Fatalf("active org devices = %+v, want [d-active]", devices)
+	}
 }

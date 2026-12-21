@@ -821,3 +821,29 @@ func TestCommitEnvsSelfHealsMissingChangesetKey(t *testing.T) {
 		t.Fatal("changeset key was not restored by the self-heal fetch")
 	}
 }
+
+// A successful graph action purges blobs the updated graph no longer permits,
+// like handler.ts dispatching CLEAR_ORPHANED_BLOBS after every graphAction.
+func TestGraphActionPurgesOrphanedBlobs(t *testing.T) {
+	f := loadedEnvFixture(t)
+	acct := f.store.accountState(testUserID)
+	orphan := envComposite("missing-env", "env")
+	asMap(acct["envs"])[orphan] = map[string]any{"key": "k", "env": map[string]any{}}
+	asMap(acct["envsFetchedAt"])["missing-env"] = 1
+	f.api.perAction = map[string]map[string]any{
+		"envkey/api/CREATE_APP": {"graphUpdatedAt": json.Number("300"), "diffs": []any{}},
+	}
+
+	body := `{"action":{"type":"envkey/api/CREATE_APP","payload":{"name":"new-app"}},"context":{"accountIdOrCliKey":"` + testUserID + `","clientId":"client-1"}}`
+	res := runAction(t, f, body)
+	var parsed map[string]any
+	if err := json.Unmarshal(res.Body.Bytes(), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if success, _ := parsed["success"].(bool); !success {
+		t.Fatalf("CREATE_APP failed: %s", res.Body.String())
+	}
+	if _, ok := asMap(f.store.accountState(testUserID)["envs"])[orphan]; ok {
+		t.Fatal("orphaned env blob survived a graph action")
+	}
+}

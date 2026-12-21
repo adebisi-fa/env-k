@@ -376,7 +376,17 @@ func (a *app) envsSet(args []string, flags *envsSetFlags) error {
 			a.line(table)
 			a.line("")
 			if !a.auto() {
-				return errMissingArguments
+				p, err := a.prompter()
+				if err != nil {
+					return err
+				}
+				ok, err := p.Confirm("Commit all changes?", false)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					return nil
+				}
 			}
 		}
 		a.spinnerStart("Encrypting and syncing...")

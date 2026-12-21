@@ -62,6 +62,45 @@ func TestExportOrgWritesEncryptedArchive(t *testing.T) {
 	}
 }
 
+func TestExportOrgExcludesDeactivatedUsers(t *testing.T) {
+	f := loadedEnvFixture(t)
+	graph := f.store.accountState(testUserID)["graph"].(map[string]any)
+	graph["cli-live"] = map[string]any{"type": "cliUser", "id": "cli-live", "name": "Live", "orgRoleId": "role-1"}
+	graph["cli-dead"] = map[string]any{
+		"type": "cliUser", "id": "cli-dead", "name": "Dead",
+		"deactivatedAt": 1700000000000, "orgRoleId": "role-1",
+	}
+
+	path := filepath.Join(t.TempDir(), "org.envkey")
+	res, err := f.store.exportOrg(testUserID, "c1", map[string]any{"filePath": path}, nil, f.api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var encrypted crypto.EncryptedData
+	if err := json.Unmarshal(raw, &encrypted); err != nil {
+		t.Fatal(err)
+	}
+	plain, err := crypto.DecryptSymmetric(&encrypted, []byte(asString(asMap(res)["encryptionKey"])))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var archive map[string]any
+	if err := json.Unmarshal(plain, &archive); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, rawUser := range asSlice(archive["cliUsers"]) {
+		ids[asString(asMap(rawUser)["id"])] = true
+	}
+	if !ids["cli-live"] || ids["cli-dead"] {
+		t.Fatalf("cliUsers = %v", ids)
+	}
+}
+
 func TestExportOrgDebugKey(t *testing.T) {
 	f := loadedEnvFixture(t)
 	path := filepath.Join(t.TempDir(), "org.envkey")

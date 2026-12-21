@@ -33,6 +33,8 @@ type actionSpec struct {
 	// envParams merges the proposer actions' (empty) config-envelope fields
 	// into the POST body: payload = {...payload, keys: {}, blobs: {}}.
 	envParams bool
+	// skipRootReplacements mirrors skipProcessRootPubkeyReplacements.
+	skipRootReplacements bool
 }
 
 // recordedActionSubset is the dispatch table for task 4.2. Anything else gets
@@ -78,7 +80,7 @@ var recordedActionSubset = map[string]actionSpec{
 	"envkey/api/RBAC_DELETE_ENVIRONMENT_ROLE":               {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/RBAC_REORDER_ENVIRONMENT_ROLES":             {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/RBAC_UPDATE_ENVIRONMENT_ROLE_SETTINGS":      {kind: actionAsync, loggableType: "orgAction", graphAction: true},
-	"envkey/api/REENCRYPT_ENVS":                             {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/REENCRYPT_ENVS":                             {kind: actionAsync, loggableType: "orgAction", graphAction: true, skipRootReplacements: true},
 	"envkey/api/RENAME_APP":                                 {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/RENAME_BLOCK":                               {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/RENAME_CLI_USER":                            {kind: actionAsync, loggableType: "orgAction", graphAction: true},
@@ -639,7 +641,12 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		if targetAccountID != "" {
 			store.clearRevokedOrOutdatedSessionPubkeys(targetAccountID)
 			if spec.graphAction {
-				actionErr = store.processRootPubkeyReplacements(targetAccountID, true, client, s.api)
+				// handler.ts dispatches CLEAR_ORPHANED_BLOBS after every graph
+				// action, before root replacement processing.
+				store.clearOrphanedBlobs(targetAccountID)
+				if !spec.skipRootReplacements {
+					actionErr = store.processRootPubkeyReplacements(targetAccountID, true, client, s.api)
+				}
 			}
 		}
 	}

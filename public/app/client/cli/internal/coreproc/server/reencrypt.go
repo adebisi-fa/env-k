@@ -87,7 +87,7 @@ func (s *stateStore) envParamsForRotation(accountID string, envIDs []string) (ma
 			for _, candidate := range s.graph(accountID) {
 				obj := asMap(candidate)
 				if obj != nil && asString(obj["type"]) == "generatedEnvkey" &&
-					asString(obj["keyableParentId"]) == asString(kp["id"]) && !truthy(obj["deletedAt"]) {
+					asString(obj["keyableParentId"]) == asString(kp["id"]) && !jsTruthy(obj["deletedAt"]) {
 					ge = obj
 					break
 				}
@@ -434,6 +434,23 @@ func (s *stateStore) reencryptEnvs(accountID, clientID string, payload map[strin
 	}
 	// TS filters stale rotation targets and succeeds without posting when no
 	// keys remain.
+	filtered := make([]string, 0, len(envIDs))
+	for _, id := range envIDs {
+		if env := asMap(s.graph(accountID)[id]); env != nil {
+			if !jsTruthy(env["envUpdatedAt"]) {
+				continue
+			}
+		} else {
+			parts := split2(id, "|")
+			envParentID, localsUserID := parts[0], parts[1]
+			parent := asMap(s.graph(accountID)[envParentID])
+			if parent == nil || !jsTruthy(asMap(parent["localsUpdatedAtByUserId"])[localsUserID]) {
+				continue
+			}
+		}
+		filtered = append(filtered, id)
+	}
+	envIDs = filtered
 	if len(envIDs) == 0 {
 		return nil, nil
 	}
@@ -483,6 +500,10 @@ func (s *stateStore) reencryptEnvs(accountID, clientID string, payload map[strin
 	keys, blobs, envsAfter, changesetsAfter, err := s.envParamsForRotation(accountID, envIDs)
 	if err != nil {
 		return fail(err)
+	}
+	if len(asMap(keys)) == 0 && len(asMap(blobs)) == 0 {
+		end()
+		return nil, nil
 	}
 	requestPayload := map[string]any{"keys": keys, "blobs": blobs}
 	hasKeyables := len(asMap(keys["keyableParents"]))+len(asMap(keys["blockKeyableParents"])) > 0

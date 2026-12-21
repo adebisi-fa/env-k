@@ -86,3 +86,22 @@ func TestReencryptEnvsEmptyTargetsSucceeds(t *testing.T) {
 		t.Fatal("empty rotation must succeed without posting")
 	}
 }
+
+// A stale rotation target (never committed) is filtered before fetching or
+// posting; an all-stale request succeeds with no API call.
+func TestReencryptEnvsFiltersStaleTargets(t *testing.T) {
+	f := ownerFixture(t)
+	graph := f.store.accountState(testUserID)["graph"].(map[string]any)
+	delete(asMap(graph[testEnvID]), "envUpdatedAt")
+
+	before := len(f.api.calls)
+	res, err := f.store.reencryptEnvs(testUserID, "c1", map[string]any{
+		"environmentIds": []any{testEnvID},
+	}, nil, f.api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res != nil || len(f.api.calls) != before {
+		t.Fatalf("stale rotation posted: %v", f.api.calls)
+	}
+}

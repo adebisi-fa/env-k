@@ -162,9 +162,9 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 		if len(bases) == 0 {
 			return fmt.Errorf("%s has no inherited variables to repair", envIDs[0])
 		}
-	} else if hasRequested && len(requested) == 0 && !initEnvs {
-		// Explicit empty selection: commit nothing (TS intersects with the
-		// pending ids; an empty intersection is empty).
+	} else if hasRequested && len(requested) == 0 {
+		// Explicit empty selection commits nothing, including initEnvs and
+		// upgradeCrypto (TS uses the payload list directly in those modes).
 	} else if (initEnvs || upgradeCrypto) && len(requested) > 0 {
 		// COMMIT_ENVS {initEnvs|upgradeCrypto} acts on the requested
 		// environments even when they have no pending updates yet.

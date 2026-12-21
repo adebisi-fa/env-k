@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/term"
 
 	"github.com/envkey/envkey/public/app/client/cli/internal/cliout"
 	"github.com/envkey/envkey/public/app/client/cli/internal/clitable"
@@ -16,9 +19,14 @@ import (
 )
 
 // logTerminalRows is the page-size seam. TS reads process.stdout.rows; this
-// build has no terminal-size dependency, so non-TTY invocations (tests, pipes)
-// report the common 24-row fallback.
-var logTerminalRows = func() int { return 24 }
+// reads the terminal size when stdout is a TTY and falls back to 24 for
+// non-TTY invocations (tests, pipes).
+var logTerminalRows = func() int {
+	if rows, _, err := term.GetSize(int(os.Stdout.Fd())); err == nil && rows > 0 {
+		return rows
+	}
+	return 24
+}
 
 func logsPageSize(auto bool) int {
 	if auto {

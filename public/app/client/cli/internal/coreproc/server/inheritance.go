@@ -229,7 +229,7 @@ func (s *stateStore) activeGeneratedEnvkey(accountID, keyableParentID string) ma
 		if obj == nil || asString(obj["type"]) != "generatedEnvkey" {
 			continue
 		}
-		if asString(obj["keyableParentId"]) == keyableParentID && !truthy(obj["deletedAt"]) {
+		if asString(obj["keyableParentId"]) == keyableParentID && !jsTruthy(obj["deletedAt"]) {
 			return obj
 		}
 	}

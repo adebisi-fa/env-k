@@ -1,5 +1,10 @@
 # CLI/Core Parity and Release Audit — 2026-12-12
 
+> Re-audited 2026-12-21 with a stricter test oracle. See
+> [parity-reaudit-2026-12-21](parity-reaudit-2026-12-21.md): one "fixed" row
+> (inheritance override keys) was incomplete, plus four more core gaps and two
+> CLI partials. All core rows are code-complete after that pass.
+
 ## Scope
 
 This audit compares the Go CLI/core process with the frozen TypeScript 2.5.0

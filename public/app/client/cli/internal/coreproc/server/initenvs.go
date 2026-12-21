@@ -55,23 +55,23 @@ func (s *stateStore) devicePubkeysForUser(accountID, userID string, now int64) [
 		}
 		switch asString(obj["type"]) {
 		case "orgUserDevice":
-			if asString(obj["userId"]) == userID && !truthy(obj["deactivatedAt"]) {
+			if asString(obj["userId"]) == userID && !jsTruthy(obj["deactivatedAt"]) {
 				add(obj)
 			}
 		case "invite":
-			if asString(obj["inviteeId"]) == userID && !truthy(obj["acceptedAt"]) {
+			if asString(obj["inviteeId"]) == userID && !jsTruthy(obj["acceptedAt"]) {
 				if expires, ok := numberInt(obj["expiresAt"]); !ok || expires > now {
 					add(obj)
 				}
 			}
 		case "deviceGrant":
-			if asString(obj["granteeId"]) == userID && !truthy(obj["acceptedAt"]) {
+			if asString(obj["granteeId"]) == userID && !jsTruthy(obj["acceptedAt"]) {
 				if expires, ok := numberInt(obj["expiresAt"]); !ok || expires > now {
 					add(obj)
 				}
 			}
 		case "recoveryKey":
-			if asString(obj["userId"]) == userID && !truthy(obj["redeemedAt"]) {
+			if asString(obj["userId"]) == userID && !jsTruthy(obj["redeemedAt"]) {
 				add(obj)
 			}
 		}
@@ -397,7 +397,7 @@ func (s *stateStore) initEnvParams(accountID string, envIDs []string) (*initEnvR
 				for _, candidate := range s.graph(accountID) {
 					obj := asMap(candidate)
 					if obj != nil && asString(obj["type"]) == "generatedEnvkey" &&
-						asString(obj["keyableParentId"]) == asString(kp["id"]) && !truthy(obj["deletedAt"]) {
+						asString(obj["keyableParentId"]) == asString(kp["id"]) && !jsTruthy(obj["deletedAt"]) {
 						ge = obj
 						break
 					}
@@ -488,7 +488,7 @@ func (s *stateStore) localKeysFor(accountID, environmentID string) []any {
 	for _, raw := range s.graph(accountID) {
 		obj := asMap(raw)
 		if obj != nil && asString(obj["type"]) == "localKey" &&
-			asString(obj["environmentId"]) == environmentID && !truthy(obj["deletedAt"]) {
+			asString(obj["environmentId"]) == environmentID && !jsTruthy(obj["deletedAt"]) {
 			out = append(out, raw)
 		}
 	}
@@ -500,7 +500,7 @@ func (s *stateStore) serversFor(accountID, environmentID string) []any {
 	for _, raw := range s.graph(accountID) {
 		obj := asMap(raw)
 		if obj != nil && asString(obj["type"]) == "server" &&
-			asString(obj["environmentId"]) == environmentID && !truthy(obj["deletedAt"]) {
+			asString(obj["environmentId"]) == environmentID && !jsTruthy(obj["deletedAt"]) {
 			out = append(out, raw)
 		}
 	}

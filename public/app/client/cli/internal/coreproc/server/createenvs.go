@@ -24,7 +24,7 @@ func (s *stateStore) latestByCreatedAt(accountID, objectType string) map[string]
 	latestID := ""
 	for _, raw := range s.graph(accountID) {
 		obj := asMap(raw)
-		if obj == nil || asString(obj["type"]) != objectType || truthy(obj["deletedAt"]) {
+		if obj == nil || asString(obj["type"]) != objectType || jsTruthy(obj["deletedAt"]) {
 			continue
 		}
 		createdAt, _ := numberInt(obj["createdAt"])

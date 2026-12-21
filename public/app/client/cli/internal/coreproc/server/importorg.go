@@ -126,7 +126,7 @@ func (s *stateStore) objectsByType(accountID, objectType string) []map[string]an
 	var out []map[string]any
 	for _, raw := range s.graph(accountID) {
 		obj := asMap(raw)
-		if obj != nil && asString(obj["type"]) == objectType && !truthy(obj["deletedAt"]) {
+		if obj != nil && asString(obj["type"]) == objectType && !jsTruthy(obj["deletedAt"]) {
 			out = append(out, obj)
 		}
 	}
