@@ -79,6 +79,28 @@ Still partial, deliberately:
 - Global `--verbose` is registered and ignored. TS uses it for project
   detection and `apps current` extras.
 
+## New gap found after the re-audit: local overrides cannot commit (High)
+
+Setting a local override (`envs set -l --commit`) failed with
+`environment app|user not found`. The commit loop treated every non-environment
+id as an error, never wrote the `locals` envelope, and never wrapped the locals
+key for the user's devices or local/server envkeys. `envk-source` therefore
+showed the base (inherited) value.
+
+Fixed:
+
+- `commitEnvs` recognises `parentId|userId` locals ids, writes
+  `blobs[parent].locals[user]` with env/meta/changeset, and initializes missing
+  locals keys through `initEnvParams`.
+- `distributeLocalsPartKeys` wraps locals env/meta/changesets for users who can
+  read them and the locals env key as `localOverrides` for the matching local
+  and server envkeys (app and block paths).
+
+Tests: `TestCommitLocalsOverride` (seeded locals + keyable decryption) and
+`TestCommitLocalsOverrideInitializesKeys` (first override, no keys). Live check
+on OSCOED: a temporary local override appeared in `/fetch` under `locals` and in
+`envk-source` output; probes were removed afterwards.
+
 ## Test-oracle debt
 
 Weak or helper-only tests remain for: firewall import merge strategies (High

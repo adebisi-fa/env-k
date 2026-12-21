@@ -584,6 +584,109 @@ func (s *stateStore) distributeEnvPartKeys(accountID string, envIDs []string, ke
 	return hasKeyable, nil
 }
 
+// distributeLocalsPartKeys wraps the env/meta/changeset keys of committed
+// locals ("app|user") for permitted users, and the locals env key for the
+// user's local/server envkeys as localOverrides.
+func (s *stateStore) distributeLocalsPartKeys(accountID string, envIDs []string, envsAfter, keys map[string]any, privkey *crypto.Privkey) (bool, error) {
+	graphTyped, err := graphForAuthz(s.graph(accountID))
+	if err != nil {
+		return false, err
+	}
+	now := nowMillis()
+	hasKeyable := false
+
+	wrap := func(path []string, key string, pubkeyRaw any) error {
+		// locals keys are created by initEnvs; skip when this commit does not
+		// have them yet instead of failing the init path.
+		return wrapConfigKey(keys, path, key, pubkeyRaw, privkey, false)
+	}
+
+	for _, envID := range envIDs {
+		if env := asMap(s.graph(accountID)[envID]); env != nil && asString(env["type"]) == "environment" {
+			continue
+		}
+		parts := split2(envID, "|")
+		envParentID, localsUserID := parts[0], parts[1]
+		if envParentID == "" || localsUserID == "" {
+			continue
+		}
+		envParent := asMap(s.graph(accountID)[envParentID])
+		if envParent == nil {
+			continue
+		}
+		envKey := s.configKey(accountID, configComposite(envID, "env", ""))
+		if envKey == "" {
+			envKey = asString(asMap(envsAfter[configComposite(envID, "env", "")])["key"])
+		}
+		metaKey := s.configKey(accountID, configComposite(envID, "meta", ""))
+		if metaKey == "" {
+			metaKey = asString(asMap(envsAfter[configComposite(envID, "meta", "")])["key"])
+		}
+		changesetKey := s.changesetKey(accountID, envID)
+
+		allUsers := append(append([]coreproc.Obj{}, graphTyped.OrgUsers()...), graphTyped.CliUsers()...)
+		for _, user := range allUsers {
+			if !graphTyped.CanReadLocals(user.ID, envParentID, localsUserID) {
+				continue
+			}
+			for _, device := range s.devicePubkeysForUser(accountID, user.ID, now) {
+				base := []string{"users", user.ID, device.ID, envParentID, "locals", localsUserID}
+				if err := wrap(append(append([]string{}, base...), "env"), envKey, device.Pubkey); err != nil {
+					return false, err
+				}
+				if err := wrap(append(append([]string{}, base...), "meta"), metaKey, device.Pubkey); err != nil {
+					return false, err
+				}
+				if changesetKey != "" && graphTyped.CanReadLocalsVersions(user.ID, envParentID, localsUserID) {
+					if err := wrap(append(append([]string{}, base...), "changesets"), changesetKey, device.Pubkey); err != nil {
+						return false, err
+					}
+				}
+			}
+		}
+
+		connectedApps := map[string]bool{}
+		if asString(envParent["type"]) == "block" {
+			for _, app := range graphTyped.ConnectedAppsForBlock(envParentID) {
+				connectedApps[app.ID] = true
+			}
+		}
+		for _, kp := range graphTyped.LocalKeys() {
+			if kp.UserID != localsUserID || kp.DeletedAt != 0 {
+				continue
+			}
+			kpEnv, ok := graphTyped[kp.EnvironmentID]
+			if !ok {
+				continue
+			}
+			var base []string
+			if asString(envParent["type"]) == "block" {
+				if !connectedApps[kpEnv.EnvParentID] {
+					continue
+				}
+				base = []string{"blockKeyableParents", envParentID}
+			} else {
+				if kpEnv.EnvParentID != envParentID {
+					continue
+				}
+				base = []string{"keyableParents"}
+			}
+			envkey := s.activeGeneratedEnvkey(accountID, kp.ID)
+			if envkey == nil {
+				continue
+			}
+			path := append(append([]string{}, base...), kp.ID, asString(envkey["id"]), "localOverrides", "data")
+			if err := wrap(path, envKey, envkey["pubkey"]); err != nil {
+				return false, err
+			}
+			if envkey["pubkey"] != nil {
+				hasKeyable = true
+			}
+		}
+	}
+	return hasKeyable, nil
+}
+
 // distributeInheritance writes override snapshots and keys for committed
 // environments and for siblings that inherit from a committed base.
 type commitOutput struct {

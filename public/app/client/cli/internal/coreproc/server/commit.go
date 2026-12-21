@@ -237,6 +237,8 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 		if env != nil && asString(env["type"]) != "environment" {
 			env = nil // locals ids can collide with appUserGrant ids
 		}
+		localsUserID := ""
+		envParentID := ""
 		if env == nil {
 			// Locals ids ("parentId|userId") have no graph object; initEnvs
 			// initializes them like new environments.
@@ -244,9 +246,17 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 				initIDs = append(initIDs, envID)
 				continue
 			}
-			return fmt.Errorf("environment %s not found", envID)
+			parts := split2(envID, "|")
+			envParentID, localsUserID = parts[0], parts[1]
+			if envParentID == "" || localsUserID == "" {
+				return fmt.Errorf("environment %s not found", envID)
+			}
+			if parent := asMap(graph[envParentID]); parent == nil {
+				return fmt.Errorf("env parent %s not found for locals %s", envParentID, envID)
+			}
+		} else {
+			envParentID = asString(env["envParentId"])
 		}
-		envParentID := asString(env["envParentId"])
 		envEntry := s.envEntry(accountID, envComposite(envID, "env"))
 		metaEntry := s.envEntry(accountID, envComposite(envID, "meta"))
 		inheritsEntry := s.envEntry(accountID, envComposite(envID, "inherits"))
@@ -260,12 +270,27 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 				continue
 			}
 		}
-		if envEntry == nil || metaEntry == nil || inheritsEntry == nil {
+		if localsUserID != "" {
+			changesetKey := asString(asMap(asMap(acct["changesets"])[envID])["key"])
+			if envEntry == nil || metaEntry == nil ||
+				s.configKey(accountID, configComposite(envID, "env", "")) == "" ||
+				s.configKey(accountID, configComposite(envID, "meta", "")) == "" ||
+				changesetKey == "" {
+				// First local override: initialize the locals envelope and its
+				// keys (initEnvParams handles locals composites).
+				initIDs = append(initIDs, envID)
+				continue
+			}
+		}
+		if envEntry == nil || metaEntry == nil || (localsUserID == "" && inheritsEntry == nil) {
 			return fmt.Errorf("environment %s is not fetched (envs need fetch)", envID)
 		}
 		envKey := asString(envEntry["key"])
 		metaKey := asString(metaEntry["key"])
-		inheritsKey := asString(inheritsEntry["key"])
+		inheritsKey := ""
+		if localsUserID == "" {
+			inheritsKey = asString(inheritsEntry["key"])
+		}
 
 		envPending := pendingForEnvironment(updates, envID)
 		if ignorePending {
@@ -291,9 +316,12 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 		if err != nil {
 			return err
 		}
-		inheritsRaw, err := json.Marshal(map[string]any{"inherits": inheritsPlain})
-		if err != nil {
-			return err
+		var inheritsRaw []byte
+		if localsUserID == "" {
+			inheritsRaw, err = json.Marshal(map[string]any{"inherits": inheritsPlain})
+			if err != nil {
+				return err
+			}
 		}
 
 		changesetsEntry := asMap(asMap(acct["changesets"])[envID])
@@ -331,9 +359,12 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 		if err != nil {
 			return err
 		}
-		inheritsSealed, err := sealSymmetricPart(inheritsRaw, inheritsKey)
-		if err != nil {
-			return err
+		var inheritsSealed map[string]any
+		if localsUserID == "" {
+			inheritsSealed, err = sealSymmetricPart(inheritsRaw, inheritsKey)
+			if err != nil {
+				return err
+			}
 		}
 		var changesetSealed map[string]any
 		if !upgradeCrypto {
@@ -345,25 +376,49 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 
 		parentBlobs := asMap(blobs[envParentID])
 		if parentBlobs == nil {
-			parentBlobs = map[string]any{"environments": map[string]any{}}
+			parentBlobs = map[string]any{"environments": map[string]any{}, "locals": map[string]any{}}
 			blobs[envParentID] = parentBlobs
 		}
-		environments := parentBlobs["environments"].(map[string]any)
-		envBlob := map[string]any{
-			"env":      envSealed,
-			"meta":     metaSealed,
-			"inherits": inheritsSealed,
+		if localsUserID != "" {
+			locals := asMap(parentBlobs["locals"])
+			if locals == nil {
+				locals = map[string]any{}
+				parentBlobs["locals"] = locals
+			}
+			envBlob := asMap(locals[localsUserID])
+			if envBlob == nil {
+				envBlob = map[string]any{}
+				locals[localsUserID] = envBlob
+			}
+			envBlob["env"] = envSealed
+			envBlob["meta"] = metaSealed
+			if changesetSealed != nil {
+				envBlob["changesets"] = changesetSealed
+			}
+		} else {
+			environments := asMap(parentBlobs["environments"])
+			if environments == nil {
+				environments = map[string]any{}
+				parentBlobs["environments"] = environments
+			}
+			envBlob := map[string]any{
+				"env":      envSealed,
+				"meta":     metaSealed,
+				"inherits": inheritsSealed,
+			}
+			if changesetSealed != nil {
+				envBlob["changesets"] = changesetSealed
+			}
+			environments[envID] = envBlob
 		}
-		if changesetSealed != nil {
-			envBlob["changesets"] = changesetSealed
-		}
-		environments[envID] = envBlob
 
 		envsAfter[envComposite(envID, "env")] = map[string]any{"key": envKey, "env": envPlain}
 		envsAfter[envComposite(envID, "meta")] = map[string]any{"key": metaKey, "env": metaEntry["env"]}
-		envsAfter[envComposite(envID, "inherits")] = map[string]any{
-			"key": inheritsKey,
-			"env": map[string]any{"inherits": inheritsPlain},
+		if localsUserID == "" {
+			envsAfter[envComposite(envID, "inherits")] = map[string]any{
+				"key": inheritsKey,
+				"env": map[string]any{"inherits": inheritsPlain},
+			}
 		}
 		if !upgradeCrypto {
 			existingChangesets := changesetsEntry["changesets"]
@@ -401,6 +456,11 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 	if err != nil {
 		return err
 	}
+	localsKeyable, err := s.distributeLocalsPartKeys(accountID, envIDs, envsAfter, keys, privkey)
+	if err != nil {
+		return err
+	}
+	hasKeyable = hasKeyable || localsKeyable
 	envStates := map[string]map[string]any{}
 	for _, envID := range envIDs {
 		if vars := asMap(asMap(envsAfter[envComposite(envID, "env")])["env"]); vars != nil {
