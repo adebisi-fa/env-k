@@ -1,0 +1,54 @@
+{
+  "name": "rotation",
+  "tier": 1,
+  "target": {
+    "appName": "parity-app",
+    "environmentName": "development",
+    "variable": "PARITY_KEY1",
+    "localKeyName": "rotation-local"
+  },
+  "steps": [
+    {
+      "action": "envkey/client/CREATE_LOCAL_KEY",
+      "payload": {
+        "name": "rotation-local",
+        "appId": "{{appId}}",
+        "environmentId": "{{envId}}"
+      },
+      "expectSuccess": true
+    },
+    {
+      "fetchEnvkey": {
+        "keyableParentName": "rotation-local"
+      }
+    },
+    {
+      "action": "envkey/client/REENCRYPT_ENVS",
+      "payload": {
+        "environmentIds": [
+          "{{envId}}"
+        ]
+      },
+      "expectSuccess": true
+    },
+    {
+      "fetchEnvkey": {
+        "keyableParentName": "rotation-local"
+      }
+    }
+  ],
+  "asserts": [
+    {
+      "path": "steps[1].fetchEnv.PARITY_KEY1",
+      "equals": "parity-value-1"
+    },
+    {
+      "path": "steps[3].fetchEnv.PARITY_KEY1",
+      "equals": "parity-value-1"
+    },
+    {
+      "path": "state.envs.{{envId}}||env.env.PARITY_KEY1.val",
+      "equals": "parity-value-1"
+    }
+  ]
+}

@@ -218,3 +218,23 @@ The harness now also decrypts keyable rows with the generated envkey private key
 carried by `GENERATE_KEY`, aliases shared keys across env and keyable rows, and
 compares non-actor recipient paths. The inheritance scenario revokes the local
 key and asserts the graph object disappears.
+
+## Env rotation lost data and history (found by the rotation scenario)
+
+`REENCRYPT_ENVS` rotated against cached state. A keys-only env entry sealed an
+empty environment; changeset history was only partial; and override keys were
+generated for the wrong direction of each sibling pair without re-sealing the
+override snapshot.
+
+Fixed:
+
+- Fetch the rotated parents' envs and changesets with a full, forced fetch
+  before building the rotation payload.
+- Rotate override keys for ordered (inheriting, base) pairs that already have
+  a composite, re-seal the existing override cells, and re-wrap both user and
+  keyable shares.
+
+Tests: `TestReencryptEnvsFetchesEmptyEnvs` plus the Tier 1 `rotation` scenario
+(local key fetch, rotate, fetch again). The harness also canonicalizes changeset
+ids to `<changeset>` and sorts re-encrypted changesets by stable content, since
+ids and map key order are generated per core.

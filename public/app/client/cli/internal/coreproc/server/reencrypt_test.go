@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/envkey/envkey/public/sdks/envkey-source/crypto"
@@ -72,6 +73,34 @@ func TestReencryptEnvsRotatesKeys(t *testing.T) {
 	}
 	if asString(f.store.clientSlice("c1")["isReencryptingEnvs"]) != "" {
 		t.Fatal("isReencryptingEnvs must clear")
+	}
+}
+
+// Rotation must backfill a keys-only env before re-sealing, or it writes an
+// empty environment to the server.
+func TestReencryptEnvsFetchesEmptyEnvs(t *testing.T) {
+	f := ownerFixture(t)
+	acct := f.store.accountState(testUserID)
+	delete(asMap(acct["envs"]), envComposite(testEnvID, "env"))
+	f.api.perAction = map[string]map[string]any{
+		"envkey/api/REENCRYPT_ENVS": {"graphUpdatedAt": json.Number("190"), "diffs": []any{}},
+	}
+	if _, err := f.store.reencryptEnvs(testUserID, "c1", map[string]any{
+		"environmentIds": []any{testEnvID},
+	}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	newEnvKey := asString(f.store.envEntry(testUserID, envComposite(testEnvID, "env"))["key"])
+	blob := asMap(asMap(asMap(asMap(asMap(f.api.lastPayload["blobs"])[testAppID])["environments"])[testEnvID])["env"])
+	var sealed crypto.EncryptedData
+	sealed.Data = asString(blob["data"])
+	sealed.Nonce = asString(blob["nonce"])
+	plain, err := crypto.DecryptSymmetric(&sealed, []byte(newEnvKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(plain), `"FOO"`) {
+		t.Fatalf("rotated env lost variables: %s", plain)
 	}
 }
 

@@ -344,65 +344,107 @@ func (s *stateStore) envParamsForRotation(accountID string, envIDs []string) (ma
 		}
 	}
 
-	// Inheritance overrides: when a base environment rotates, the override key
-	// composites of its inheriting environments are re-wrapped for their
-	// readers (encrypted_keys.ts addUserInheritanceOverrides).
+	// Inheritance overrides: rotate the override for each existing
+	// relationship that touches a rotated environment. An empty composite
+	// with no key was never created, so it is skipped like TS.
 	batch := map[string]bool{}
 	for _, id := range envIDs {
 		batch[id] = true
 	}
-	for _, envID := range envIDs {
-		env := asMap(s.graph(accountID)[envID])
-		if env == nil || truthy(env["isSub"]) {
-			continue
+	parents := map[string]bool{}
+	for _, id := range envIDs {
+		if env := asMap(s.graph(accountID)[id]); env != nil {
+			parents[asString(env["envParentId"])] = true
 		}
-		envParentID := asString(env["envParentId"])
+	}
+	seenPairs := map[string]bool{}
+	for envParentID := range parents {
 		envParent := asMap(s.graph(accountID)[envParentID])
 		if envParent == nil {
 			continue
 		}
-		for _, sibling := range s.environmentsForParent(accountID, envParentID) {
-			siblingID := asString(sibling["id"])
-			if siblingID == envID {
+		siblings := s.environmentsForParent(accountID, envParentID)
+		for _, inheriting := range siblings {
+			inheritingID := asString(inheriting["id"])
+			if truthy(inheriting["isSub"]) {
 				continue
 			}
-			if truthy(sibling["isSub"]) && asString(sibling["parentEnvironmentId"]) == envID {
-				continue
-			}
-			if !(batch[siblingID] || batch[envID] || (truthy(sibling["isSub"]) && batch[asString(sibling["parentEnvironmentId"])])) {
-				continue
-			}
-			overrideKey, err := crypto.GenerateSymmetricKey()
-			if err != nil {
-				return nil, nil, nil, nil, err
-			}
-			composite := configComposite(siblingID, "env", envID)
-			envsAfter[composite] = map[string]any{"key": overrideKey, "env": map[string]any{}}
-			for _, user := range allUsers {
-				perms := graph.EnvPermissions(user.ID, siblingID)
-				if !perms["read"] {
+			for _, base := range siblings {
+				baseID := asString(base["id"])
+				if baseID == inheritingID || truthy(base["isSub"]) {
 					continue
 				}
-				for _, device := range s.devicePubkeysForUser(accountID, user.ID, now) {
-					if err := wrap([]string{"users", user.ID, device.ID, envParentID,
-						"environments", siblingID, "inheritanceOverrides", envID}, overrideKey, device.Pubkey); err != nil {
-						return nil, nil, nil, nil, err
-					}
+				if !(batch[inheritingID] || batch[baseID]) {
+					continue
 				}
-			}
-			// Keyables of the inheriting env (app envs only here; block
-			// keyables are covered by the block keyable collection above).
-			if asString(envParent["type"]) == "app" {
-				var targets []keyableTarget
-				collectKeyables(s.localKeysFor(accountID, siblingID), []string{"keyableParents"}, overrideKey, &targets)
-				collectKeyables(s.serversFor(accountID, siblingID), []string{"keyableParents"}, overrideKey, &targets)
-				for _, target := range targets {
-					ge := asMap(s.graph(accountID)[target.path[len(target.path)-1]])
-					if ge == nil {
+				pair := inheritingID + "||" + baseID
+				if seenPairs[pair] {
+					continue
+				}
+				seenPairs[pair] = true
+				composite := configComposite(inheritingID, "env", baseID)
+				entry := s.envEntry(accountID, composite)
+				overrideCells := asMap(entry["env"])
+				if asString(entry["key"]) == "" && len(overrideCells) == 0 {
+					continue
+				}
+				overrideKey, err := crypto.GenerateSymmetricKey()
+				if err != nil {
+					return nil, nil, nil, nil, err
+				}
+				overrideRaw, err := json.Marshal(overrideCells)
+				if err != nil {
+					return nil, nil, nil, nil, err
+				}
+				sealedOverride, err := sealSymmetricPart(overrideRaw, overrideKey)
+				if err != nil {
+					return nil, nil, nil, nil, err
+				}
+				parentBlobs := asMap(blobs[envParentID])
+				if parentBlobs == nil {
+					parentBlobs = map[string]any{}
+					blobs[envParentID] = parentBlobs
+				}
+				envsBlob := asMap(parentBlobs["environments"])
+				if envsBlob == nil {
+					envsBlob = map[string]any{}
+					parentBlobs["environments"] = envsBlob
+				}
+				inheritingBlob := asMap(envsBlob[inheritingID])
+				if inheritingBlob == nil {
+					inheritingBlob = map[string]any{}
+					envsBlob[inheritingID] = inheritingBlob
+				}
+				overridesBlob := asMap(inheritingBlob["inheritanceOverrides"])
+				if overridesBlob == nil {
+					overridesBlob = map[string]any{}
+					inheritingBlob["inheritanceOverrides"] = overridesBlob
+				}
+				overridesBlob[baseID] = sealedOverride
+				envsAfter[composite] = map[string]any{"key": overrideKey, "env": overrideCells}
+				for _, user := range allUsers {
+					if !graph.EnvPermissions(user.ID, inheritingID)["read"] {
 						continue
 					}
-					if err := wrap(append(append([]string{}, target.path...), "inheritanceOverrides", envID, "data"), target.key, ge["pubkey"]); err != nil {
-						return nil, nil, nil, nil, err
+					for _, device := range s.devicePubkeysForUser(accountID, user.ID, now) {
+						if err := wrap([]string{"users", user.ID, device.ID, envParentID,
+							"environments", inheritingID, "inheritanceOverrides", baseID}, overrideKey, device.Pubkey); err != nil {
+							return nil, nil, nil, nil, err
+						}
+					}
+				}
+				if asString(envParent["type"]) == "app" {
+					var targets []keyableTarget
+					collectKeyables(s.localKeysFor(accountID, inheritingID), []string{"keyableParents"}, overrideKey, &targets)
+					collectKeyables(s.serversFor(accountID, inheritingID), []string{"keyableParents"}, overrideKey, &targets)
+					for _, target := range targets {
+						ge := asMap(s.graph(accountID)[target.path[len(target.path)-1]])
+						if ge == nil {
+							continue
+						}
+						if err := wrap(append(append([]string{}, target.path...), "inheritanceOverrides", baseID, "data"), target.key, ge["pubkey"]); err != nil {
+							return nil, nil, nil, nil, err
+						}
 					}
 				}
 			}
@@ -493,7 +535,17 @@ func (s *stateStore) reencryptEnvs(accountID, clientID string, payload map[strin
 			parents[split2(id, "|")[0]] = true
 		}
 	}
-	if err := s.ensureEnvParentsFetched(accountID, parents, parents, false, client, api); err != nil {
+	// Rotate against fresh envs and the full changeset history. Local caches
+	// can hold a keys-only env or a partial history while envsFetchedAt claims
+	// the parent is current, which would re-seal empty values or lose history.
+	byParent := map[string]any{}
+	for parentID := range parents {
+		byParent[parentID] = map[string]any{"envs": true, "changesets": true}
+	}
+	if _, err := s.fetchEnvs(accountID, map[string]any{
+		"byEnvParentId": byParent,
+		"forceFull":     true,
+	}, client, api); err != nil {
 		return fail(err)
 	}
 

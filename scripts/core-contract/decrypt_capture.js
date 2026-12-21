@@ -92,6 +92,17 @@ const openSymmetric = (leaf, key) => {
   }
 };
 
+const stableStringify = (value) => {
+  if (Array.isArray(value)) return JSON.stringify(value.map(stableStringify));
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value);
+};
+
 const walk = (obj, path, visit) => {
   if (!obj || typeof obj !== "object") return;
   if (obj.data && obj.nonce) {
@@ -172,7 +183,12 @@ const decryptRequest = (body) => {
     for (const key of candidateKeys) {
       const plain = openSymmetric(leaf, key);
       if (plain != null) {
-        blobs.push({ path: path.slice(1).join("/"), plain });
+        // Changeset ids are generated per core; compare their contents.
+        const blobPath = path
+          .slice(1)
+          .join("/")
+          .replace(/(\/changesetsById\/)[^/]+(\/data)$/, "$1<changeset>$2");
+        blobs.push({ path: blobPath, plain });
         break;
       }
     }
@@ -186,7 +202,11 @@ const decryptRequest = (body) => {
     keyables: keyableEntries
       .map((entry) => ({ path: entry.path, plain: alias(entry) }))
       .sort((a, b) => a.path.localeCompare(b.path)),
-    blobs: blobs.sort((a, b) => a.path.localeCompare(b.path)),
+    blobs: blobs.sort(
+      (a, b) =>
+        a.path.localeCompare(b.path) ||
+        stableStringify(a.plain).localeCompare(stableStringify(b.plain))
+    ),
     opaqueUserKeys: opaqueUserKeys.sort(),
     opaqueKeyables: opaqueKeyables.sort(),
   };
