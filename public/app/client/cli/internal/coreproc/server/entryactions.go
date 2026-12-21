@@ -47,7 +47,8 @@ func graphForAuthz(raw map[string]any) (coreproc.Graph, error) {
 }
 
 // entryAction applies the three entry updateFns through envUpdate.
-func (s *stateStore) entryAction(accountID, actionType string, payload map[string]any, now int64) error {
+func (s *stateStore) entryAction(accountID, actionType string, payload map[string]any, now int64, dispatch ...any) error {
+	requestClient, api := dispatchParams(dispatch)
 	entryKey := asString(payload["entryKey"])
 	switch actionType {
 	case actionCreateEntry:
@@ -55,7 +56,7 @@ func (s *stateStore) entryAction(accountID, actionType string, payload map[strin
 			return errors.New("invalid CREATE_ENTRY payload")
 		}
 		val := payload["val"]
-		return s.envUpdate(accountID, actionType, payload, now, func(env map[string]any) {
+		return s.envUpdate(accountID, actionType, payload, now, requestClient, api, func(env map[string]any) {
 			asMap(env["variables"])[entryKey] = val
 		})
 	case actionUpdateEntry:
@@ -63,7 +64,7 @@ func (s *stateStore) entryAction(accountID, actionType string, payload map[strin
 		if entryKey == "" || newKey == "" {
 			return errors.New("invalid UPDATE_ENTRY payload")
 		}
-		return s.envUpdate(accountID, actionType, payload, now, func(env map[string]any) {
+		return s.envUpdate(accountID, actionType, payload, now, requestClient, api, func(env map[string]any) {
 			v := asMap(env["variables"])
 			if cur, ok := v[entryKey]; ok {
 				v[newKey] = cur
@@ -74,7 +75,7 @@ func (s *stateStore) entryAction(accountID, actionType string, payload map[strin
 		if entryKey == "" {
 			return errors.New("invalid REMOVE_ENTRY payload")
 		}
-		return s.envUpdate(accountID, actionType, payload, now, func(env map[string]any) {
+		return s.envUpdate(accountID, actionType, payload, now, requestClient, api, func(env map[string]any) {
 			delete(asMap(env["variables"]), entryKey)
 		})
 	}
@@ -85,7 +86,8 @@ func (s *stateStore) entryAction(accountID, actionType string, payload map[strin
 // UPDATE_ENTRY_ROW / REMOVE_ENTRY_ROW handlers). Like TS, the per-environment
 // dispatches happen as the checks pass, so a later permission failure leaves
 // earlier edits queued.
-func (s *stateStore) rowAction(accountID, actionType string, payload map[string]any, now int64) error {
+func (s *stateStore) rowAction(accountID, actionType string, payload map[string]any, now int64, dispatch ...any) error {
+	requestClient, api := dispatchParams(dispatch)
 	token, userID, _, _, _ := s.authIDs(accountID)
 	if token == "" || userID == "" {
 		return errEntryAuth
@@ -117,7 +119,7 @@ func (s *stateStore) rowAction(accountID, actionType string, payload map[string]
 				"entryKey":      entryKey,
 				"val":           val,
 			}
-			if err := s.envUpdate(accountID, actionCreateEntry, p, now, func(env map[string]any) {
+			if err := s.envUpdate(accountID, actionCreateEntry, p, now, requestClient, api, func(env map[string]any) {
 				asMap(env["variables"])[entryKey] = val
 			}); err != nil {
 				return err
@@ -148,7 +150,7 @@ func (s *stateStore) rowAction(accountID, actionType string, payload map[string]
 				"entryKey":      entryKey,
 				"newEntryKey":   newKey,
 			}
-			if err := s.envUpdate(accountID, actionUpdateEntry, p, now, func(env map[string]any) {
+			if err := s.envUpdate(accountID, actionUpdateEntry, p, now, requestClient, api, func(env map[string]any) {
 				v := asMap(env["variables"])
 				if cur, ok := v[entryKey]; ok {
 					v[newKey] = cur
@@ -171,7 +173,7 @@ func (s *stateStore) rowAction(accountID, actionType string, payload map[string]
 				"environmentId": env.ID,
 				"entryKey":      entryKey,
 			}
-			if err := s.envUpdate(accountID, actionRemoveEntry, p, now, func(env map[string]any) {
+			if err := s.envUpdate(accountID, actionRemoveEntry, p, now, requestClient, api, func(env map[string]any) {
 				delete(asMap(env["variables"]), entryKey)
 			}); err != nil {
 				return err

@@ -29,12 +29,13 @@ var inheritsValuePattern = regexp.MustCompile(
 // importEnvironment mirrors handlers/envs.ts IMPORT_ENVIRONMENT: for each
 // parsed entry, `inherits:<envId>` becomes {inheritsEnvironmentId} after the
 // cycle check, undefined becomes {isUndefined}, "" becomes {val,isEmpty}.
-func (s *stateStore) importEnvironment(accountID string, payload map[string]any, now int64) error {
+func (s *stateStore) importEnvironment(accountID string, payload map[string]any, now int64, dispatch ...any) error {
+	requestClient, api := dispatchParams(dispatch)
 	envID := asString(payload["environmentId"])
 	if envID == "" {
 		return errors.New("invalid IMPORT_ENVIRONMENT payload")
 	}
-	return s.envUpdate(accountID, actionImportEnvironment, payload, now, func(env map[string]any) {
+	return s.envUpdate(accountID, actionImportEnvironment, payload, now, requestClient, api, func(env map[string]any) {
 		variables := asMap(env["variables"])
 		envParentID := asString(payload["envParentId"])
 		if envParentID == "" {
@@ -187,9 +188,10 @@ func jsTruthy(v any) bool {
 // revertEnvironment mirrors handlers/envs.ts REVERT_ENVIRONMENT (updateFn
 // getEnvWithMetaForVersion). pendingEnv is the pending env at the time the
 // updateFn runs (TS getPendingEnvWithMeta), used for entryKeys scoping.
-func (s *stateStore) revertEnvironment(accountID string, payload map[string]any, now int64) error {
+func (s *stateStore) revertEnvironment(accountID string, payload map[string]any, now int64, dispatch ...any) error {
+	requestClient, api := dispatchParams(dispatch)
 	var revertErr error
-	err := s.envUpdate(accountID, actionRevertEnvironment, payload, now, func(env map[string]any) {
+	err := s.envUpdate(accountID, actionRevertEnvironment, payload, now, requestClient, api, func(env map[string]any) {
 		target, err := s.envForVersion(accountID, payload, env)
 		if err != nil {
 			revertErr = err

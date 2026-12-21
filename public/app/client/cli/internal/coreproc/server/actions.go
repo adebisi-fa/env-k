@@ -438,7 +438,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		setOrDelete(store.proc, "uiLastSelectedUrl", payload["url"])
 		resultAction = action
 	case actionUpdateEntryVal:
-		if err := store.updateEntryVal(accountID, payload, now); err != nil {
+		if err := store.updateEntryVal(accountID, payload, now, client, s.api); err != nil {
 			actionErr = err
 		}
 		resultAction = action
@@ -506,16 +506,16 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		store.forgetDevice(accountID, clientID, payload, client, s.api)
 		resultAction = successAction(actionType, action, nil)
 	case actionCreateEntry, actionUpdateEntry, actionRemoveEntry:
-		actionErr = store.entryAction(accountID, actionType, payload, now)
+		actionErr = store.entryAction(accountID, actionType, payload, now, client, s.api)
 		resultAction = action
 	case actionCreateEntryRow, actionUpdateEntryRow, actionRemoveEntryRow:
-		actionErr = store.rowAction(accountID, actionType, payload, now)
+		actionErr = store.rowAction(accountID, actionType, payload, now, client, s.api)
 		resultAction = action
 	case actionImportEnvironment:
-		actionErr = store.importEnvironment(accountID, payload, now)
+		actionErr = store.importEnvironment(accountID, payload, now, client, s.api)
 		resultAction = action
 	case actionRevertEnvironment:
-		actionErr = store.revertEnvironment(accountID, payload, now)
+		actionErr = store.revertEnvironment(accountID, payload, now, client, s.api)
 		resultAction = action
 	case actionDecryptOrgArchive:
 		successPayload, actionErr = store.decryptOrgArchive(accountID, payload)
@@ -775,7 +775,8 @@ func clientError(err error) map[string]any {
 // updateEntryVal is the envUpdateAction stateProducer for UPDATE_ENTRY_VAL over
 // the pending env-with-meta shape. The recorded session changes one val; the
 // generic diff construction keeps reverse patches for review/reset.
-func (s *stateStore) updateEntryVal(accountID string, payload map[string]any, now int64) error {
+func (s *stateStore) updateEntryVal(accountID string, payload map[string]any, now int64, dispatch ...any) error {
+	requestClient, api := dispatchParams(dispatch)
 	entryKey := asString(payload["entryKey"])
 	update := payload["update"]
 	if entryKey == "" {
@@ -793,7 +794,7 @@ func (s *stateStore) updateEntryVal(accountID string, payload map[string]any, no
 			return nil
 		}
 	}
-	return s.envUpdate(accountID, actionUpdateEntryVal, payload, now, func(env map[string]any) {
+	return s.envUpdate(accountID, actionUpdateEntryVal, payload, now, requestClient, api, func(env map[string]any) {
 		asMap(env["variables"])[entryKey] = update
 	})
 }
@@ -819,11 +820,25 @@ func (s *stateStore) pendingInheritingEnvironmentIDs(accountID, envParentID, env
 	return out
 }
 
+// dispatchParams accepts the optional (requestClient, api) pair threaded from
+// the action dispatcher. Tests call the action helpers without it.
+func dispatchParams(dispatch []any) (any, apiPoster) {
+	var client any
+	var api apiPoster
+	if len(dispatch) > 0 {
+		client = dispatch[0]
+	}
+	if len(dispatch) > 1 {
+		api, _ = dispatch[1].(apiPoster)
+	}
+	return client, api
+}
+
 // envUpdate is the envUpdateAction pipeline (lib/envs/updates.ts:26): apply
 // updateFn to the pending env's variables, recompute inherits, diff, drop
 // overwritten pending edits, re-diff, and queue {diffs, reverse}. Shared by
 // UPDATE_ENTRY_VAL and CREATE/UPDATE/REMOVE_ENTRY (handlers/envs.ts:60-83).
-func (s *stateStore) envUpdate(accountID, actionType string, payload map[string]any, now int64, update func(env map[string]any)) error {
+func (s *stateStore) envUpdate(accountID, actionType string, payload map[string]any, now int64, requestClient any, api apiPoster, update func(env map[string]any)) error {
 	acct := s.ensureAccount(accountID)
 	if acct == nil {
 		return errors.New("account state missing")
@@ -836,6 +851,22 @@ func (s *stateStore) envUpdate(accountID, actionType string, payload map[string]
 	if envParentID == "" {
 		if env := asMap(s.graph(accountID)[envID]); env != nil {
 			envParentID = asString(env["envParentId"])
+		}
+	}
+
+	// A keys-only fetch leaves {key, env:{}}; diffs built against that would be
+	// "add" where TS (with the env fetched) produces "replace". Backfill first.
+	if api != nil {
+		if env := asMap(s.graph(accountID)[envID]); env != nil && asString(env["type"]) == "environment" {
+			entry := s.envEntry(accountID, envComposite(envID, "env"))
+			if entry == nil || len(asMap(entry["env"])) == 0 {
+				if _, err := s.fetchEnvs(accountID, map[string]any{
+					"byEnvParentId": map[string]any{envParentID: map[string]any{"envs": true}},
+					"forceFull":     true,
+				}, requestClient, api); err != nil {
+					return err
+				}
+			}
 		}
 	}
 

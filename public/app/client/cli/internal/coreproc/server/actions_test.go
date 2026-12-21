@@ -479,6 +479,33 @@ func TestFetchEnvsForcesFullWhenLocalEnvsMissing(t *testing.T) {
 	}
 }
 
+// A keys-only fetch leaves the env empty; the pending diff must be computed
+// against the fetched base, or TS/Go changesets disagree (add vs replace).
+func TestUpdateEntryValFetchesBeforePendingDiff(t *testing.T) {
+	f := newTestFixture(t)
+	acct := f.store.ensureAccount(testUserID)
+	acct["graph"] = f.graph
+	acct["trustedRoot"] = f.trusted
+	acct["signedTrustedRoot"] = f.signedRoot
+	if asMap(acct["envs"]) != nil {
+		delete(asMap(acct["envs"]), envComposite(testEnvID, "env"))
+	}
+	if err := f.store.updateEntryVal(testUserID, map[string]any{
+		"envParentId": testAppID, "environmentId": testEnvID, "entryKey": "FOO",
+		"update": map[string]any{"val": "two"},
+	}, 1, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	pending := f.store.pendingEnvUpdates(testUserID)
+	if len(pending) != 1 {
+		t.Fatalf("pending = %v", pending)
+	}
+	diffs := asSlice(asMap(asMap(pending[0])["payload"])["diffs"])
+	if len(diffs) != 1 || asString(asMap(diffs[0])["op"]) != "replace" {
+		t.Fatalf("pending diff = %v, want replace", diffs)
+	}
+}
+
 func TestUpdateEntryValAndCommitSubset(t *testing.T) {
 	f := newTestFixture(t)
 	if _, err := f.store.refreshSession(testUserID, map[string]any{"omitGraphUpdatedAt": true}, nil, f.api); err != nil {
@@ -502,6 +529,7 @@ func TestUpdateEntryValAndCommitSubset(t *testing.T) {
 	}, now); err != nil {
 		t.Fatal(err)
 	}
+	t.Logf("calls=%v entry=%v", f.api.calls, f.store.envEntry(testUserID, envComposite(testEnvID, "env")))
 	pending := f.store.pendingEnvUpdates(testUserID)
 	if len(pending) != 1 {
 		t.Fatalf("pending updates = %d, want 1", len(pending))

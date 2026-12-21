@@ -673,7 +673,7 @@ func (s *stateStore) importOrg(accountID, clientID string, payload map[string]an
 			}
 			if err := s.importEnvironment(accountID, map[string]any{
 				"envParentId": envParentID, "environmentId": mappedEnvID, "parsed": parsed,
-			}, nowMillis()); err != nil {
+			}, nowMillis(), client, api); err != nil {
 				return fail(err)
 			}
 			pendingOrder = append(pendingOrder, mappedEnvID)
