@@ -124,7 +124,87 @@ func mergeInitBlobs(dst, src map[string]any) {
 	}
 }
 
+// commitEnvs retries a client commit after an outdated graph by rebuilding
+// the envelope from refreshed state, like the TS root-action re-dispatch.
 func (s *stateStore) commitEnvs(accountID string, payload map[string]any, requestClient any, api apiPoster) error {
+	err := s.commitEnvsAttempt(accountID, payload, requestClient, api, true)
+	if err == nil || !isOutdatedGraphError(err) {
+		return err
+	}
+	if refreshErr := s.refreshAfterOutdatedGraph(accountID, "envkey/api/UPDATE_ENVS", nil, requestClient, api); refreshErr != nil {
+		return err
+	}
+	envIDs := s.pendingEnvironmentIDs(accountID)
+	for _, raw := range asSlice(payload["pendingEnvironmentIds"]) {
+		if id := asString(raw); id != "" {
+			envIDs = append(envIDs, id)
+		}
+	}
+	byParent := map[string]any{}
+	for _, id := range envIDs {
+		if env := asMap(s.graph(accountID)[id]); env != nil {
+			byParent[asString(env["envParentId"])] = map[string]any{"envs": true, "changesets": true}
+		}
+	}
+	if len(byParent) > 0 {
+		if _, fetchErr := s.fetchEnvs(accountID, map[string]any{
+			"byEnvParentId": byParent,
+			"forceFull":     true,
+		}, requestClient, api); fetchErr != nil {
+			return err
+		}
+	}
+	if s.hasPendingConflicts(accountID, envIDs) {
+		return err
+	}
+	return s.commitEnvsAttempt(accountID, payload, requestClient, api, false)
+}
+
+func (s *stateStore) hasPendingConflicts(accountID string, envIDs []string) bool {
+	updates := s.pendingEnvUpdates(accountID)
+	for _, envID := range envIDs {
+		pending := pendingForEnvironment(updates, envID)
+		if len(pending) == 0 {
+			continue
+		}
+		base, err := s.envBase(accountID, envID)
+		if err != nil {
+			return true
+		}
+		variables := asMap(base["variables"])
+		for _, raw := range pending {
+			action := asMap(raw)
+			for _, opRaw := range asSlice(asMap(action["payload"])["reverse"]) {
+				op := asMap(opRaw)
+				path := asString(op["path"])
+				if !strings.HasPrefix(path, "/variables/") {
+					continue
+				}
+				parts := strings.Split(strings.TrimPrefix(path, "/variables/"), "/")
+				key := parts[0]
+				var current any
+				if cell := asMap(variables[key]); cell != nil {
+					current = cell
+					for _, field := range parts[1:] {
+						current = asMap(current)[field]
+					}
+				}
+				if asString(op["op"]) == "remove" {
+					if current != nil {
+						return true
+					}
+					continue
+				}
+				if !jsonEqual(current, op["value"]) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func (s *stateStore) commitEnvsAttempt(accountID string, payload map[string]any, requestClient any, api apiPoster, noRetry bool) error {
 	acct := s.ensureAccount(accountID)
 	if acct == nil {
 		return errors.New("Authentication and decrypted privkey required")
@@ -597,7 +677,7 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 
 	apiRes, err := postAPI(api, s, accountID, "envkey/api/UPDATE_ENVS",
 		apiPayload,
-		requestClient, []string{"orgAction", "updateEnvsAction"}, s.graphUpdatedAt(accountID), nil)
+		requestClient, []string{"orgAction", "updateEnvsAction"}, s.graphUpdatedAt(accountID), nil, noRetry)
 	if err != nil {
 		return err
 	}

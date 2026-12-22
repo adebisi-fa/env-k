@@ -163,3 +163,13 @@ that returned nothing (`envs.go:420-428`), so later fetches no-op.
 Still open from this audit: outdated-graph conflict gate with action rebuild,
 `processRevocationRequestsIfNeeded`, and FETCH_ENVS clear-before-merge for
 deleted environments.
+
+## Status: commit outdated-graph retry landed
+
+`COMMIT_ENVS` no longer re-posts stale ciphertext. On `client graph outdated`
+it refreshes the session, refetches the pending parents' envs and changesets,
+checks pending conflicts against the refreshed base, and rebuilds the envelope
+for one retry. Direct API `UPDATE_ENVS` calls keep the call-boundary retry used
+by TS when there is no root client action.
+
+Still open: `processRevocationRequestsIfNeeded` and safe clear-before-merge.

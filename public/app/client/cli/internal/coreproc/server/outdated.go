@@ -29,10 +29,10 @@ func isOutdatedGraphError(err error) bool {
 // earlier successful steps of a multi-call handler.
 func postAPI(api apiPoster, store *stateStore, accountID, actionType string,
 	payload any, client any, loggableTypes []string, graphUpdatedAt any,
-	extraMeta map[string]any) (map[string]any, error) {
+	extraMeta map[string]any, noRetry ...bool) (map[string]any, error) {
 	res, err := api.postAPIAction(store, accountID, actionType, payload, client,
 		loggableTypes, graphUpdatedAt, extraMeta)
-	if err == nil || !isOutdatedGraphError(err) {
+	if err == nil || !isOutdatedGraphError(err) || (len(noRetry) > 0 && noRetry[0]) {
 		return res, err
 	}
 	if refreshErr := store.refreshAfterOutdatedGraph(accountID, actionType, payload, client, api); refreshErr != nil {

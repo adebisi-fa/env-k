@@ -506,6 +506,48 @@ func TestUpdateEntryValFetchesBeforePendingDiff(t *testing.T) {
 	}
 }
 
+// A client commit that hits an outdated graph must rebuild the envelope from
+// refreshed state instead of re-posting stale ciphertext.
+func TestCommitRetriesOutdatedGraphWithRebuiltPayload(t *testing.T) {
+	f := loadedEnvFixture(t)
+	oldJitter := outdatedGraphRefreshMaxJitterMs
+	outdatedGraphRefreshMaxJitterMs = 0
+	defer func() { outdatedGraphRefreshMaxJitterMs = oldJitter }()
+	asMap(asMap(f.store.accountState(testUserID)["graph"])[testOrgID])["upgradedCrypto-2.1.0"] = true
+	f.session["graphUpdatedAt"] = int64(777)
+	if f.api.outdatedOnce == nil {
+		f.api.outdatedOnce = map[string]bool{}
+	}
+	f.api.outdatedOnce["envkey/api/UPDATE_ENVS"] = true
+	f.api.perAction = map[string]map[string]any{
+		"envkey/api/UPDATE_ENVS": {"graphUpdatedAt": json.Number("300"), "diffs": []any{}},
+	}
+
+	if err := f.store.updateEntryVal(testUserID, map[string]any{
+		"envParentId": testAppID, "environmentId": testEnvID, "entryKey": "FOO",
+		"update": map[string]any{"val": "two"},
+	}, 1, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.commitEnvs(testUserID, map[string]any{
+		"pendingEnvironmentIds": []any{testEnvID},
+	}, nil, f.api); err != nil {
+		t.Fatalf("commit did not recover from outdated graph: %v", err)
+	}
+	updates := 0
+	for _, call := range f.api.calls {
+		if call == "envkey/api/UPDATE_ENVS" {
+			updates++
+		}
+	}
+	if updates != 2 {
+		t.Fatalf("UPDATE_ENVS calls = %d, want failed + rebuilt retry: %v", updates, f.api.calls)
+	}
+	if len(asMap(f.api.lastPayload["blobs"])) == 0 {
+		t.Fatalf("retry posted an empty envelope: %v", f.api.lastPayload)
+	}
+}
+
 func TestUpdateEntryValAndCommitSubset(t *testing.T) {
 	f := newTestFixture(t)
 	if _, err := f.store.refreshSession(testUserID, map[string]any{"omitGraphUpdatedAt": true}, nil, f.api); err != nil {
