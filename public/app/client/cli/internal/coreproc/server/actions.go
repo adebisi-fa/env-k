@@ -94,6 +94,7 @@ var recordedActionSubset = map[string]actionSpec{
 	"envkey/api/UPDATE_APP_SETTINGS":                        {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/UPDATE_BLOCK_SETTINGS":                      {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/UPDATE_ENVIRONMENT_SETTINGS":                {kind: actionAsync, loggableType: "orgAction", graphAction: true},
+	"envkey/api/REVOKE_TRUSTED_PUBKEYS":                     {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/UPDATE_ENVS":                                {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/UPDATE_LICENSE":                             {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/UPDATE_ORG_SAML_SETTINGS":                   {kind: actionAsync, loggableType: "orgAction", graphAction: true},
@@ -179,6 +180,7 @@ var recordedActionSubset = map[string]actionSpec{
 	"envkey/client/CREATE_SERVER":                {kind: actionAsync},
 	"envkey/client/CREATE_LOCAL_KEY":             {kind: actionAsync},
 	"envkey/client/GENERATE_KEY":                 {kind: actionAsync},
+	"envkey/client/PROCESS_REVOCATION_REQUESTS":  {kind: actionAsync},
 	"envkey/client/INVITE_USERS":                 {kind: actionAsync},
 	"envkey/client/APPROVE_DEVICES":              {kind: actionAsync},
 	"envkey/client/CREATE_RECOVERY_KEY":          {kind: actionAsync},
@@ -533,6 +535,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	case actionGenerateKey:
 		successPayload, actionErr = store.generateKey(accountID, clientID, payload, client, s.api, now)
 		resultAction = successAction(actionType, action, successPayload)
+	case actionProcessRevocationRequests:
+		successPayload, actionErr = store.processRevocationRequests(accountID, clientID, payload, client, s.api)
+		resultAction = successAction(actionType, action, successPayload)
 	case actionInviteUsers:
 		successPayload, actionErr = store.bulkInvites(accountID, clientID, asSlice(payloadAny), client, s.api)
 		resultAction = successAction(actionType, action, successPayload)
@@ -659,9 +664,15 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if actionErr == nil && spec.graphAction && actionType != "envkey/api/REENCRYPT_ENVS" {
-				if ids := store.environmentsQueuedForReencryption(targetAccountID); len(ids) > 0 {
+				ids := store.environmentsQueuedForReencryption(targetAccountID)
+				if len(ids) > 0 {
 					if _, err := store.reencryptEnvs(targetAccountID, clientID,
 						map[string]any{"environmentIds": toAnyStrings(ids)}, client, s.api); err != nil {
+						actionErr = err
+					}
+				} else if actionType != actionRevokeTrustedPubkeys && actionType != actionProcessRevocationRequests &&
+					store.hasPubkeyRevocationRequests(targetAccountID) {
+					if _, err := store.processRevocationRequests(targetAccountID, clientID, nil, client, s.api); err != nil {
 						actionErr = err
 					}
 				}

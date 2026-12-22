@@ -548,6 +548,40 @@ func TestCommitRetriesOutdatedGraphWithRebuiltPayload(t *testing.T) {
 	}
 }
 
+// Parts the server omits for an env it returns must not survive the merge.
+func TestFetchEnvsClearsOmittedParts(t *testing.T) {
+	f := newTestFixture(t)
+	if _, err := f.store.refreshSession(testUserID, map[string]any{"omitGraphUpdatedAt": true}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	acct := f.store.accountState(testUserID)
+	asMap(acct["envs"])[envComposite(testEnvID, "meta")] = map[string]any{
+		"key": "old", "env": map[string]any{"variables": map[string]any{}},
+	}
+	fetchCopy, err := deepCopyJSON(f.api.fetch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fetch := asMap(fetchCopy)
+	envs := asMap(fetch["envs"])
+	delete(asMap(envs["keys"]), envComposite(testEnvID, "meta"))
+	delete(asMap(envs["blobs"]), envComposite(testEnvID, "meta"))
+	f.api.fetch = fetch
+
+	if _, err := f.store.fetchEnvs(testUserID, map[string]any{
+		"byEnvParentId": map[string]any{testAppID: map[string]any{"envs": true}},
+		"forceFull":     true,
+	}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	if asMap(acct["envs"])[envComposite(testEnvID, "meta")] != nil {
+		t.Fatal("omitted env part survived the fetch merge")
+	}
+	if asMap(acct["envs"])[envComposite(testEnvID, "env")] == nil {
+		t.Fatal("returned env part was not merged")
+	}
+}
+
 func TestUpdateEntryValAndCommitSubset(t *testing.T) {
 	f := newTestFixture(t)
 	if _, err := f.store.refreshSession(testUserID, map[string]any{"omitGraphUpdatedAt": true}, nil, f.api); err != nil {

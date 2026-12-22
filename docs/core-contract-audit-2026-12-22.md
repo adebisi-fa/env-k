@@ -173,3 +173,16 @@ for one retry. Direct API `UPDATE_ENVS` calls keep the call-boundary retry used
 by TS when there is no root client action.
 
 Still open: `processRevocationRequestsIfNeeded` and safe clear-before-merge.
+
+## Status: revocation requests and fetch clearing landed
+
+- `PROCESS_REVOCATION_REQUESTS` now exists as a client action. It maps
+  `pubkeyRevocationRequest` rows to targets, signs every keyable under each
+  revoked key, re-anchors `trustedRoot` and signs it for root replacement, and
+  posts `REVOKE_TRUSTED_PUBKEYS` through the graph proxy.
+- After a successful graph action with no queued rotation, revocation requests
+  are processed automatically.
+- `FETCH_ENVS` clears every cached part of an environment the response returns
+  before merging, so parts omitted by the server (revoked meta/inherits) do not
+  survive. Environments absent from a partial/keys-only response keep their
+  cache.

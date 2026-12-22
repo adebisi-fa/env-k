@@ -404,6 +404,37 @@ func (s *stateStore) applyFetchedEnvs(accountID string, rootPayload map[string]a
 		envsFetchedAt = map[string]any{}
 		acct["envsFetchedAt"] = envsFetchedAt
 	}
+	// Clear every cached part of an environment that the response returns, so
+	// parts omitted by the server (revoked/removed) do not survive. Envs absent
+	// from a partial/keys-only response keep their cache.
+	returnedByEnv := map[string]bool{}
+	for composite := range decryptedEnvs {
+		envID, _ := compositeEnvPart(composite)
+		returnedByEnv[envID] = true
+	}
+	for parentID, raw := range asMap(rootPayload["byEnvParentId"]) {
+		if !truthy(asMap(raw)["envs"]) {
+			continue
+		}
+		if fetched, ok := numberInt(envsFetchedAt[parentID]); !forceFull && ok && !(ts > fetched) {
+			continue
+		}
+		for composite := range envs {
+			envID, _ := compositeEnvPart(composite)
+			if !returnedByEnv[envID] {
+				continue
+			}
+			envParentID := envID
+			if env := asMap(graph[envID]); env != nil {
+				envParentID = asString(env["envParentId"])
+			} else {
+				envParentID = strings.SplitN(envID, "|", 2)[0]
+			}
+			if envParentID == parentID {
+				delete(envs, composite)
+			}
+		}
+	}
 	for composite, val := range decryptedEnvs {
 		envID, _ := compositeEnvPart(composite)
 		envParentID := envID
