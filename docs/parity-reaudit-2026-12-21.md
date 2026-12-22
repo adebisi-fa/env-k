@@ -140,8 +140,14 @@ Resolved 2026-12-22 for the six core rows:
 - `importCliUsers`: `TestImportOrgHonorsImportCliUsersFalse` and the true-path test run `importOrg`.
 - Default environment-role settings: `TestImportOrgAppliesDefaultEnvironmentRoleSettings` runs `importOrg`.
 
-Still weak: strict positional args and the `envs show --keys` alias. Remaining
-core rows are code-complete; these two are CLI test debt, not behaviour gaps.
+Resolved 2026-12-22 for the two remaining CLI rows:
+
+- Strict positional args: `TestStrictLeafPositionalArgs` now asserts Cobra's
+  `unknown command "extra"` rejection, not just a non-zero exit.
+- `envs show --keys`: `TestEnvsShowKeysAliasFiltersLikeVars` runs the command
+  through a fake core and proves `--keys FOO` filters exactly like `--vars FOO`.
+
+No named test-oracle debt remains in this audit.
 
 ## Commit redistributed every env key (found by the core-contract harness)
 

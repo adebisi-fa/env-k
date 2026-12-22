@@ -25,6 +25,11 @@ func TestStrictLeafPositionalArgs(t *testing.T) {
 		if code := Run(Options{Out: &out, Err: &errOut}, args); code == 0 {
 			t.Fatalf("%v accepted extra positional arguments", args)
 		}
+		// The failure must be Cobra's strict positional rejection, not an
+		// unrelated auth/core error later in the command.
+		if !strings.Contains(errOut.String(), `unknown command "extra"`) {
+			t.Fatalf("%v rejected for the wrong reason: %q", args, errOut.String())
+		}
 	}
 }
 

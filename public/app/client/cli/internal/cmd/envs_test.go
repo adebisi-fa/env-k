@@ -118,3 +118,52 @@ func TestEnvsShowLocalOverride(t *testing.T) {
 		t.Fatalf("locals environment missing: %v", envs)
 	}
 }
+
+// --keys is a true alias for --vars: both must produce the same filtered
+// table, and an unfiltered show must still display the other variable.
+func TestEnvsShowKeysAliasFiltersLikeVars(t *testing.T) {
+	state := signedInState()
+	graph := state["graph"].(map[string]any)
+	graph["er1"] = map[string]any{
+		"type": "environmentRole", "id": "er1", "name": "Development",
+		"settings": map[string]any{"autoCommit": false},
+	}
+	graph["e1"] = map[string]any{
+		"type": "environment", "id": "e1", "envParentId": "a1",
+		"environmentRoleId": "er1", "settings": map[string]any{"autoCommit": false},
+	}
+	state["envs"] = map[string]any{
+		"e1||env": map[string]any{"env": map[string]any{
+			"FOO": map[string]any{"val": "foo"},
+			"BAR": map[string]any{"val": "bar"},
+		}},
+	}
+	srv := fakeCore(t, state)
+	cfg := tempConfig(t)
+
+	all, stderr, code := runWithFakeCore(t, srv.URL, cfg, "envs", "show", "parity-app")
+	if code != 0 || stderr != "" {
+		t.Fatalf("unfiltered exit = %d stderr %q (stdout %q)", code, stderr, all)
+	}
+	if !strings.Contains(all, "BAR") {
+		t.Fatalf("fixture output missing BAR:\n%s", all)
+	}
+
+	keys, stderr, code := runWithFakeCore(t, srv.URL, cfg, "envs", "show", "parity-app", "--keys", "FOO")
+	if code != 0 || stderr != "" {
+		t.Fatalf("--keys exit = %d stderr %q (stdout %q)", code, stderr, keys)
+	}
+	vars, stderr, code := runWithFakeCore(t, srv.URL, cfg, "envs", "show", "parity-app", "--vars", "FOO")
+	if code != 0 || stderr != "" {
+		t.Fatalf("--vars exit = %d stderr %q (stdout %q)", code, stderr, vars)
+	}
+	if keys != vars {
+		t.Fatalf("--keys output differs from --vars:\nkeys:\n%s\nvars:\n%s", keys, vars)
+	}
+	if strings.Contains(keys, "BAR") {
+		t.Fatalf("--keys FOO leaked BAR:\n%s", keys)
+	}
+	if !strings.Contains(keys, "FOO") {
+		t.Fatalf("--keys FOO dropped FOO:\n%s", keys)
+	}
+}
