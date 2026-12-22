@@ -297,3 +297,10 @@ need a second core/device session.
 
 `blockEnv` resolution now matches the app environment's role, so graph
 iteration order cannot select a different focused environment between cores.
+
+## CI fix: Go core config dir
+
+GitHub runners set `XDG_CONFIG_HOME`. The Go core preferred it over
+`HOME/.config`, so it generated a different device key and rejected the
+harness WebSocket token with 401. `run.sh` now pins `XDG_CONFIG_HOME` to the
+copied sandbox home for the Go core.

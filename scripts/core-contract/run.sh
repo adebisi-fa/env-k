@@ -250,7 +250,10 @@ run_go() {
   rm -rf "$STATE/go-home"
   mkdir -p "$STATE/go-home/.config"
   cp -a "$STATE/ts-config" "$STATE/go-home/.config/envkey"
+  # GitHub runners set XDG_CONFIG_HOME; pin it so the Go core reads the
+  # same copied device key as the harness runner.
   HOME="$STATE/go-home" \
+    XDG_CONFIG_HOME="$STATE/go-home/.config" \
     ENVK_CORE_PROC_MAIN_PORT="$GO_MAIN_PORT" \
     ENVK_CORE_PROC_WS_PORT="$GO_WS_PORT" \
     ENVK_CORE_PROC_STATUS_PORT="$GO_STATUS_PORT" \
