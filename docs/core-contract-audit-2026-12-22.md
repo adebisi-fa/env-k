@@ -225,3 +225,10 @@ state, since created/deleted env ids are generated per core.
 - The harness now aligns blobs that only one side can decrypt (key absent from
   final state) and unions their opaque paths, so decrypt-coverage gaps do not
   masquerade as payload differences.
+
+## Status: v1 invite tokens landed
+
+During a v1 upgrade, generated invites are captured into
+`v1UpgradeInviteTokensById` keyed by the v1 import id with `identityHash` and
+`encryptionKey`. `/v1-upgrade-status` now returns them once on `finished` and
+clears them, matching TS. Test: `TestCaptureV1InviteTokens`.

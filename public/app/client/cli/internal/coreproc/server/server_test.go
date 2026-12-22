@@ -194,6 +194,23 @@ func TestV1UpgradeStatusLifecycle(t *testing.T) {
 	}
 }
 
+func TestCaptureV1InviteTokens(t *testing.T) {
+	f := newTestFixture(t)
+	f.store.ensureClient("c1")["generatedInvites"] = []any{
+		map[string]any{
+			"user":          map[string]any{"importId": "imp-1"},
+			"identityHash":  "hash-1",
+			"encryptionKey": "key-1",
+		},
+	}
+	f.store.captureV1InviteTokens("c1")
+	tokens := asMap(f.store.proc["v1UpgradeInviteTokensById"])
+	entry := asMap(tokens["imp-1"])
+	if asString(entry["identityHash"]) != "hash-1" || asString(entry["encryptionKey"]) != "key-1" {
+		t.Fatalf("tokens = %v", tokens)
+	}
+}
+
 func TestStatusPortEndpoints(t *testing.T) {
 	srv, _ := startTestServer(t)
 	base := "http://" + srv.StatusAddr()

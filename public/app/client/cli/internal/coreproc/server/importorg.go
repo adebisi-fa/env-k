@@ -711,6 +711,7 @@ func (s *stateStore) importOrg(accountID, clientID string, payload map[string]an
 	}
 	if isV1Upgrade {
 		s.proc["v1UpgradeStatus"] = "finished"
+		s.captureV1InviteTokens(clientID)
 		s.clientSlice(clientID)["generatedEnvkeys"] = map[string]any{}
 	}
 	acct["importOrgServerErrors"] = serverErrors
@@ -720,6 +721,30 @@ func (s *stateStore) importOrg(accountID, clientID string, payload map[string]an
 		"importOrgServerErrors":   serverErrors,
 		"importOrgLocalKeyErrors": localKeyErrors,
 	}, nil
+}
+
+// captureV1InviteTokens mirrors the TS main-process v1 upgrade message: the
+// route returns {id, identityHash, encryptionKey} keyed by the v1 import id.
+func (s *stateStore) captureV1InviteTokens(clientID string) {
+	tokens := map[string]any{}
+	for _, raw := range asSlice(s.clientSlice(clientID)["generatedInvites"]) {
+		entry := asMap(raw)
+		user := asMap(entry["user"])
+		importID := asString(user["importId"])
+		if importID == "" {
+			continue
+		}
+		tokens[importID] = map[string]any{
+			"id":            importID,
+			"identityHash":  asString(entry["identityHash"]),
+			"encryptionKey": asString(entry["encryptionKey"]),
+		}
+	}
+	if len(tokens) > 0 {
+		s.proc["v1UpgradeInviteTokensById"] = tokens
+	} else {
+		delete(s.proc, "v1UpgradeInviteTokensById")
+	}
 }
 
 func itoa(value int) string {
