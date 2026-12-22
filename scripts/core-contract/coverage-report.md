@@ -1,6 +1,6 @@
 # Core contract inventory
 
-Generated from 61 TS and 61 Go files.
+Generated from 61 TS and 62 Go files.
 
 | Action | Source | Status | Reason |
 | --- | --- | --- | --- |
@@ -133,7 +133,7 @@ Generated from 61 TS and 61 Go files.
 | `envkey/api/REVOKE_DEVICE_GRANT` | ts | implemented |  |
 | `envkey/api/REVOKE_INVITE` | ts | implemented |  |
 | `envkey/api/REVOKE_KEY` | ts | implemented |  |
-| `envkey/api/REVOKE_TRUSTED_PUBKEYS` | ts | excluded | not dispatched by this core; classified for the contract inventory |
+| `envkey/api/REVOKE_TRUSTED_PUBKEYS` | ts | implemented | not dispatched by this core; classified for the contract inventory |
 | `envkey/api/SAML_ACS_CALLBACK` | ts | excluded | SAML/SSO surface is enterprise/cloud only |
 | `envkey/api/SELF_HOSTED_RESYNC_FAILOVER` | ts | implemented |  |
 | `envkey/api/SET_APP_ALLOWED_IPS` | ts | implemented |  |
@@ -225,7 +225,7 @@ Generated from 61 TS and 61 Go files.
 | `envkey/client/NETWORK_REACHABLE` | ts | excluded | internal network status reducer |
 | `envkey/client/NETWORK_UNREACHABLE` | ts | excluded | internal network status reducer |
 | `envkey/client/OPEN_URL` | ts | implemented |  |
-| `envkey/client/PROCESS_REVOCATION_REQUESTS` | ts | excluded | internal trust reducer, covered through graph actions |
+| `envkey/client/PROCESS_REVOCATION_REQUESTS` | ts | implemented | internal trust reducer, covered through graph actions |
 | `envkey/client/PROCESS_ROOT_PUBKEY_REPLACEMENTS` | ts | excluded | internal trust reducer, covered through graph actions |
 | `envkey/client/QUEUE_REFRESH_SESSION` | ts | excluded | internal UI scheduler action |
 | `envkey/client/RBAC_CREATE_ENVIRONMENT_ROLE` | ts | implemented |  |
