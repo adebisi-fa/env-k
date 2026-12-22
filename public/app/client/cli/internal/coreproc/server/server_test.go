@@ -494,8 +494,8 @@ func TestShouldPushFinalDiffs(t *testing.T) {
 		client string
 		want   bool
 	}{
-		{"envkey/client/COMMIT_ENVS", "app", false},
-		{"envkey/client/FETCH_ENVS", "app", false},
+		{"envkey/client/COMMIT_ENVS", "app", true},
+		{"envkey/client/FETCH_ENVS", "app", true},
 		{"envkey/client/REFRESH_SESSION", "app", false},
 		{"envkey/client/SET_UI_LAST_SELECTED_URL", "app", false},
 		{"envkey/client/COMMIT_ENVS", "cli", true},
@@ -504,7 +504,7 @@ func TestShouldPushFinalDiffs(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.action+"|"+tc.client, func(t *testing.T) {
-			if got := shouldPushFinalDiffs(tc.client); got != tc.want {
+			if got := shouldPushFinalDiffs(tc.client, recordedActionSubset[tc.action]); got != tc.want {
 				t.Fatalf("shouldPushFinalDiffs(%q) = %v, want %v", tc.client, got, tc.want)
 			}
 		})

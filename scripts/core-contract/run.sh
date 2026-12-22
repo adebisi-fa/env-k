@@ -221,7 +221,8 @@ run_ts() {
   docker exec "$TS_CONTAINER" node /contract/runner.js \
     --core-url http://127.0.0.1:19047 --auth ua --home /sandbox \
     --out /out/ts-transcript.json --state-out /out/ts-state.json \
-    --fetch-helper /contract-fetch "${ts_scenario_args[@]}" | tee "$OUT/ts-run.log"
+    --fetch-helper /contract-fetch --ws-url ws://127.0.0.1:19048 \
+    "${ts_scenario_args[@]}" | tee "$OUT/ts-run.log"
   record_collect "$STATE/ts-requests.log"
   docker exec nginx-https-local sh -c ': > /var/log/nginx/contract-record.log'
 }
@@ -259,7 +260,8 @@ run_go() {
   docker exec nginx-https-local sh -c ': > /var/log/nginx/contract-record.log'
   NODE_EXTRA_CA_CERTS="$CA_FILE" node "$HERE/runner.js" --core-url "http://127.0.0.1:$GO_MAIN_PORT" --auth ua \
     --home "$STATE/go-home" --out "$OUT/go-transcript.json" --state-out "$OUT/go-state.json" \
-    --fetch-helper "$STATE/fetch-oracle" "${scenario_args[@]}" | tee "$OUT/go-run.log"
+    --fetch-helper "$STATE/fetch-oracle" --ws-url "ws://127.0.0.1:$GO_WS_PORT" \
+    "${scenario_args[@]}" | tee "$OUT/go-run.log"
   record_collect "$STATE/go-requests.log"
   kill "$(cat "$STATE/go.pid")" >/dev/null 2>&1 || true
   rm -f "$STATE/go.pid"

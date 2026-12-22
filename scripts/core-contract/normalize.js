@@ -63,6 +63,19 @@ const normalize = (value, aliases, parentKey = "") => {
       });
     };
     for (const key of Object.keys(value).sort()) {
+      if (key === "ws" && Array.isArray(value.ws)) {
+        // Progress frames are documented as not emitted by Go.
+        out.ws = value.ws
+          .filter(
+            (frame) =>
+              !["envActionStatus", "importStatus"].includes(frame?.type) &&
+              // Org-socket notifications are timing-dependent background
+              // refreshes; the lock broadcast (no accountId) is compared.
+              !(frame?.type === "update" && frame.accountId)
+          )
+          .map((frame) => normalize(frame, aliases, key));
+        continue;
+      }
       if (key === "state" && parentKey === "scenarios") {
         // Compare resolved env values, not generated graph objects or
         // per-core symmetric keys. This is the state contract.

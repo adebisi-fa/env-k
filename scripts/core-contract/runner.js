@@ -4,6 +4,7 @@
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
+const WebSocket = require("ws");
 const { authHeaders } = require("./lib/auth");
 
 const args = process.argv.slice(2);
@@ -23,6 +24,7 @@ if (has("help")) {
   --out FILE          transcript destination
   --state-out FILE    optional raw /state snapshot destination
   --fetch-helper FILE contract-fetch binary (shared parser)
+  --ws-url URL        optional core WebSocket push channel
   --client-id ID      default core-contract
   --list              print scenario names and exit`);
   process.exit(0);
@@ -35,6 +37,7 @@ const clientId = opt("client-id", "core-contract");
 const out = opt("out", path.join(process.cwd(), "transcript.json"));
 const stateOut = opt("state-out", "");
 const fetchHelper = opt("fetch-helper", path.join(__dirname, ".state", "fetch-oracle"));
+const wsUrl = opt("ws-url", "");
 const scenarioPaths = [];
 for (let i = 0; i < args.length; i++) {
   if (args[i] === "--scenario" && args[i + 1]) scenarioPaths.push(args[i + 1]);
@@ -301,6 +304,24 @@ const main = async () => {
     return;
   }
 
+  const wsFrames = [];
+  let socket = null;
+  if (wsUrl) {
+    socket = new WebSocket(wsUrl, { headers: authHeaders(home, authMode) });
+    await new Promise((resolve, reject) => {
+      socket.once("open", resolve);
+      socket.once("error", reject);
+    });
+    socket.on("message", (data) => {
+      const raw = data.toString();
+      try {
+        wsFrames.push(JSON.parse(raw));
+      } catch (err) {
+        wsFrames.push({ raw });
+      }
+    });
+  }
+
   const transcripts = [];
   for (const scenario of scenarios) {
     let state = await getState();
@@ -394,6 +415,10 @@ const main = async () => {
     fs.mkdirSync(path.dirname(path.resolve(stateOut)), { recursive: true });
     fs.writeFileSync(stateOut, JSON.stringify(last, null, 2) + "\n");
   }
+  if (socket) {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    socket.close();
+  }
   fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
   fs.writeFileSync(
     out,
@@ -401,6 +426,7 @@ const main = async () => {
       {
         core: { url: coreUrl, auth: authMode },
         scenarios: transcripts,
+        ws: wsFrames,
         ok: transcripts.every((t) => t.ok),
       },
       null,

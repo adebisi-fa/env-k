@@ -45,7 +45,7 @@ var recordedActionSubset = map[string]actionSpec{
 	actionUpdateEntryVal:     {kind: actionClient},
 	actionClearLogs:          {kind: actionClient},
 	actionClearOrphanedBlobs: {kind: actionAsync},
-	actionRefreshSession:     {kind: actionAsync},
+	actionRefreshSession:     {kind: actionClient},
 	actionFetchEnvs:          {kind: actionAsync},
 	actionCommitEnvs:         {kind: actionAsync},
 	actionFetchLogs:          {kind: actionAsync},
@@ -729,7 +729,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	// pre-dispatch "start" patch for async app actions; Go has no separate
 	// start state and must not push the final patch too, because the UI would
 	// then apply the same non-idempotent patch (e.g. `/add /-`) twice.
-	if shouldPushFinalDiffs(asString(client["clientName"])) {
+	if shouldPushFinalDiffs(asString(client["clientName"]), spec) {
 		wsMsg = map[string]any{"type": wsTypeDiffs, "diffs": diffs}
 	}
 	// server.ts: queuePersistState(updatedProcState) on every successful
@@ -743,8 +743,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 // CLI/v1 actions are pushed (server.ts shouldSendSocketUpdate's CLI branch);
 // the acting app client gets its diffs from the HTTP response, so a
 // COMMIT_ENVS/FETCH_ENVS issued by the UI itself is not pushed back to it.
-func shouldPushFinalDiffs(clientName string) bool {
-	return clientName == "cli" || clientName == "v1"
+func shouldPushFinalDiffs(clientName string, spec actionSpec) bool {
+	// server.ts: CLI/v1 clients plus every async client/API action.
+	return clientName == "cli" || clientName == "v1" || spec.kind == actionAsync
 }
 
 // filterActionDiffState mirrors server.ts getDiffs: decrypted env blobs and

@@ -38,11 +38,49 @@ const goFiles = walk(path.join(root, "public/app/client/cli/internal/coreproc"))
 const tsActions = collect(tsFiles);
 const goActions = collect(goFiles);
 
+const routePattern = /app\.(get|post)\(\s*"([^"]+)"/g;
+const tsRoutes = new Set();
+const serverSource = fs.readFileSync(
+  path.join(root, "public/app/client/core_process/src/server.ts"), "utf8");
+for (const match of serverSource.matchAll(routePattern)) {
+  tsRoutes.add(`${match[1].toUpperCase()} ${match[2]}`);
+}
+
+const goRoutes = new Set();
+const goRouteFiles = [
+  path.join(root, "public/app/client/cli/internal/coreproc/server/server.go"),
+];
+for (const file of goRouteFiles) {
+  const text = fs.readFileSync(file, "utf8");
+  const handlePattern = /HandleFunc\("([^"]+)"[^\n]*\.Methods\(http\.Method(Get|Post)\)/g;
+  for (const match of text.matchAll(handlePattern)) {
+    goRoutes.add(`${match[2].toUpperCase()} ${match[1]}`);
+  }
+}
+const missingRoutes = [...tsRoutes].filter((route) => !goRoutes.has(route));
+
+const wsTypes = (files) => {
+  const types = new Set();
+  for (const file of files) {
+    const text = fs.readFileSync(file, "utf8");
+    for (const match of text.matchAll(/type\s*:\s*"(diffs|update|closing|envActionStatus|importStatus)"/g)) {
+      types.add(match[1]);
+    }
+    for (const match of text.matchAll(/wsType\w+\s*=\s*"(diffs|update|closing|envActionStatus|importStatus)"/g)) {
+      types.add(match[1]);
+    }
+  }
+  return types;
+};
+const tsWs = wsTypes(walk(path.join(root, "public/app/client/core_process/src")).filter((f) => f.endsWith(".ts")));
+const goWs = wsTypes(goFiles);
 const coveragePath = path.join(__dirname, "coverage.json");
 const coverage = fs.existsSync(coveragePath)
   ? JSON.parse(fs.readFileSync(coveragePath, "utf8"))
   : { excluded: {} };
 const excluded = coverage.excluded ?? {};
+const wsExcluded = coverage.wsExcluded ?? {};
+const missingWs = [...tsWs].filter((type) => !goWs.has(type) && !wsExcluded[type]);
 
 const rows = [];
 for (const action of [...tsActions].sort()) {
@@ -69,9 +107,30 @@ const markdown = [
   "| --- | --- | --- | --- |",
   ...rows.map((r) => `| \`${r.action}\` | ${r.side} | ${r.status} | ${r.reason} |`),
   "",
+  "| Route | Source | Status |",
+  "| --- | --- | --- |",
+  ...[...tsRoutes].sort().map((route) => `| \`${route}\` | ts | ${goRoutes.has(route) ? "implemented" : "MISSING"} |`),
+  ...[...goRoutes].sort().filter((route) => !tsRoutes.has(route)).map((route) => `| \`${route}\` | go | go-only |`),
+  "",
+  "| WS type | Source | Status | Reason |",
+  "| --- | --- | --- | --- |",
+  ...[...tsWs].sort().map((type) => {
+    const status = goWs.has(type) ? "implemented" : wsExcluded[type] ? "excluded" : "MISSING";
+    const reason = wsExcluded[type] ? ` | ${wsExcluded[type]} |` : " | |";
+    return `| \`${type}\` | ts | ${status}${reason}`;
+  }),
+  ...[...goWs].sort().filter((type) => !tsWs.has(type)).map((type) => `| \`${type}\` | go | go-only | |`),
+  "",
 ];
 fs.writeFileSync(path.join(__dirname, "coverage-report.md"), markdown.join("\n"));
 
 console.log(`actions: ts=${tsActions.size} go=${goActions.size} missing=${missing.length}`);
 for (const row of missing) console.log(`MISSING ${row.action}`);
-process.exit(missing.length === 0 ? 0 : 1);
+console.log(`routes: ts=${tsRoutes.size} go=${goRoutes.size} missing=${missingRoutes.length}`);
+for (const route of missingRoutes) console.log(`MISSING ${route}`);
+console.log(`ws: ts=${tsWs.size} go=${goWs.size} missing=${missingWs.length}`);
+for (const type of missingWs) console.log(`MISSING ws ${type}`);
+for (const [type, reason] of Object.entries(wsExcluded)) {
+  if (tsWs.has(type) && !goWs.has(type)) console.log(`excluded ws ${type}: ${reason}`);
+}
+process.exit(missing.length === 0 && missingRoutes.length === 0 && missingWs.length === 0 ? 0 : 1);

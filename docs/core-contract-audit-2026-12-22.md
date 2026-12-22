@@ -186,3 +186,16 @@ Still open: `processRevocationRequestsIfNeeded` and safe clear-before-merge.
   before merging, so parts omitted by the server (revoked meta/inherits) do not
   survive. Environments absent from a partial/keys-only response keep their
   cache.
+
+## Status: route/WS parity landed
+
+- `/v1-alive` and `/v1-upgrade-status` are served on the main app like TS;
+  upgrade status returns/clears status and gates invite tokens behind the
+  signed 24h authorization.
+- `LOCK_DEVICE` broadcasts a WS update.
+- The harness captures WS frames and compares them, dropping documented
+  progress frames and timing-dependent account-scoped org-socket updates.
+- Socket final-diff pushes now follow TS: CLI/v1 clients and every async
+  client/API action. `REFRESH_SESSION` is classified as a sync client action.
+- Inventory now extracts routes and WS types; missing routes/WS types fail the
+  gate (`routes: ts=6 go=8 missing=0`, `ws: ts=5 go=3 missing=0`).

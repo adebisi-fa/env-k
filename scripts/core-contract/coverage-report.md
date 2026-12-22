@@ -279,3 +279,22 @@ Generated from 61 TS and 62 Go files.
 | `envkey/client/WAIT_FOR_EXTERNAL_AUTH` | ts | excluded | external-auth/SSO surface is enterprise/cloud only |
 | `envkey/client/WAIT_FOR_INVITE_EXTERNAL_AUTH` | ts | excluded | external-auth/SSO surface is enterprise/cloud only |
 | `envkey/client/SET_ACCOUNT_HOST` | go | go-only |  |
+
+| Route | Source | Status |
+| --- | --- | --- |
+| `GET /alive` | ts | implemented |
+| `GET /state` | ts | implemented |
+| `GET /stop` | ts | implemented |
+| `GET /v1-alive` | ts | implemented |
+| `GET /v1-upgrade-status` | ts | implemented |
+| `POST /action` | ts | implemented |
+| `POST /log` | go | go-only |
+| `POST /report-error` | go | go-only |
+
+| WS type | Source | Status | Reason |
+| --- | --- | --- | --- |
+| `closing` | ts | implemented | |
+| `diffs` | ts | implemented | |
+| `envActionStatus` | ts | excluded | progress frame; Go core does not emit it (documented parity note) |
+| `importStatus` | ts | excluded | progress frame; Go core does not emit it (documented parity note) |
+| `update` | ts | implemented | |

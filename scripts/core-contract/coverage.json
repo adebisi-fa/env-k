@@ -93,5 +93,9 @@
     "envkey/client/VERIFIED_SIGNED_TRUSTED_ROOT_PUBKEY": "not dispatched by this core; classified for the contract inventory",
     "envkey/client/WAIT_FOR_EXTERNAL_AUTH": "external-auth/SSO surface is enterprise/cloud only",
     "envkey/client/WAIT_FOR_INVITE_EXTERNAL_AUTH": "external-auth/SSO surface is enterprise/cloud only"
+  },
+  "wsExcluded": {
+    "envActionStatus": "progress frame; Go core does not emit it (documented parity note)",
+    "importStatus": "progress frame; Go core does not emit it (documented parity note)"
   }
 }

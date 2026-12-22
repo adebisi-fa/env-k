@@ -14,6 +14,7 @@ This complements, not replaces:
 
 - `GET /state` snapshots
 - `POST /action` for client and forwarded API actions
+- core routes and WebSocket push frames
 - read-after-write semantics (fetch/commit/delete/local override/inheritance)
 - decrypted `UPDATE_ENVS` keys and blobs, including inheritance override
   snapshots
@@ -111,6 +112,8 @@ fake core, and decrypted capture of a user key plus an env blob.
 
 - Tier 1 assumes a single sandbox user device; other recipients' rows are
   compared by path only, not decrypted.
-- WS frames are recorded by the core but not compared yet.
+- Route and WS-type inventories compare TS registrations with the Go tables;
+  WS frames are captured and compared after dropping documented progress frames
+  (`envActionStatus`, `importStatus`) and account-scoped org-socket updates.
 - The full TS↔Go run needs the parity Docker stack; CI is intentionally not
   wired.
