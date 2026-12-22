@@ -11,8 +11,48 @@ if (!tsPath || !goPath) {
 const ts = JSON.parse(fs.readFileSync(tsPath, "utf8"));
 const go = JSON.parse(fs.readFileSync(goPath, "utf8"));
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const alignPathPair = (left, right) => {
+  const a = String(left).split("/");
+  const b = String(right).split("/");
+  if (a.length !== b.length) return [left, right];
+  const outA = [...a];
+  const outB = [...b];
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i] && UUID.test(a[i]) && UUID.test(b[i])) {
+      outA[i] = "<env>";
+      outB[i] = "<env>";
+    }
+  }
+  return [outA.join("/"), outB.join("/")];
+};
+
+const alignObjects = (aList, bList, field = "path") => {
+  if (!Array.isArray(aList) || !Array.isArray(bList)) return;
+  const n = Math.min(aList.length, bList.length);
+  for (let i = 0; i < n; i++) {
+    const [left, right] = alignPathPair(aList[i][field], bList[i][field]);
+    aList[i][field] = left;
+    bList[i][field] = right;
+  }
+};
+
+const alignStrings = (aList, bList) => {
+  if (!Array.isArray(aList) || !Array.isArray(bList)) return;
+  const n = Math.min(aList.length, bList.length);
+  for (let i = 0; i < n; i++) {
+    [aList[i], bList[i]] = alignPathPair(aList[i], bList[i]);
+  }
+};
+
 const alignRequest = (a, b) => {
   if (!a || !b || !Array.isArray(a.blobs) || !Array.isArray(b.blobs)) return;
+  alignObjects(a.userKeys, b.userKeys);
+  alignObjects(a.keyables, b.keyables);
+  alignStrings(a.opaqueUserKeys, b.opaqueUserKeys);
+  alignObjects(a.opaqueBlobs ?? [], b.opaqueBlobs ?? []);
+  alignObjects(a.blobs, b.blobs);
   const byPath = (request) => new Map(request.blobs.map((blob) => [blob.path, blob]));
   const aMap = byPath(a);
   const bMap = byPath(b);

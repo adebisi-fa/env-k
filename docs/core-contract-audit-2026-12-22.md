@@ -232,3 +232,14 @@ During a v1 upgrade, generated invites are captured into
 `v1UpgradeInviteTokensById` keyed by the v1 import id with `identityHash` and
 `encryptionKey`. `/v1-upgrade-status` now returns them once on `finished` and
 clears them, matching TS. Test: `TestCaptureV1InviteTokens`.
+
+## Status: environment settings landed
+
+`z-environment-settings` creates a role + environment, updates
+`autoCommit`, and asserts the graph. Capture alignment now canonicalizes
+differing environment UUID segments in paired key/blob paths, since created
+environment ids are per-core.
+
+Revocation end-to-end remains blocked: the API authorizer rejects synthetic
+devices (no trusted chain / or they encrypt envs). A real device flow is
+required; no unsafe seed was kept.

@@ -1,0 +1,54 @@
+{
+  "name": "environment-settings",
+  "tier": 1,
+  "target": {
+    "appName": "parity-app",
+    "environmentName": "development",
+    "environmentRoleName": "Contract Settings"
+  },
+  "focusEnvIds": [
+    "__none__"
+  ],
+  "steps": [
+    {
+      "action": "envkey/client/RBAC_CREATE_ENVIRONMENT_ROLE",
+      "payload": {
+        "name": "Contract Settings",
+        "description": "",
+        "hasLocalKeys": false,
+        "hasServers": false,
+        "defaultAllApps": false,
+        "defaultAllBlocks": false,
+        "settings": {
+          "autoCommit": false
+        },
+        "appRoleEnvironmentRoles": "{{appRoleEnvironmentRoles}}"
+      },
+      "expectSuccess": true
+    },
+    {
+      "action": "envkey/api/CREATE_ENVIRONMENT",
+      "payload": {
+        "envParentId": "{{appId}}",
+        "environmentRoleId": "{{environmentRoleId}}"
+      },
+      "expectSuccess": true
+    },
+    {
+      "action": "envkey/api/UPDATE_ENVIRONMENT_SETTINGS",
+      "payload": {
+        "id": "{{newEnvId}}",
+        "settings": {
+          "autoCommit": true
+        }
+      },
+      "expectSuccess": true
+    }
+  ],
+  "asserts": [
+    {
+      "path": "state.graph.{{newEnvId}}.settings.autoCommit",
+      "equals": true
+    }
+  ]
+}

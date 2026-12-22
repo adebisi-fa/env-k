@@ -22,7 +22,7 @@ This complements, not replaces:
   inherited values are checked the way a client sees them
 
 Tier 1 scenarios live in `scenarios/tier1/`: `block-connect`,
-`environment-create`, `rbac-environment-role`, `env-lifecycle`,
+`environment-create`, `environment-settings`, `rbac-environment-role`, `env-lifecycle`,
 `inheritance`, `locals`, `pending-reset`, and `rotation`. The `z-` file prefix
 runs the delete-heavy scenarios after rotation. Add tiers by directory
 and select with `--tier=N`.
