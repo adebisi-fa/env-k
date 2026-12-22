@@ -283,3 +283,17 @@ The pubkey-revocation request flow is still not exercised end-to-end: the
 shared API has `getPubkeyRevocationRequest` calls commented out when users and
 devices are removed (`public/app/api/shared/src/graph.ts`), so no request rows
 are created for a client to process.
+
+## Status: device revocation
+
+`zzz-device-revoke` approves and accepts a fresh device, then revokes the
+previous sandbox device from the new one, asserting `deactivatedAt`. The old
+device has envs encrypted to it, so this covers the non-immediate revocation
+path.
+
+The accepted device cannot revoke itself: `ACCEPT_DEVICE_GRANT` replaces the
+single core's account identity. Revoking the freshly accepted device would
+need a second core/device session.
+
+`blockEnv` resolution now matches the app environment's role, so graph
+iteration order cannot select a different focused environment between cores.

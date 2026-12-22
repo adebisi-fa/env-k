@@ -1,0 +1,57 @@
+{
+  "name": "device-revoke",
+  "tier": 1,
+  "target": {
+    "appName": "parity-app",
+    "environmentName": "development",
+    "newDeviceName": "contract-revoke",
+    "revokeDeviceName": "contract-sandbox"
+  },
+  "focusEnvIds": [
+    "__none__"
+  ],
+  "steps": [
+    {
+      "action": "envkey/client/APPROVE_DEVICES",
+      "payload": [
+        {
+          "granteeId": "{{userId}}"
+        }
+      ],
+      "expectSuccess": true
+    },
+    {
+      "fetchDeviceToken": true
+    },
+    {
+      "action": "envkey/client/LOAD_DEVICE_GRANT",
+      "payload": {
+        "emailToken": "{{deviceEmailToken}}",
+        "encryptionToken": "{{deviceEncryptionToken}}"
+      },
+      "expectSuccess": true
+    },
+    {
+      "action": "envkey/client/ACCEPT_DEVICE_GRANT",
+      "payload": {
+        "deviceName": "contract-revoke",
+        "emailToken": "{{deviceEmailToken}}",
+        "encryptionToken": "{{deviceEncryptionToken}}"
+      },
+      "expectSuccess": true
+    },
+    {
+      "action": "envkey/api/REVOKE_DEVICE",
+      "payload": {
+        "id": "{{revokeDeviceId}}"
+      },
+      "expectSuccess": true
+    }
+  ],
+  "asserts": [
+    {
+      "path": "state.graph.{{revokeDeviceId}}.deactivatedAt",
+      "present": true
+    }
+  ]
+}

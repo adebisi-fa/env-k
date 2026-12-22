@@ -126,6 +126,15 @@ const findAppBlock = (graph, appId, blockId) =>
     (o) => o.type === "appBlock" && o.appId === appId && o.blockId === blockId
   );
 
+const findDevice = (graph, name) => {
+  const wanted = String(name).toLowerCase();
+  return Object.values(graph).find(
+    (o) =>
+      o.type === "orgUserDevice" &&
+      String(o.name ?? "").toLowerCase() === wanted
+  );
+};
+
 const findServer = (graph, appId, name) => {
   const wanted = String(name).toLowerCase();
   return Object.values(graph).find(
@@ -182,6 +191,9 @@ const resolveContext = (state, accountId, target = {}) => {
   const newServer = target.newServerName
     ? findServer(graph, app.id, target.newServerName)
     : undefined;
+  const revokeDevice = target.revokeDeviceName
+    ? findDevice(graph, target.revokeDeviceName)
+    : undefined;
   const envRole = target.environmentRoleName
     ? findEnvRole(graph, target.environmentRoleName)
     : undefined;
@@ -209,7 +221,10 @@ const resolveContext = (state, accountId, target = {}) => {
   const blockEnv = block
     ? Object.values(graph).find(
         (o) =>
-          o.type === "environment" && o.envParentId === block.id && !o.isSub
+          o.type === "environment" &&
+          o.envParentId === block.id &&
+          !o.isSub &&
+          o.environmentRoleId === env.environmentRoleId
       )
     : undefined;
   return {
@@ -229,6 +244,8 @@ const resolveContext = (state, accountId, target = {}) => {
     appRoleEnvironmentRoles,
     newAppId: newApp?.id ?? "",
     newServerId: newServer?.id ?? "",
+    newDeviceId: "",
+    revokeDeviceId: revokeDevice?.id ?? "",
     deviceEmailToken: "",
     deviceEncryptionToken: "",
     deviceGrantIdentityHash: "",
@@ -421,6 +438,23 @@ const main = async () => {
       const payload = substitute(step.payload ?? {}, ctx);
       const recordedPayload = scrubContext(payload, ctx);
       const result = await dispatch(step.action, payload, accountId);
+      if (
+        step.action === "envkey/client/ACCEPT_DEVICE_GRANT" &&
+        scenario.target.newDeviceName
+      ) {
+        state = await getState(accountId);
+        const device = Object.values(graphOf(state, accountId)).find(
+          (o) =>
+            o.type === "orgUserDevice" &&
+            String(o.name ?? "") === scenario.target.newDeviceName
+        );
+        if (!device) {
+          throw new Error(
+            `accepted device not found: ${scenario.target.newDeviceName}`
+          );
+        }
+        ctx.newDeviceId = device.id;
+      }
       if (step.action === "envkey/client/APPROVE_DEVICES") {
         state = await getState(accountId);
         const grant = (state.generatedDeviceGrants ?? []).at(-1);
