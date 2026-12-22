@@ -389,12 +389,12 @@ func (s *Server) handleV1UpgradeStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		delete(s.store.proc, "v1UpgradeStatus")
 		delete(s.store.proc, "v1UpgradeInviteTokensById")
-		s.backgroundStateUpdate()
+		s.persister.notify()
 		writeJSON(w, http.StatusOK, body)
 	case "canceled":
 		delete(s.store.proc, "v1UpgradeStatus")
 		delete(s.store.proc, "v1UpgradeInviteTokensById")
-		s.backgroundStateUpdate()
+		s.persister.notify()
 		writeJSON(w, http.StatusOK, map[string]any{"upgradeStatus": "canceled"})
 	default:
 		if status == "" {
