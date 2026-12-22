@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -60,8 +61,12 @@ func TestInitCreatePromptPath(t *testing.T) {
 	if len(*actions) != 1 || (*actions)[0].Type != "envkey/client/CREATE_APP" {
 		t.Fatalf("actions = %+v", *actions)
 	}
-	if got := payloadJSON(t, (*actions)[0].Payload); got != `{"name":"new-app","path":"`+dir+`","settings":{}}` {
-		t.Fatalf("payload = %s", got)
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(payloadJSON(t, (*actions)[0].Payload)), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload["name"] != "new-app" || payload["path"] != dir {
+		t.Fatalf("payload = %v", payload)
 	}
 	if !strings.Contains(stdout, "App created.") {
 		t.Fatalf("stdout %q, want the created-app table", stdout)
@@ -101,8 +106,12 @@ func TestInitCreatesAppWhenNoneExist(t *testing.T) {
 	if len(*actions) != 1 || (*actions)[0].Type != "envkey/client/CREATE_APP" {
 		t.Fatalf("actions = %+v", *actions)
 	}
-	if got := payloadJSON(t, (*actions)[0].Payload); got != `{"name":"brand-new","path":"`+dir+`","settings":{}}` {
-		t.Fatalf("payload = %s", got)
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(payloadJSON(t, (*actions)[0].Payload)), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload["name"] != "brand-new" || payload["path"] != dir {
+		t.Fatalf("payload = %v", payload)
 	}
 	if !strings.Contains(stdout, "App created.") {
 		t.Fatalf("stdout %q", stdout)

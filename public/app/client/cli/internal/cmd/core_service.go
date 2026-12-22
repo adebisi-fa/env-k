@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -35,17 +36,21 @@ type serviceSpec struct {
 }
 
 func coreServiceSpecFor(goos, home, configHome, exe, authMode string) (serviceSpec, error) {
-	logPath := filepath.Join(home, ".envkey", "logs", "core.log")
-	exe, err := filepath.Abs(exe)
-	if err != nil {
-		return serviceSpec{}, err
+	logPath := path.Join(home, ".envkey", "logs", "core.log")
+	// Resolve only for the host OS; tests generate specs for other targets.
+	if goos == runtime.GOOS {
+		abs, err := filepath.Abs(exe)
+		if err != nil {
+			return serviceSpec{}, err
+		}
+		exe = abs
 	}
 	switch goos {
 	case "linux":
 		if configHome == "" {
-			configHome = filepath.Join(home, ".config")
+			configHome = path.Join(home, ".config")
 		}
-		path := filepath.Join(configHome, "systemd", "user", coreServiceName+".service")
+		unitPath := path.Join(configHome, "systemd", "user", coreServiceName+".service")
 		if authMode == "" {
 			authMode = "ua"
 		}
@@ -66,7 +71,7 @@ StandardError=append:%s
 WantedBy=default.target
 `, systemdArg(exe), authMode, logPath, logPath)
 		return serviceSpec{
-			path:    path,
+			path:    unitPath,
 			content: content,
 			install: [][]string{
 				{"systemctl", "--user", "daemon-reload"},
@@ -78,7 +83,7 @@ WantedBy=default.target
 			},
 		}, nil
 	case "darwin":
-		path := filepath.Join(home, "Library", "LaunchAgents", coreServiceLabel+".plist")
+		plistPath := path.Join(home, "Library", "LaunchAgents", coreServiceLabel+".plist")
 		if authMode == "" {
 			authMode = "ua"
 		}
@@ -108,14 +113,14 @@ WantedBy=default.target
 </plist>
 `
 		return serviceSpec{
-			path:    path,
+			path:    plistPath,
 			content: content,
 			install: [][]string{
-				{"launchctl", "unload", path}, // tolerate a stale registration
-				{"launchctl", "load", "-w", path},
+				{"launchctl", "unload", plistPath}, // tolerate a stale registration
+				{"launchctl", "load", "-w", plistPath},
 			},
 			uninstall: [][]string{
-				{"launchctl", "unload", "-w", path},
+				{"launchctl", "unload", "-w", plistPath},
 			},
 		}, nil
 	default:

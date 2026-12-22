@@ -91,6 +91,7 @@ func TestBranchDeleteErrors(t *testing.T) {
 func TestBranchCheckoutDispatch(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, ".envkey"), []byte(`{"orgId":"o1","appId":"a1"}`), 0o600); err != nil {
 		t.Fatal(err)

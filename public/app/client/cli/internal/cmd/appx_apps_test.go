@@ -330,9 +330,13 @@ func TestAppsCurrentDetectsDotenvkey(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d stderr %q", code, stderr)
 	}
+	dotenvPath, err := json.Marshal(filepath.Join(dir, ".envkey"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, want := range []string{
 		`"accountId":"u1"`, `"appId":"a1"`, `"appName":"parity-app"`,
-		`"orgName":"Parity Org"`, `"dotenvkeyFile":"` + filepath.Join(dir, ".envkey") + `"`,
+		`"orgName":"Parity Org"`, `"dotenvkeyFile":` + string(dotenvPath),
 		`"envkeyFromEnvironment":false`,
 	} {
 		if !strings.Contains(stdout, want) {

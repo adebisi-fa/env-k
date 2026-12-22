@@ -19,6 +19,7 @@ func runCompletionCLI(t *testing.T, args ...string) (stdout, stderr string, code
 func TestCompletionInstallUninstallRoundTrip(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("SHELL", "/bin/bash")
 	rc := filepath.Join(home, ".bashrc")
 	if err := os.WriteFile(rc, []byte("# my bashrc\n"), 0o644); err != nil {
@@ -84,6 +85,7 @@ func TestCompletionInstallUninstallRoundTrip(t *testing.T) {
 func TestCompletionFishCreatesRcFile(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("SHELL", "/usr/bin/fish")
 	config := filepath.Join(home, ".config", "fish", "config.fish")
 
