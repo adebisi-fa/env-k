@@ -23,9 +23,9 @@ This complements, not replaces:
 
 Tier 1 scenarios live in `scenarios/tier1/`: `block-connect`,
 `environment-create`, `environment-settings`, `rbac-environment-role`,
-`app-settings`, `app-delete`, `env-lifecycle`, `inheritance`, `locals`,
-`pending-reset`, and `rotation`. The `z-`/`zz-` prefixes run delete-heavy and settings mutations
-after rotation. Add tiers by directory
+`app-settings`, `app-delete`, `device-approval`, `env-lifecycle`,
+`inheritance`, `locals`, `pending-reset`, and `rotation`. The `z-`/`zz-`/
+`zzz-` prefixes run delete-heavy and mutation scenarios after rotation. Add tiers by directory
 and select with `--tier=N`.
 
 ## Prerequisites

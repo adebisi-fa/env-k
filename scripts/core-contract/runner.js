@@ -38,6 +38,7 @@ const out = opt("out", path.join(process.cwd(), "transcript.json"));
 const stateOut = opt("state-out", "");
 const fetchHelper = opt("fetch-helper", path.join(__dirname, ".state", "fetch-oracle"));
 const wsUrl = opt("ws-url", "");
+const seedUrl = opt("seed-url", "http://localdev-community.envkey.com:19200");
 const scenarioPaths = [];
 for (let i = 0; i < args.length; i++) {
   if (args[i] === "--scenario" && args[i + 1]) scenarioPaths.push(args[i + 1]);
@@ -214,6 +215,9 @@ const resolveContext = (state, accountId, target = {}) => {
     newEnvId: newEnv?.id ?? "",
     appRoleEnvironmentRoles,
     newAppId: newApp?.id ?? "",
+    deviceEmailToken: "",
+    deviceEncryptionToken: "",
+    deviceGrantIdentityHash: "",
   };
 };
 
@@ -379,6 +383,19 @@ const main = async () => {
     let failed = null;
 
     for (const [index, step] of (scenario.steps ?? []).entries()) {
+      if (step.fetchDeviceToken) {
+        const identityHash = ctx.deviceGrantIdentityHash;
+        if (!identityHash) throw new Error("device grant identity hash is empty");
+        const res = await fetch(
+          `${seedUrl}/device-token?identityHash=${encodeURIComponent(identityHash)}`
+        );
+        if (!res.ok) {
+          throw new Error(`token sidecar ${res.status}: ${await res.text()}`);
+        }
+        ctx.deviceEmailToken = (await res.json()).emailToken;
+        steps.push({ index, action: "fetch-device-token" });
+        continue;
+      }
       if (step.fetchEnvkey) {
         state = await getState(accountId);
         const env = await fetchEnvkey(state, accountId, {
@@ -390,6 +407,14 @@ const main = async () => {
       const payload = substitute(step.payload ?? {}, ctx);
       const recordedPayload = scrubContext(payload, ctx);
       const result = await dispatch(step.action, payload, accountId);
+      if (step.action === "envkey/client/APPROVE_DEVICES") {
+        state = await getState(accountId);
+        const grant = (state.generatedDeviceGrants ?? []).at(-1);
+        ctx.deviceEncryptionToken = grant
+          ? `${grant.identityHash}_${grant.encryptionKey}`
+          : "";
+        ctx.deviceGrantIdentityHash = grant?.identityHash ?? "";
+      }
       if (
         [
           "envkey/client/CREATE_LOCAL_KEY",

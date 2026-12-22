@@ -1,0 +1,48 @@
+{
+  "name": "device-approval",
+  "tier": 1,
+  "target": {
+    "appName": "parity-app",
+    "environmentName": "development"
+  },
+  "focusEnvIds": [
+    "__none__"
+  ],
+  "steps": [
+    {
+      "action": "envkey/client/APPROVE_DEVICES",
+      "payload": [
+        {
+          "granteeId": "{{userId}}"
+        }
+      ],
+      "expectSuccess": true
+    },
+    {
+      "fetchDeviceToken": true
+    },
+    {
+      "action": "envkey/client/LOAD_DEVICE_GRANT",
+      "payload": {
+        "emailToken": "{{deviceEmailToken}}",
+        "encryptionToken": "{{deviceEncryptionToken}}"
+      },
+      "expectSuccess": true
+    },
+    {
+      "action": "envkey/client/ACCEPT_DEVICE_GRANT",
+      "payload": {
+        "deviceName": "contract-approved",
+        "emailToken": "{{deviceEmailToken}}",
+        "encryptionToken": "{{deviceEncryptionToken}}"
+      },
+      "expectSuccess": true
+    }
+  ],
+  "asserts": [
+    {
+      "path": "state.loadedDeviceGrantAccountId",
+      "absent": true
+    }
+  ]
+}

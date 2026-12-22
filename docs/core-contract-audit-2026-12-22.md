@@ -260,3 +260,14 @@ resolves it and refreshes context after `CREATE_APP`.
 
 Device approval remains uncovered: the seeded device grant is expired, and
 `APPROVE_DEVICES` creates no device from a fresh grant in this flow.
+
+## Status: device approval landed
+
+`zzz-device-approval` runs the full two-token flow:
+`APPROVE_DEVICES` -> fetch the emailed token from the harness sidecar ->
+`LOAD_DEVICE_GRANT` -> `ACCEPT_DEVICE_GRANT`, then asserts the loaded grant
+state is cleared. The encrypted token is composed as
+`identityHash_encryptionKey`; the sidecar resolves the email token by the
+grant's identity hash from the disposable DB.
+
+Tier 1 now runs 12 scenarios, both cores, transcript + API + WS types.

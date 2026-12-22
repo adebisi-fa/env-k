@@ -68,6 +68,13 @@ done
 [ -f "$CA_FILE" ] || { echo "no mkcert CA at $CA_FILE" >&2; exit 1; }
 
 mkdir -p "$STATE" "$OUT"
+if [ -f "$STATE/token.pid" ]; then
+  kill "$(cat "$STATE/token.pid")" >/dev/null 2>&1 || true
+  rm -f "$STATE/token.pid"
+fi
+pkill -f "$HERE/token_server.js" >/dev/null 2>&1 || true
+node "$HERE/token_server.js" >"$OUT/token-server.log" 2>&1 &
+echo $! > "$STATE/token.pid"
 export CAROOT="$CA_ROOT"
 # up.sh blocks on its API child on some hosts; skip the bring-up when the stack
 # is already healthy.
@@ -164,6 +171,7 @@ record_cleanup() {
 }
 
 cleanup() {
+  if [ -f "$STATE/token.pid" ]; then kill "$(cat "$STATE/token.pid")" >/dev/null 2>&1 || true; rm -f "$STATE/token.pid"; fi
   docker rm -f "$TS_CONTAINER" >/dev/null 2>&1 || true
   if [ -f "$STATE/go.pid" ]; then kill "$(cat "$STATE/go.pid")" >/dev/null 2>&1 || true; rm -f "$STATE/go.pid"; fi
   record_cleanup
@@ -222,6 +230,7 @@ run_ts() {
     --core-url http://127.0.0.1:19047 --auth ua --home /sandbox \
     --out /out/ts-transcript.json --state-out /out/ts-state.json \
     --fetch-helper /contract-fetch --ws-url ws://127.0.0.1:19048 \
+    --seed-url http://localdev-community.envkey.com:19200 \
     "${ts_scenario_args[@]}" | tee "$OUT/ts-run.log"
   record_collect "$STATE/ts-requests.log"
   docker exec nginx-https-local sh -c ': > /var/log/nginx/contract-record.log'
@@ -261,6 +270,7 @@ run_go() {
   NODE_EXTRA_CA_CERTS="$CA_FILE" node "$HERE/runner.js" --core-url "http://127.0.0.1:$GO_MAIN_PORT" --auth ua \
     --home "$STATE/go-home" --out "$OUT/go-transcript.json" --state-out "$OUT/go-state.json" \
     --fetch-helper "$STATE/fetch-oracle" --ws-url "ws://127.0.0.1:$GO_WS_PORT" \
+    --seed-url http://localdev-community.envkey.com:19200 \
     "${scenario_args[@]}" | tee "$OUT/go-run.log"
   record_collect "$STATE/go-requests.log"
   kill "$(cat "$STATE/go.pid")" >/dev/null 2>&1 || true
