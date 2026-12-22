@@ -243,3 +243,10 @@ environment ids are per-core.
 Revocation end-to-end remains blocked: the API authorizer rejects synthetic
 devices (no trusted chain / or they encrypt envs). A real device flow is
 required; no unsafe seed was kept.
+
+## Status: manual CI and app settings
+
+- `.github/workflows/core-contract.yml` is `workflow_dispatch` only: brings up
+  the parity stack, seeds it, runs the harness, uploads artifacts.
+- `zz-app-settings` updates `autoCaps`/`autoCommitLocals` and asserts the graph.
+- Tier 1 now runs 10 scenarios.

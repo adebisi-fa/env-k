@@ -1,0 +1,99 @@
+# Manual core-contract gate. Runs the local TS↔Go scenario harness on a
+# disposable parity stack. Manual only: this stack is heavy and not suitable
+# for every push.
+name: core-contract
+
+on:
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: "Scenario tier (1 or all)"
+        required: false
+        default: "1"
+        type: choice
+        options: ["1", "all"]
+      scenario:
+        description: "Optional single scenario path"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-contract-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NODE_OPTIONS: --openssl-legacy-provider
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Configure mkcert CA path
+        run: echo "CAROOT=$RUNNER_TEMP/mkcert-ca" >> "$GITHUB_ENV"
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.x"
+          cache-dependency-path: public/app/client/cli/go.sum
+
+      - name: Install mkcert
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/mkcert" \
+            https://github.com/FiloSottile/mkcert/releases/download/v1.4.4/mkcert-v1.4.4-linux-amd64
+          chmod +x "$RUNNER_TEMP/mkcert"
+          sudo install -m 0755 "$RUNNER_TEMP/mkcert" /usr/local/bin/mkcert
+
+      - name: Generate local dev CA and proxy certificate
+        run: |
+          set -euo pipefail
+          mkdir -p public/resources/local_proxy/certs
+          mkcert \
+            -cert-file public/resources/local_proxy/certs/localhost.pem \
+            -key-file public/resources/local_proxy/certs/localhost-key.pem \
+            localdev-community.envkey.com localhost 127.0.0.1 ::1
+          test -f "$CAROOT/rootCA.pem"
+
+      - name: Install Node dependencies
+        run: |
+          set -euo pipefail
+          npm ci --legacy-peer-deps
+          (cd public/app && npm ci --legacy-peer-deps)
+
+      - name: Bring up the community API stack
+        run: bash scripts/parity/up.sh
+
+      - name: Seed deterministic state
+        run: bash scripts/parity/setup.sh
+
+      - name: Run core-contract harness
+        run: |
+          set -euo pipefail
+          if [ -n "${{ inputs.scenario }}" ]; then
+            bash scripts/core-contract/run.sh --scenario="${{ inputs.scenario }}"
+          else
+            bash scripts/core-contract/run.sh --tier="${{ inputs.tier }}"
+          fi
+
+      - name: Upload harness artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-contract-artifacts
+          path: scripts/core-contract/.state/out
+          if-no-files-found: warn
+          retention-days: 7

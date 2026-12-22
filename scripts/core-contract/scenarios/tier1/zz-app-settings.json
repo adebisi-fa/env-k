@@ -1,0 +1,26 @@
+{
+  "name": "app-settings",
+  "tier": 1,
+  "target": {
+    "appName": "parity-app",
+    "environmentName": "development"
+  },
+  "focusEnvIds": ["__none__"],
+  "steps": [
+    {
+      "action": "envkey/api/UPDATE_APP_SETTINGS",
+      "payload": {
+        "id": "{{appId}}",
+        "settings": {
+          "autoCaps": false,
+          "autoCommitLocals": true
+        }
+      },
+      "expectSuccess": true
+    }
+  ],
+  "asserts": [
+    { "path": "state.graph.{{appId}}.settings.autoCaps", "equals": false },
+    { "path": "state.graph.{{appId}}.settings.autoCommitLocals", "equals": true }
+  ]
+}
