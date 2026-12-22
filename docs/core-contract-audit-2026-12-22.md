@@ -199,3 +199,18 @@ Still open: `processRevocationRequestsIfNeeded` and safe clear-before-merge.
   client/API action. `REFRESH_SESSION` is classified as a sync client action.
 - Inventory now extracts routes and WS types; missing routes/WS types fail the
   gate (`routes: ts=6 go=8 missing=0`, `ws: ts=5 go=3 missing=0`).
+
+## Status: create/delete environment scenario landed
+
+The `environment-create` scenario exposed three Go gaps:
+
+- `RBAC_CREATE_ENVIRONMENT_ROLE` was missing from the API dispatch table, so
+  the API logging layer rejected the action with `action type not handled`.
+- `CREATE_ENVIRONMENT` had no success handler; TS initializes the new env's
+  keys with an `initEnvs` commit. Go now finds the created env by payload
+  parent + role and commits it.
+- Initializing an empty environment skipped the changeset key entirely. It now
+  generates one, so device key shares match TS.
+
+The harness also canonicalizes key paths for environments absent from final
+state, since created/deleted env ids are generated per core.

@@ -185,7 +185,7 @@ func (s *stateStore) initEnvParams(accountID string, envIDs []string, opts *init
 		changesetKey := ""
 		if existing := asString(asMap(asMap(s.accountState(accountID)["changesets"])[envID])["key"]); existing != "" {
 			changesetKey = existing
-		} else if !(optimizeEmpty && isEmpty) {
+		} else {
 			changesetKey, err = crypto.GenerateSymmetricKey()
 			if err != nil {
 				return nil, err

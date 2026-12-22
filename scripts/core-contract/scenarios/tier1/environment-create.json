@@ -1,0 +1,51 @@
+{
+  "name": "environment-create",
+  "tier": 1,
+  "target": {
+    "appName": "parity-app",
+    "environmentName": "development",
+    "environmentRoleName": "Contract QA"
+  },
+  "focusEnvIds": [
+    "{{envId}}"
+  ],
+  "steps": [
+    {
+      "action": "envkey/client/RBAC_CREATE_ENVIRONMENT_ROLE",
+      "payload": {
+        "name": "Contract QA",
+        "hasLocalKeys": false,
+        "hasServers": false,
+        "defaultAllApps": false,
+        "defaultAllBlocks": false,
+        "settings": {
+          "autoCommit": false
+        },
+        "appRoleEnvironmentRoles": "{{appRoleEnvironmentRoles}}",
+        "description": ""
+      },
+      "expectSuccess": true
+    },
+    {
+      "action": "envkey/api/CREATE_ENVIRONMENT",
+      "payload": {
+        "envParentId": "{{appId}}",
+        "environmentRoleId": "{{environmentRoleId}}"
+      },
+      "expectSuccess": true
+    },
+    {
+      "action": "envkey/api/DELETE_ENVIRONMENT",
+      "payload": {
+        "id": "{{newEnvId}}"
+      },
+      "expectSuccess": true
+    }
+  ],
+  "asserts": [
+    {
+      "path": "state.graph.{{newEnvId}}",
+      "absent": true
+    }
+  ]
+}

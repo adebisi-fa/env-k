@@ -65,7 +65,7 @@ const normalize = (value, aliases, parentKey = "") => {
     for (const key of Object.keys(value).sort()) {
       if (key === "ws" && Array.isArray(value.ws)) {
         // Progress frames are documented as not emitted by Go.
-        out.ws = value.ws
+        const types = value.ws
           .filter(
             (frame) =>
               !["envActionStatus", "importStatus"].includes(frame?.type) &&
@@ -73,7 +73,11 @@ const normalize = (value, aliases, parentKey = "") => {
               // refreshes; the lock broadcast (no accountId) is compared.
               !(frame?.type === "update" && frame.accountId)
           )
-          .map((frame) => normalize(frame, aliases, key));
+          .map((frame) => frame?.type)
+          .filter(Boolean);
+        // Frame counts depend on TS's pre/final two-phase push; the contract
+        // is which push types the core emits.
+        out.ws = { types: [...new Set(types)].sort() };
         continue;
       }
       if (key === "state" && parentKey === "scenarios") {

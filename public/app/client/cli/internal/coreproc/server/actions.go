@@ -78,6 +78,7 @@ var recordedActionSubset = map[string]actionSpec{
 	"envkey/api/SELF_HOSTED_RESYNC_FAILOVER":                {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/FORGET_DEVICE":                              {kind: actionAsync, loggableType: "authAction", graphAction: false},
 	"envkey/api/LIST_INVITABLE_SCIM_USERS":                  {kind: actionAsync, loggableType: "authAction", graphAction: false},
+	"envkey/api/RBAC_CREATE_ENVIRONMENT_ROLE":               {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/RBAC_DELETE_ENVIRONMENT_ROLE":               {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/RBAC_REORDER_ENVIRONMENT_ROLES":             {kind: actionAsync, loggableType: "orgAction", graphAction: true},
 	"envkey/api/RBAC_UPDATE_ENVIRONMENT_ROLE_SETTINGS":      {kind: actionAsync, loggableType: "orgAction", graphAction: true},
@@ -340,7 +341,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	var wsMsg map[string]any
 	// Defer order (LIFO): unlock first, then broadcast outside the state lock.
 	defer func() {
-		if wsMsg == nil {
+		if wsMsg == nil || s.ws == nil {
 			return
 		}
 		if sent := s.ws.broadcast(wsMsg); sent > 0 {
@@ -639,6 +640,11 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		resultAction = successAction(actionType, action, successPayload)
 	}
 
+	// CREATE_ENVIRONMENT successHandler initializes the new env's keys.
+	if actionErr == nil && actionType == "envkey/api/CREATE_ENVIRONMENT" && resultAccountID != "" {
+		actionErr = store.initializeEnvironment(resultAccountID, payload, client, s.api)
+	}
+
 	// handler.ts success reducers: clear revoked/outdated trusted session
 	// pubkeys after every success, and process queued root replacements for
 	// graph (API) actions.
@@ -729,7 +735,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	// pre-dispatch "start" patch for async app actions; Go has no separate
 	// start state and must not push the final patch too, because the UI would
 	// then apply the same non-idempotent patch (e.g. `/add /-`) twice.
-	if shouldPushFinalDiffs(asString(client["clientName"]), spec) {
+	if shouldPushFinalDiffs(asString(client["clientName"])) {
 		wsMsg = map[string]any{"type": wsTypeDiffs, "diffs": diffs}
 	}
 	// server.ts: queuePersistState(updatedProcState) on every successful
@@ -743,9 +749,8 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 // CLI/v1 actions are pushed (server.ts shouldSendSocketUpdate's CLI branch);
 // the acting app client gets its diffs from the HTTP response, so a
 // COMMIT_ENVS/FETCH_ENVS issued by the UI itself is not pushed back to it.
-func shouldPushFinalDiffs(clientName string, spec actionSpec) bool {
-	// server.ts: CLI/v1 clients plus every async client/API action.
-	return clientName == "cli" || clientName == "v1" || spec.kind == actionAsync
+func shouldPushFinalDiffs(clientName string) bool {
+	return clientName == "cli" || clientName == "v1"
 }
 
 // filterActionDiffState mirrors server.ts getDiffs: decrypted env blobs and
@@ -865,6 +870,39 @@ func dispatchParams(dispatch []any) (any, apiPoster) {
 		api, _ = dispatch[1].(apiPoster)
 	}
 	return client, api
+}
+
+func (s *stateStore) initializeEnvironment(accountID string, payload map[string]any, client any, api apiPoster) error {
+	envParentID := asString(payload["envParentId"])
+	environmentRoleID := asString(payload["environmentRoleId"])
+	var newest map[string]any
+	for _, raw := range s.graph(accountID) {
+		env := asMap(raw)
+		if env == nil || asString(env["type"]) != "environment" {
+			continue
+		}
+		if envParentID != "" && asString(env["envParentId"]) != envParentID {
+			continue
+		}
+		if environmentRoleID != "" && asString(env["environmentRoleId"]) != environmentRoleID {
+			continue
+		}
+		if s.envEntry(accountID, envComposite(asString(env["id"]), "env")) != nil {
+			continue
+		}
+		createdAt, _ := numberInt(env["createdAt"])
+		newestAt, _ := numberInt(newest["createdAt"])
+		if newest == nil || createdAt > newestAt {
+			newest = env
+		}
+	}
+	if newest == nil {
+		return nil
+	}
+	return s.commitEnvs(accountID, map[string]any{
+		"pendingEnvironmentIds": []any{asString(newest["id"])},
+		"initEnvs":              true,
+	}, client, api)
 }
 
 // envUpdate is the envUpdateAction pipeline (lib/envs/updates.ts:26): apply

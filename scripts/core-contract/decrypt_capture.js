@@ -112,6 +112,11 @@ const walk = (obj, path, visit) => {
   for (const [key, value] of Object.entries(obj)) walk(value, [...path, key], visit);
 };
 
+const canonicalUserPath = (path) =>
+  path.replace(/\/environments\/([0-9a-f-]{36})(?=\/|$)/i, (match, envID) =>
+    state.graph?.[envID] ? match : "/environments/<transientEnvironment>"
+  );
+
 const decryptRequest = (body) => {
   const payload = body?.payload ?? body;
   if (!payload || typeof payload !== "object") return null;
@@ -135,15 +140,15 @@ const decryptRequest = (body) => {
     if (path[3] !== deviceId) {
       // Other recipients' rows cannot be opened here, but their presence is
       // part of the key-sharing contract.
-      opaqueUserKeys.push(path.slice(2).join("/"));
+      opaqueUserKeys.push(canonicalUserPath(path.slice(2).join("/")));
       return;
     }
     const plain = openBox(leaf, leaf.encryptedByPubkey);
     if (plain == null) {
-      opaqueUserKeys.push(path.slice(2).join("/"));
+      opaqueUserKeys.push(canonicalUserPath(path.slice(2).join("/")));
       return;
     }
-    userEntries.push({ path: path.slice(2).join("/"), raw: plain });
+    userEntries.push({ path: canonicalUserPath(path.slice(2).join("/")), raw: plain });
   });
 
   for (const family of ["keyableParents", "blockKeyableParents"]) {

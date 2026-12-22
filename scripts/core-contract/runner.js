@@ -63,7 +63,7 @@ const dispatch = async (action, payload, accountId) => {
   const body = {
     action: { type: action, payload },
     context: {
-      client: { clientName: "core-contract", clientVersion: "2.5.0" },
+      client: { clientName: "cli", clientVersion: "2.5.0" },
       accountIdOrCliKey: accountId,
       clientId,
     },
@@ -125,6 +125,15 @@ const findAppBlock = (graph, appId, blockId) =>
     (o) => o.type === "appBlock" && o.appId === appId && o.blockId === blockId
   );
 
+const findEnvRole = (graph, name) => {
+  const wanted = String(name).toLowerCase();
+  return Object.values(graph).find(
+    (o) =>
+      o.type === "environmentRole" &&
+      String(o.defaultName ?? o.name ?? "").toLowerCase() === wanted
+  );
+};
+
 const findEnv = (graph, appId, name) => {
   const wanted = String(name).toLowerCase();
   return Object.values(graph).find(
@@ -159,6 +168,27 @@ const resolveContext = (state, accountId, target = {}) => {
   const localKey = target.localKeyName
     ? findLocalKey(graph, target.localKeyName)
     : undefined;
+  const envRole = target.environmentRoleName
+    ? findEnvRole(graph, target.environmentRoleName)
+    : undefined;
+  let newEnv;
+  if (envRole) {
+    newEnv = Object.values(graph)
+      .filter(
+        (o) =>
+          o.type === "environment" &&
+          o.envParentId === app.id &&
+          o.environmentRoleId === envRole.id
+      )
+      .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
+      .at(-1);
+  }
+  const appRoleEnvironmentRoles = {};
+  for (const obj of Object.values(graph)) {
+    if (obj.type === "appRole" && !obj.hasFullEnvironmentPermissions) {
+      appRoleEnvironmentRoles[obj.id] = ["read", "read_meta", "read_inherits", "read_history"];
+    }
+  }
   const block = target.blockName ? findBlock(graph, target.blockName) : undefined;
   const appBlock = block ? findAppBlock(graph, app.id, block.id) : undefined;
   const blockEnv = block
@@ -179,6 +209,9 @@ const resolveContext = (state, accountId, target = {}) => {
     blockId: block?.id ?? "",
     appBlockId: appBlock?.id ?? "",
     blockEnvId: blockEnv?.id ?? "",
+    environmentRoleId: envRole?.id ?? "",
+    newEnvId: newEnv?.id ?? "",
+    appRoleEnvironmentRoles,
   };
 };
 
@@ -202,8 +235,10 @@ const scrubContext = (value, ctx) => {
 
 const substitute = (value, ctx) => {
   if (typeof value === "string") {
+    const whole = value.match(/^\{\{(\w+)\}\}$/);
+    if (whole) return ctx[whole[1]] !== undefined ? ctx[whole[1]] : value;
     return value.replace(/\{\{(\w+)\}\}/g, (_, key) =>
-      ctx[key] !== undefined ? ctx[key] : `{{${key}}}`
+      ctx[key] !== undefined ? String(ctx[key]) : `{{${key}}}`
     );
   }
   if (Array.isArray(value)) return value.map((v) => substitute(v, ctx));
@@ -351,19 +386,23 @@ const main = async () => {
         continue;
       }
       const payload = substitute(step.payload ?? {}, ctx);
+      const recordedPayload = scrubContext(payload, ctx);
       const result = await dispatch(step.action, payload, accountId);
       if (
         [
           "envkey/client/CREATE_LOCAL_KEY",
           "envkey/client/CONNECT_BLOCKS",
           "envkey/api/DISCONNECT_BLOCK",
+          "envkey/client/RBAC_CREATE_ENVIRONMENT_ROLE",
+          "envkey/api/CREATE_ENVIRONMENT",
+          "envkey/api/DELETE_ENVIRONMENT",
         ].includes(step.action)
       ) {
         state = await getState(accountId);
         // New local-key and app-block ids only exist after the action.
         Object.assign(ctx, resolveContext(state, accountId, scenario.target));
       }
-      steps.push({ index, action: step.action, payload: scrubContext(payload, ctx), result });
+      steps.push({ index, action: step.action, payload: recordedPayload, result });
       const success = result.body?.success === true;
       if (step.expectSuccess === true && !success) {
         failed = `step ${index} ${step.action} failed: ${JSON.stringify(result.body)}`;
