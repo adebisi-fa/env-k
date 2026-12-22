@@ -250,3 +250,13 @@ required; no unsafe seed was kept.
   the parity stack, seeds it, runs the harness, uploads artifacts.
 - `zz-app-settings` updates `autoCaps`/`autoCommitLocals` and asserts the graph.
 - Tier 1 now runs 10 scenarios.
+
+## Status: app delete landed
+
+`zzz-app-delete` creates a temporary app and deletes it, asserting the app is
+gone. The TS core crash was a harness context bug: `newAppId` was never
+resolved, so `DELETE_APP` received the literal placeholder. The runner now
+resolves it and refreshes context after `CREATE_APP`.
+
+Device approval remains uncovered: the seeded device grant is expired, and
+`APPROVE_DEVICES` creates no device from a fresh grant in this flow.

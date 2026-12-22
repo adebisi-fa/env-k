@@ -165,8 +165,10 @@ const decryptRequest = (body) => {
   // get the same alias, and aliases are assigned in path order so both cores
   // agree even though key bytes are random.
   const aliasByKey = new Map();
-  for (const entry of [...userEntries, ...keyableEntries].sort((a, b) =>
-    sortPath(a.path).localeCompare(sortPath(b.path))
+  for (const entry of [...userEntries, ...keyableEntries].sort(
+    (a, b) =>
+      sortPath(a.path).localeCompare(sortPath(b.path)) ||
+      a.path.localeCompare(b.path)
   )) {
     if (!aliasByKey.has(entry.raw)) {
       aliasByKey.set(entry.raw, `<key:${aliasByKey.size + 1}>`);

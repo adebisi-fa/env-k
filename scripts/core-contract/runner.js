@@ -189,6 +189,7 @@ const resolveContext = (state, accountId, target = {}) => {
       appRoleEnvironmentRoles[obj.id] = ["read", "read_meta", "read_inherits", "read_history"];
     }
   }
+  const newApp = target.newAppName ? findApp(graph, target.newAppName) : undefined;
   const block = target.blockName ? findBlock(graph, target.blockName) : undefined;
   const appBlock = block ? findAppBlock(graph, app.id, block.id) : undefined;
   const blockEnv = block
@@ -212,6 +213,7 @@ const resolveContext = (state, accountId, target = {}) => {
     environmentRoleId: envRole?.id ?? "",
     newEnvId: newEnv?.id ?? "",
     appRoleEnvironmentRoles,
+    newAppId: newApp?.id ?? "",
   };
 };
 
@@ -391,6 +393,7 @@ const main = async () => {
       if (
         [
           "envkey/client/CREATE_LOCAL_KEY",
+          "envkey/client/CREATE_APP",
           "envkey/client/CONNECT_BLOCKS",
           "envkey/api/DISCONNECT_BLOCK",
           "envkey/client/RBAC_CREATE_ENVIRONMENT_ROLE",
