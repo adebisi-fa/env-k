@@ -51,6 +51,11 @@ func (SystemKeyring) Set(service, account, value string) error {
 	return keyring.Set(service, account, value)
 }
 
+// Delete implements KeyringDeleter for synthetic runtime checks.
+func (SystemKeyring) Delete(service, account string) error {
+	return keyring.Delete(service, account)
+}
+
 // DefaultKeyring mirrors key_store.ts's `needsKeytar = ["darwin",
 // "win32"].includes(os.platform())`: the OS credential store is the device-key
 // source on macOS/Windows only. On Linux the TS CLI never writes there (it uses

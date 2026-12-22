@@ -23,6 +23,11 @@ type KeyringSetter interface {
 	Set(service, account, value string) error
 }
 
+// KeyringDeleter is the cleanup half used by runtime self-checks.
+type KeyringDeleter interface {
+	Delete(service, account string) error
+}
+
 // PairingSecret returns the secret token-mode credentials are verified
 // against: the rotated pairing secret when one exists, otherwise the device
 // key's auth field.
