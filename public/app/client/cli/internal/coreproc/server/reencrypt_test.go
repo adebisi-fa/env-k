@@ -104,6 +104,24 @@ func TestReencryptEnvsFetchesEmptyEnvs(t *testing.T) {
 	}
 }
 
+// A graph flag queues an env for rotation after the next successful action.
+func TestEnvironmentsQueuedForReencryption(t *testing.T) {
+	f := ownerFixture(t)
+	graph := f.store.accountState(testUserID)["graph"].(map[string]any)
+	asMap(graph[testUserID])["orgRoleId"] = "role-1"
+	asMap(graph[testEnvID])["reencryptionRequiredAt"] = 100
+	ids := f.store.environmentsQueuedForReencryption(testUserID)
+	found := false
+	for _, id := range ids {
+		if id == testEnvID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("queued ids = %v, want %s", ids, testEnvID)
+	}
+}
+
 func TestReencryptEnvsEmptyTargetsSucceeds(t *testing.T) {
 	f := ownerFixture(t)
 	before := len(f.api.calls)

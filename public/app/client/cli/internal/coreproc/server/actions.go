@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -639,13 +640,30 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 			targetAccountID = accountID
 		}
 		if targetAccountID != "" {
-			store.clearRevokedOrOutdatedSessionPubkeys(targetAccountID)
-			if spec.graphAction {
+			if auth := store.lookupAuth(targetAccountID); auth != nil && len(asMap(auth["trustedRoot"])) > 0 {
+				if _, _, _, deviceID, _ := store.authIDs(targetAccountID); deviceID != "" {
+					if err := store.verifyOrgKeyable(targetAccountID, deviceID); err != nil {
+						actionErr = fmt.Errorf("Updated graph broke current user's trust chain: %w", err)
+					}
+				}
+			}
+			if actionErr == nil {
+				store.clearRevokedOrOutdatedSessionPubkeys(targetAccountID)
+			}
+			if actionErr == nil && spec.graphAction {
 				// handler.ts dispatches CLEAR_ORPHANED_BLOBS after every graph
 				// action, before root replacement processing.
 				store.clearOrphanedBlobs(targetAccountID)
 				if !spec.skipRootReplacements {
 					actionErr = store.processRootPubkeyReplacements(targetAccountID, true, client, s.api)
+				}
+			}
+			if actionErr == nil && spec.graphAction && actionType != "envkey/api/REENCRYPT_ENVS" {
+				if ids := store.environmentsQueuedForReencryption(targetAccountID); len(ids) > 0 {
+					if _, err := store.reencryptEnvs(targetAccountID, clientID,
+						map[string]any{"environmentIds": toAnyStrings(ids)}, client, s.api); err != nil {
+						actionErr = err
+					}
 				}
 			}
 		}
@@ -859,7 +877,7 @@ func (s *stateStore) envUpdate(accountID, actionType string, payload map[string]
 	if api != nil {
 		if env := asMap(s.graph(accountID)[envID]); env != nil && asString(env["type"]) == "environment" {
 			entry := s.envEntry(accountID, envComposite(envID, "env"))
-			if entry == nil || len(asMap(entry["env"])) == 0 {
+			if entry == nil || (asString(entry["key"]) != "" && len(asMap(entry["env"])) == 0) {
 				if _, err := s.fetchEnvs(accountID, map[string]any{
 					"byEnvParentId": map[string]any{envParentID: map[string]any{"envs": true}},
 					"forceFull":     true,

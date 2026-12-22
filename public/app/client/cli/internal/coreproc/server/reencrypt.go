@@ -462,6 +462,43 @@ func sortStrings(list []string) {
 	}
 }
 
+// environmentsQueuedForReencryption mirrors
+// getEnvironmentsQueuedForReencryptionIds: org owners/admins rotate envs and
+// locals flagged by the server after a revocation.
+func (s *stateStore) environmentsQueuedForReencryption(accountID string) []string {
+	auth := s.lookupAuth(accountID)
+	userID := asString(auth["userId"])
+	if userID == "" {
+		return nil
+	}
+	graph, err := graphForAuthz(s.graph(accountID))
+	if err != nil {
+		return nil
+	}
+	user := graph[userID]
+	role := graph[user.OrgRoleID]
+	if role.DefaultName != "Org Owner" && role.DefaultName != "Org Admin" {
+		return nil
+	}
+	var ids []string
+	for _, env := range graph.Environments() {
+		if env.ReencryptionRequiredAt != 0 && env.EnvUpdatedAt != 0 &&
+			graph.EnvPermissions(userID, env.ID)["write"] {
+			ids = append(ids, env.ID)
+		}
+	}
+	parents := append(graph.Apps(), graph.Blocks()...)
+	for _, parent := range parents {
+		for localsUserID := range parent.LocalsReencryptionRequiredAt {
+			if parent.LocalsUpdatedAtByUser[localsUserID] != 0 &&
+				graph.CanUpdateLocals(userID, parent.ID, localsUserID) {
+				ids = append(ids, parent.ID+"|"+localsUserID)
+			}
+		}
+	}
+	return ids
+}
+
 // reencryptEnvs mirrors the REENCRYPT_ENVS client handler.
 func (s *stateStore) reencryptEnvs(accountID, clientID string, payload map[string]any, client any, api apiPoster) (any, error) {
 	acct := s.ensureAccount(accountID)

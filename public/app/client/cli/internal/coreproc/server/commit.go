@@ -201,7 +201,8 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 		envEntry := s.envEntry(accountID, envComposite(envID, "env"))
 		// A keysOnly fetch stores {key, env:{}}. Treat that as unfetched, or a
 		// later commit writes only the pending keys and drops the rest.
-		if envEntry == nil || len(asMap(envEntry["env"])) == 0 ||
+		if envEntry == nil ||
+			(asString(envEntry["key"]) != "" && len(asMap(envEntry["env"])) == 0) ||
 			s.envEntry(accountID, envComposite(envID, "meta")) == nil ||
 			s.envEntry(accountID, envComposite(envID, "inherits")) == nil {
 			missingParents[asString(env["envParentId"])] = map[string]any{"envs": true}

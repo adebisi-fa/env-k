@@ -148,3 +148,18 @@ that returned nothing (`envs.go:420-428`), so later fetches no-op.
 - Ids use stable hashes; context-derived step payload ids are scrubbed.
 - Scenarios continue after a failure; Go startup waits for a free port and a
   live `/alive`.
+
+## Status: post-success batch landed
+
+- Successful API actions verify the acting keyable against the trusted root and
+  fail with `Updated graph broke current user's trust chain` when it no longer
+  verifies.
+- Environments/locals flagged with `reencryptionRequiredAt` are rotated after a
+  successful graph action (owner/admin only), with a guard against reentrant
+  `REENCRYPT_ENVS`.
+- Empty env entries now distinguish optimized-empty (`key == ""`, legitimate)
+  from keys-only fetched data (`key != ""`, requires backfill).
+
+Still open from this audit: outdated-graph conflict gate with action rebuild,
+`processRevocationRequestsIfNeeded`, and FETCH_ENVS clear-before-merge for
+deleted environments.
