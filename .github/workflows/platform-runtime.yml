@@ -22,9 +22,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-latest is arm64 and frequently capacity-constrained; macos-13
-        # is the available Intel image. The runtime paths are the same.
-        os: [macos-13, windows-latest]
+        # macos-latest is arm64 and frequently capacity-constrained.
+        # macos-13 is retired; macos-15-intel is the supported Intel label.
+        os: [macos-15-intel, windows-latest]
     defaults:
       run:
         shell: bash
