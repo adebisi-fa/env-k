@@ -12,6 +12,8 @@ package server
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -224,6 +226,9 @@ func (s *Server) Start() error {
 	mainMux.HandleFunc("/action", s.handleAction).Methods(http.MethodPost)
 	mainMux.HandleFunc("/log", s.handleUILog).Methods(http.MethodPost)
 	mainMux.HandleFunc("/report-error", s.handleReportError).Methods(http.MethodPost)
+	// TS serves the v1 upgrade routes on the main app, not the status worker.
+	mainMux.HandleFunc("/v1-alive", s.handleV1Alive).Methods(http.MethodGet)
+	mainMux.HandleFunc("/v1-upgrade-status", s.handleV1UpgradeStatus).Methods(http.MethodGet)
 
 	statusMux := mux.NewRouter()
 	statusMux.Use(s.logMiddleware)
@@ -367,10 +372,66 @@ func (s *Server) handleV1Alive(w http.ResponseWriter, _ *http.Request) {
 	s.handleMainAlive(w, nil)
 }
 
-func (s *Server) handleV1UpgradeStatus(w http.ResponseWriter, _ *http.Request) {
-	// v1UpgradeStatus is undefined in a fresh core process; JSON.stringify
-	// drops undefined fields, so the TS body is {}.
-	writeJSON(w, http.StatusOK, struct{}{})
+func (s *Server) handleV1UpgradeStatus(w http.ResponseWriter, r *http.Request) {
+	status := asString(s.store.proc["v1UpgradeStatus"])
+	tokens := s.store.proc["v1UpgradeInviteTokensById"]
+	switch status {
+	case "finished":
+		if tokens != nil {
+			if !verifyV1UpgradeAuth(r.Header.Get("Authorization"), nowMillis()) {
+				http.Error(w, "v1 signature invalid", http.StatusUnauthorized)
+				return
+			}
+		}
+		body := map[string]any{"upgradeStatus": "finished"}
+		if tokens != nil {
+			body["inviteTokensById"] = tokens
+		}
+		delete(s.store.proc, "v1UpgradeStatus")
+		delete(s.store.proc, "v1UpgradeInviteTokensById")
+		s.backgroundStateUpdate()
+		writeJSON(w, http.StatusOK, body)
+	case "canceled":
+		delete(s.store.proc, "v1UpgradeStatus")
+		delete(s.store.proc, "v1UpgradeInviteTokensById")
+		s.backgroundStateUpdate()
+		writeJSON(w, http.StatusOK, map[string]any{"upgradeStatus": "canceled"})
+	default:
+		if status == "" {
+			writeJSON(w, http.StatusOK, struct{}{})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"upgradeStatus": status})
+	}
+}
+
+const v1UpgradeSignerPubkey = "EHeJA64P3q1sD0Mrg3KnqkLPLkbsuMm5MIxTLli3GlE="
+
+// verifyV1UpgradeAuth mirrors core/lib/v1_upgrade.ts: detached signature over
+// the timestamp, valid for 24 hours.
+func verifyV1UpgradeAuth(header string, now int64) bool {
+	if header == "" {
+		return false
+	}
+	var payload struct {
+		TS        int64  `json:"ts"`
+		Signature string `json:"signature"`
+	}
+	if err := json.Unmarshal([]byte(header), &payload); err != nil || payload.TS == 0 {
+		return false
+	}
+	pubkey, err := base64.StdEncoding.DecodeString(v1UpgradeSignerPubkey)
+	if err != nil || len(pubkey) != ed25519.PublicKeySize {
+		return false
+	}
+	signature, err := base64.StdEncoding.DecodeString(payload.Signature)
+	if err != nil || len(signature) != ed25519.SignatureSize {
+		return false
+	}
+	if !ed25519.Verify(ed25519.PublicKey(pubkey), []byte(strconv.FormatInt(payload.TS, 10)), signature) {
+		return false
+	}
+	return now-payload.TS < 24*60*60*1000
 }
 
 func (s *Server) handleStop(w http.ResponseWriter, _ *http.Request) {

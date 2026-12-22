@@ -162,6 +162,38 @@ func TestMainAlive(t *testing.T) {
 	}
 }
 
+func TestV1UpgradeStatusLifecycle(t *testing.T) {
+	srv, token := startTestServer(t)
+	url := "http://" + srv.MainAddr() + "/v1-upgrade-status"
+
+	srv.store.proc["v1UpgradeStatus"] = "loading"
+	if status, body := get(t, url, coreproc.UserAgent(token)); status != 200 || body != `{"upgradeStatus":"loading"}` {
+		t.Fatalf("loading = %d %s", status, body)
+	}
+
+	srv.store.proc["v1UpgradeStatus"] = "finished"
+	srv.store.proc["v1UpgradeInviteTokensById"] = map[string]any{"u1": map[string]any{"identityHash": "h"}}
+	if status, _ := get(t, url, ""); status != http.StatusUnauthorized {
+		t.Fatalf("finished without auth = %d, want 401", status)
+	}
+	delete(srv.store.proc, "v1UpgradeInviteTokensById")
+
+	if status, body := get(t, url, coreproc.UserAgent(token)); status != 200 || body != `{"upgradeStatus":"finished"}` {
+		t.Fatalf("finished = %d %s", status, body)
+	}
+	if srv.store.proc["v1UpgradeStatus"] != nil {
+		t.Fatal("finished status was not cleared")
+	}
+
+	srv.store.proc["v1UpgradeStatus"] = "canceled"
+	if status, body := get(t, url, coreproc.UserAgent(token)); status != 200 || body != `{"upgradeStatus":"canceled"}` {
+		t.Fatalf("canceled = %d %s", status, body)
+	}
+	if srv.store.proc["v1UpgradeStatus"] != nil {
+		t.Fatal("canceled status was not cleared")
+	}
+}
+
 func TestStatusPortEndpoints(t *testing.T) {
 	srv, _ := startTestServer(t)
 	base := "http://" + srv.StatusAddr()

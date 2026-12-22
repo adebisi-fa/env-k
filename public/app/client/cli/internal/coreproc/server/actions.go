@@ -503,6 +503,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		s.persister.notify()
+		if s.ws != nil {
+			s.ws.broadcast(map[string]any{"type": "update"})
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"success": true, "state": lockedSnapshot(store)})
 		return
 	case actionForgetDevice:
