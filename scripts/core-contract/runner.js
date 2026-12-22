@@ -126,6 +126,16 @@ const findAppBlock = (graph, appId, blockId) =>
     (o) => o.type === "appBlock" && o.appId === appId && o.blockId === blockId
   );
 
+const findServer = (graph, appId, name) => {
+  const wanted = String(name).toLowerCase();
+  return Object.values(graph).find(
+    (o) =>
+      o.type === "server" &&
+      o.appId === appId &&
+      String(o.name ?? "").toLowerCase() === wanted
+  );
+};
+
 const findEnvRole = (graph, name) => {
   const wanted = String(name).toLowerCase();
   return Object.values(graph).find(
@@ -168,6 +178,9 @@ const resolveContext = (state, accountId, target = {}) => {
     : undefined;
   const localKey = target.localKeyName
     ? findLocalKey(graph, target.localKeyName)
+    : undefined;
+  const newServer = target.newServerName
+    ? findServer(graph, app.id, target.newServerName)
     : undefined;
   const envRole = target.environmentRoleName
     ? findEnvRole(graph, target.environmentRoleName)
@@ -215,6 +228,7 @@ const resolveContext = (state, accountId, target = {}) => {
     newEnvId: newEnv?.id ?? "",
     appRoleEnvironmentRoles,
     newAppId: newApp?.id ?? "",
+    newServerId: newServer?.id ?? "",
     deviceEmailToken: "",
     deviceEncryptionToken: "",
     deviceGrantIdentityHash: "",
@@ -418,6 +432,7 @@ const main = async () => {
       if (
         [
           "envkey/client/CREATE_LOCAL_KEY",
+          "envkey/client/CREATE_SERVER",
           "envkey/client/CREATE_APP",
           "envkey/client/CONNECT_BLOCKS",
           "envkey/api/DISCONNECT_BLOCK",

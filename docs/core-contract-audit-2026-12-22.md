@@ -271,3 +271,15 @@ state is cleared. The encrypted token is composed as
 grant's identity hash from the disposable DB.
 
 Tier 1 now runs 12 scenarios, both cores, transcript + API + WS types.
+
+## Status: server key revocation
+
+`zzz-server-delete` creates a server ENVKEY and deletes it, asserting the
+server is gone. No TS-core unfreeze was needed: `CREATE_SERVER` and
+`DELETE_SERVER` both run normally. Local-key deletion was already covered by
+`inheritance`.
+
+The pubkey-revocation request flow is still not exercised end-to-end: the
+shared API has `getPubkeyRevocationRequest` calls commented out when users and
+devices are removed (`public/app/api/shared/src/graph.ts`), so no request rows
+are created for a client to process.
