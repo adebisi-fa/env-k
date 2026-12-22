@@ -28,7 +28,8 @@ func (windowsKeyring) Set(service, account, value string) error {
 
 // Delete implements KeyringDeleter for synthetic runtime checks.
 func (windowsKeyring) Delete(service, account string) error {
-	return wincred.DeleteGenericCredential(wincredTarget(service, account))
+	cred := wincred.NewGenericCredential(wincredTarget(service, account))
+	return cred.Delete()
 }
 
 // platformKeyring returns the keytar-compatible Windows credential store.
