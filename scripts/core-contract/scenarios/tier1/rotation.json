@@ -50,5 +50,8 @@
       "path": "state.envs.{{envId}}||env.env.PARITY_KEY1.val",
       "equals": "parity-value-1"
     }
+  ],
+  "focusEnvIds": [
+    "{{envId}}"
   ]
 }

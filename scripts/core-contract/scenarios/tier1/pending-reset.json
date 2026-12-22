@@ -36,5 +36,8 @@
       "path": "state.pendingEnvUpdates",
       "equals": []
     }
+  ],
+  "focusEnvIds": [
+    "{{envId}}"
   ]
 }

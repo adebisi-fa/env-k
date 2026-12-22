@@ -83,5 +83,9 @@
       "path": "state.graph.{{localKeyId}}",
       "absent": true
     }
+  ],
+  "focusEnvIds": [
+    "{{envId}}",
+    "{{baseEnvId}}"
   ]
 }

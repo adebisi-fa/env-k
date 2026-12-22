@@ -30,7 +30,7 @@ test("normalize aliases ids and drops volatile fields", () => {
   const normalized = run("normalize.js", [input, out]);
   assert.equal(normalized.status, 0, normalized.stderr);
   const data = JSON.parse(fs.readFileSync(out, "utf8"));
-  assert.deepEqual(Object.keys(data.scenarios[0].payload.graph), ["<id:1>"]);
+  assert.match(Object.keys(data.scenarios[0].payload.graph)[0], /^<id:[0-9a-f]{8}>$/);
   assert.equal(data.scenarios[0].payload.updatedAt, undefined);
   assert.equal(data.scenarios[0].payload.lastActiveAt, undefined);
 });
@@ -45,8 +45,27 @@ test("normalize aliases ids embedded in composite paths", () => {
   const normalized = run("normalize.js", [input, out]);
   assert.equal(normalized.status, 0, normalized.stderr);
   const data = JSON.parse(fs.readFileSync(out, "utf8"));
-  assert.equal(data.path, "keys/keyableParents/<id:1>/generatedEnvkey/env/data");
-  assert.equal(data.id, "<id:1>");
+  assert.match(data.path, /^keys\/keyableParents\/<id:[0-9a-f]{8}>\/generatedEnvkey\/env\/data$/);
+  assert.match(data.id, /^<id:[0-9a-f]{8}>$/);
+});
+
+test("normalize keeps env values so a no-op commit fails compare", () => {
+  const make = (name, val) => write(name, {
+    scenarios: [{
+      scenario: "probe",
+      context: { envId: "11111111-1111-4111-8111-111111111111" },
+      state: { envs: { "11111111-1111-4111-8111-111111111111||env": { env: { A: { val } } } } },
+    }],
+  });
+  const a = make("a-state.json", "one");
+  const b = make("b-state.json", "two");
+  const aOut = path.join(dir, "a-state.norm.json");
+  const bOut = path.join(dir, "b-state.norm.json");
+  assert.equal(run("normalize.js", [a, aOut]).status, 0);
+  assert.equal(run("normalize.js", [b, bOut]).status, 0);
+  const compared = run("compare.js", [aOut, bOut]);
+  assert.equal(compared.status, 1);
+  assert.match(compared.stdout, /state\.envs/);
 });
 
 test("normalize keeps long plaintext such as action types", () => {
@@ -69,7 +88,7 @@ test("normalize keeps changeset diffs and drops the raw state projection", () =>
       state: { envs: { "env||env": { env: { A: { val: "1" } } } } },
       steps: [{
         action: "envkey/client/COMMIT_ENVS",
-        result: { diffs: [{ op: "add" }] },
+        result: { diffs: [{ op: "remove", path: "/11111111-1111-4111-8111-111111111111" }] },
         fetchEnv: { plain: [{ payload: { diffs: [{ op: "add", path: "/variables/A" }], reverse: [] } }] },
       }],
     }],
@@ -78,7 +97,7 @@ test("normalize keeps changeset diffs and drops the raw state projection", () =>
   const normalized = run("normalize.js", [input, out]);
   assert.equal(normalized.status, 0, normalized.stderr);
   const data = JSON.parse(fs.readFileSync(out, "utf8"));
-  assert.equal(data.scenarios[0].state, undefined);
+  assert.deepEqual(data.scenarios[0].state.envs["env||env"], { env: { A: { val: "1" } } });
   assert.deepEqual(data.scenarios[0].steps[0].fetchEnv.plain[0].payload.diffs, [{ op: "add", path: "/variables/A" }]);
   assert.equal(data.scenarios[0].steps[0].result.diffs, undefined);
 });

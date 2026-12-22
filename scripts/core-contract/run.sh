@@ -102,7 +102,12 @@ reset_api_with_device() {
 
 build_ts() {
   local build="$REPO/public/app/client/cli-ts/build"
-  if [ ! -f "$build/envkey-core.js" ] || [ ! -f "$build/envkey-cli.js" ]; then
+  local newer=""
+  if [ -f "$build/envkey-core.js" ]; then
+    newer=$(find "$REPO/public/app/client/cli-ts/src" "$REPO/public/app/core/src" \
+      -newer "$build/envkey-core.js" -print -quit 2>/dev/null || true)
+  fi
+  if [ ! -f "$build/envkey-core.js" ] || [ ! -f "$build/envkey-cli.js" ] || [ -n "$newer" ]; then
     (cd "$REPO/public/app/client/cli-ts" &&
       NODE_OPTIONS=--openssl-legacy-provider \
       "$REPO/node_modules/.bin/webpack" --config webpack.cli.ts >/dev/null)
@@ -122,6 +127,9 @@ build_go() {
 record_setup() {
   local site="$PARITY/.state/proxy-config/localdev-community.envkey.com.conf"
   [ -f "$site" ] || { echo "missing proxy config $site" >&2; exit 1; }
+  # A previous interrupted run may have left the injected access_log line.
+  sed -i '/contract-record\.log contract_body/d' "$site"
+  rm -f "$PARITY/.state/proxy-config/00-contract-record.conf"
   cp "$site" "$STATE/site.conf.bak"
   cat > "$PARITY/.state/proxy-config/00-contract-record.conf" <<'EOF'
 log_format contract_body escape=json '{"t":"$time_iso8601","m":"$request_method","u":"$request_uri","b":"$request_body"}';
@@ -148,7 +156,9 @@ record_collect() {
 
 record_cleanup() {
   local site="$PARITY/.state/proxy-config/localdev-community.envkey.com.conf"
-  [ -f "$STATE/site.conf.bak" ] && cp "$STATE/site.conf.bak" "$site"
+  if [ -f "$site" ]; then
+    sed -i '/contract-record\.log contract_body/d' "$site"
+  fi
   rm -f "$PARITY/.state/proxy-config/00-contract-record.conf" "$STATE/site.conf.bak"
   docker exec nginx-https-local nginx -s reload >/dev/null 2>&1 || true
 }
@@ -222,6 +232,11 @@ run_go() {
   reset_api_with_device
   # A prior interrupted run can leave its core holding the alternate ports.
   pkill -f "$STATE/envk core serve" >/dev/null 2>&1 || true
+  sleep 0.5
+  if ss -ltn 2>/dev/null | grep -q ":$GO_MAIN_PORT "; then
+    echo "port $GO_MAIN_PORT is still in use" >&2
+    exit 2
+  fi
   rm -rf "$STATE/go-home"
   mkdir -p "$STATE/go-home/.config"
   cp -a "$STATE/ts-config" "$STATE/go-home/.config/envkey"
@@ -232,10 +247,15 @@ run_go() {
     SSL_CERT_FILE="$CA_FILE" \
     "$STATE/envk" core serve --auth-mode ua >"$OUT/go-core.log" 2>&1 &
   echo $! > "$STATE/go.pid"
+  local ready=0
   for _ in $(seq 1 30); do
-    if curl -fsS "http://127.0.0.1:$GO_MAIN_PORT/alive" >/dev/null 2>&1; then break; fi
+    if curl -fsS "http://127.0.0.1:$GO_MAIN_PORT/alive" >/dev/null 2>&1; then ready=1; break; fi
     sleep 1
   done
+  if [ "$ready" -ne 1 ]; then
+    echo "Go core did not become ready on port $GO_MAIN_PORT" >&2
+    exit 2
+  fi
   docker exec nginx-https-local sh -c ': > /var/log/nginx/contract-record.log'
   NODE_EXTRA_CA_CERTS="$CA_FILE" node "$HERE/runner.js" --core-url "http://127.0.0.1:$GO_MAIN_PORT" --auth ua \
     --home "$STATE/go-home" --out "$OUT/go-transcript.json" --state-out "$OUT/go-state.json" \
@@ -262,14 +282,15 @@ if [ "$go_only" -eq 0 ]; then record_cleanup; fi
 [ "$no_compare" -eq 1 ] && exit 0
 [ "$ts_only" -eq 1 ] || [ "$go_only" -eq 1 ] && exit 0
 
-node "$HERE/decrypt_capture.js" --requests "$STATE/ts-requests.log" --state "$OUT/ts-state.json" --out "$OUT/ts-api.json" 2>/dev/null || true
-node "$HERE/decrypt_capture.js" --requests "$STATE/go-requests.log" --state "$OUT/go-state.json" --out "$OUT/go-api.json" 2>/dev/null || true
+rm -f "$OUT/ts-api.json" "$OUT/go-api.json" "$OUT/ts-api.norm.json" "$OUT/go-api.norm.json"
+node "$HERE/decrypt_capture.js" --requests "$STATE/ts-requests.log" --state "$OUT/ts-state.json" --out "$OUT/ts-api.json"
+node "$HERE/decrypt_capture.js" --requests "$STATE/go-requests.log" --state "$OUT/go-state.json" --out "$OUT/go-api.json"
+jq -e '.requests | length > 0' "$OUT/ts-api.json" >/dev/null
+jq -e '.requests | length > 0' "$OUT/go-api.json" >/dev/null
 node "$HERE/normalize.js" "$OUT/ts-transcript.json" "$OUT/ts.norm.json"
 node "$HERE/normalize.js" "$OUT/go-transcript.json" "$OUT/go.norm.json"
 node "$HERE/compare.js" "$OUT/ts.norm.json" "$OUT/go.norm.json"
-if [ -s "$OUT/ts-api.json" ] && [ -s "$OUT/go-api.json" ]; then
-  node "$HERE/normalize.js" "$OUT/ts-api.json" "$OUT/ts-api.norm.json"
-  node "$HERE/normalize.js" "$OUT/go-api.json" "$OUT/go-api.norm.json"
-  node "$HERE/compare.js" "$OUT/ts-api.norm.json" "$OUT/go-api.norm.json"
-fi
+node "$HERE/normalize.js" "$OUT/ts-api.json" "$OUT/ts-api.norm.json"
+node "$HERE/normalize.js" "$OUT/go-api.json" "$OUT/go-api.norm.json"
+node "$HERE/compare.js" "$OUT/ts-api.norm.json" "$OUT/go-api.norm.json"
 echo "core-contract: PASS"

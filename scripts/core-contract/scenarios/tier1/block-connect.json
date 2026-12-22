@@ -35,5 +35,8 @@
       "path": "state.envs.{{blockEnvId}}||env",
       "present": true
     }
+  ],
+  "focusEnvIds": [
+    "{{blockEnvId}}"
   ]
 }

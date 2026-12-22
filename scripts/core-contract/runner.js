@@ -179,6 +179,24 @@ const resolveContext = (state, accountId, target = {}) => {
   };
 };
 
+// Replace context-derived ids in recorded payloads with stable tokens. The
+// same payload is sent with real ids; only the transcript is scrubbed.
+const scrubContext = (value, ctx) => {
+  if (typeof value === "string") {
+    for (const [key, id] of Object.entries(ctx)) {
+      if (typeof id === "string" && id && value === id) return `<ctx:${key}>`;
+    }
+    return value;
+  }
+  if (Array.isArray(value)) return value.map((v) => scrubContext(v, ctx));
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) out[k] = scrubContext(v, ctx);
+    return out;
+  }
+  return value;
+};
+
 const substitute = (value, ctx) => {
   if (typeof value === "string") {
     return value.replace(/\{\{(\w+)\}\}/g, (_, key) =>
@@ -203,11 +221,30 @@ const getPath = (root, dotted) => {
   return current;
 };
 
-const projectState = (state, accountId) => {
+const projectState = (state, accountId, focusEnvIds = []) => {
   const account = state.orgUserAccounts?.[accountId] ?? {};
+  const allEnvs = envsOf(state, accountId);
+  // Only compare envs this scenario touched. Unrelated cached parents differ
+  // by how much each core had fetched before the scenario ran.
+  const envs = {};
+  for (const [composite, entry] of Object.entries(allEnvs)) {
+    const parts = composite.split("||");
+    const isOverride = parts.length === 3 && parts[1] === "env";
+    if (isOverride && !focusEnvIds.includes(parts[2])) continue;
+    // Empty override caches are not state; only compare actual overrides.
+    if (isOverride && Object.keys(entry?.env ?? {}).length === 0) continue;
+    if (
+      focusEnvIds.length === 0 ||
+      focusEnvIds.some(
+        (id) => composite === id || composite.startsWith(`${id}||`)
+      )
+    ) {
+      envs[composite] = entry;
+    }
+  }
   return {
     graph: graphOf(state, accountId),
-    envs: envsOf(state, accountId),
+    envs,
     changesets: account.changesets ?? state.changesets ?? {},
     pendingEnvUpdates: account.pendingEnvUpdates ?? [],
   };
@@ -305,7 +342,7 @@ const main = async () => {
         // New local-key and app-block ids only exist after the action.
         Object.assign(ctx, resolveContext(state, accountId, scenario.target));
       }
-      steps.push({ index, action: step.action, payload, result });
+      steps.push({ index, action: step.action, payload: scrubContext(payload, ctx), result });
       const success = result.body?.success === true;
       if (step.expectSuccess === true && !success) {
         failed = `step ${index} ${step.action} failed: ${JSON.stringify(result.body)}`;
@@ -318,7 +355,10 @@ const main = async () => {
     }
 
     const after = await getState(accountId);
-    const projection = projectState(after, accountId);
+    const focusEnvIds = (scenario.focusEnvIds ?? ["{{envId}}", "{{baseEnvId}}", "{{localsId}}"])
+      .map((value) => substitute(value, ctx))
+      .filter(Boolean);
+    const projection = projectState(after, accountId, focusEnvIds);
     const assertionRoot = { state: projection, steps };
     for (const assertion of scenario.asserts ?? []) {
       const assertionPath = substitute(assertion.path, ctx);
@@ -347,7 +387,6 @@ const main = async () => {
       ok: failed === null,
       error: failed,
     });
-    if (failed) break;
   }
 
   if (stateOut) {

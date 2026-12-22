@@ -54,5 +54,8 @@
       "path": "state.envs.{{localsId}}||env.env.{{variable}}",
       "absent": true
     }
+  ],
+  "focusEnvIds": [
+    "{{localsId}}"
   ]
 }

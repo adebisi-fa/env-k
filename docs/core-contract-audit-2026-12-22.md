@@ -135,3 +135,16 @@ that returned nothing (`envs.go:420-428`), so later fetches no-op.
    the harness.
 5. New scenarios: API mutations (create/delete env, RBAC env role, group
    membership), revoke device, upgrade status, lock/unlock.
+## Status: harness trust batch landed
+
+- Focused env state is now compared per scenario (`focusEnvIds`), with
+  generated graph objects, changesets, and key bytes excluded.
+- State patches are still not diffed directly; the resolved env state is the
+  contract. Changeset payload diffs are compared.
+- Stale API captures are deleted, decrypt failures fail the run, and captures
+  are compared unconditionally.
+- Recorder setup/cleanup removes injected `contract_body` lines.
+- Undecryptable blobs are reported as `opaqueBlobs`.
+- Ids use stable hashes; context-derived step payload ids are scrubbed.
+- Scenarios continue after a failure; Go startup waits for a free port and a
+  live `/alive`.

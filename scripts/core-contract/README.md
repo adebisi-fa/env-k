@@ -26,7 +26,7 @@ and select with `--tier=N`.
 
 ## Prerequisites
 
-- Linux host with Docker, Node 24, Go, `mkcert`
+- Linux host with Docker, Node 24, Go, `jq`, `mkcert`
 - the parity stack brought up once (`scripts/parity/up.sh` does this)
 - `scripts/parity/.state/seed.sql` and `public/app/client/cli-ts/build/envkey-core.js`
 
@@ -75,10 +75,10 @@ Artifacts land in `scripts/core-contract/.state/out/`:
 5. `compare.js` deep-diffs the normalized transcripts (and API captures when
    present), printing the JSON path of each difference.
 
-Scenario assertions are the state contract. The full `/state` projection is
-recorded in the transcript for debugging but not diffed: it contains generated
-graph objects and key material that are random per core. Assertions check the
-specific envs, variables, and snapshots that matter.
+The state contract is the resolved env values for the environment ids the
+scenario declares in `focusEnvIds`. Generated graph objects, changesets, and
+per-core symmetric keys are excluded; scenario assertions cover the rest. A
+no-op commit now fails because the focused env state differs.
 
 `fetchEnvkey` steps call `/fetch` for a local key's generated envkey and decrypt
 the response with `contract-fetch` (`public/sdks/envkey-source/cmd/contract-fetch`),

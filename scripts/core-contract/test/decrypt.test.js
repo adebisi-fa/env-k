@@ -21,6 +21,8 @@ test("decrypt_capture unwraps user keys and env blobs", () => {
   const blob = nacl.secretbox(naclUtil.decodeUTF8(JSON.stringify({ X: { val: "one" } })), blobNonce, derive(symmetric));
   const metaNonce = nacl.randomBytes(24);
   const metaBlob = nacl.secretbox(naclUtil.decodeUTF8(JSON.stringify({ variables: { X: {} } })), metaNonce, derive(stateKey));
+  const unknownNonce = nacl.randomBytes(24);
+  const unknownBlob = nacl.secretbox(naclUtil.decodeUTF8("{}"), unknownNonce, derive("unknown-key-0123456789"));
 
   const state = {
     defaultAccountId: "user-1",
@@ -42,6 +44,7 @@ test("decrypt_capture unwraps user keys and env blobs", () => {
       blobs: { app: { environments: { env: {
         env: { data: naclUtil.encodeBase64(blob), nonce: naclUtil.encodeBase64(blobNonce) },
         meta: { data: naclUtil.encodeBase64(metaBlob), nonce: naclUtil.encodeBase64(metaNonce) },
+        inherits: { data: naclUtil.encodeBase64(unknownBlob), nonce: naclUtil.encodeBase64(unknownNonce) },
       } } } },
     },
   };
@@ -58,6 +61,7 @@ test("decrypt_capture unwraps user keys and env blobs", () => {
   assert.deepEqual(out.requests[0].blobs.map((b) => b.path), ["app/environments/env/env", "app/environments/env/meta"]);
   assert.deepEqual(out.requests[0].blobs[0].plain, { X: { val: "one" } });
   assert.deepEqual(out.requests[0].blobs[1].plain, { variables: { X: {} } });
+  assert.deepEqual(out.requests[0].opaqueBlobs, ["app/environments/env/inherits"]);
 });
 
 test("decrypt_capture opens keyables and records other recipients", () => {
@@ -125,6 +129,6 @@ test("decrypt_capture opens keyables and records other recipients", () => {
   const out = JSON.parse(fs.readFileSync(outFile, "utf8")).requests[0];
   assert.equal(out.userKeys[0].key, "<key:1>");
   assert.equal(out.keyables[0].plain, "<key:1>");
-  assert.equal(out.keyables[0].path, "keys/keyableParents/kp-1/generatedEnvkey/localOverrides/data");
+  assert.equal(out.keyables[0].path, "keys/keyableParents/<keyableParent>/generatedEnvkey/localOverrides/data");
   assert.deepEqual(out.opaqueUserKeys, ["user-2/dev-2/app/environments/env/env"]);
 });

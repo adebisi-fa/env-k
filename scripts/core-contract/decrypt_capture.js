@@ -60,12 +60,12 @@ const sortPath = (path) => path.replace(UUID_RE, "<id>");
 const canonicalKeyablePath = (path) => {
   const [prefix, family, ...rest] = path;
   if (family === "keyableParents") {
-    const [kpID, , ...tail] = rest;
-    return [prefix, family, kpID, "generatedEnvkey", ...tail].join("/");
+    const [, , ...tail] = rest;
+    return [prefix, family, "<keyableParent>", "generatedEnvkey", ...tail].join("/");
   }
   if (family === "blockKeyableParents") {
-    const [blockID, kpID, , ...tail] = rest;
-    return [prefix, family, blockID, kpID, "generatedEnvkey", ...tail].join("/");
+    const [blockID, , , ...tail] = rest;
+    return [prefix, family, blockID, "<keyableParent>", "generatedEnvkey", ...tail].join("/");
   }
   return path.join("/");
 };
@@ -179,7 +179,9 @@ const decryptRequest = (body) => {
   const candidateKeys = [...new Set([...wireKeys, ...localKeys])];
 
   const blobs = [];
+  const opaqueBlobs = [];
   walk(payload.blobs ?? {}, ["blobs"], (path, leaf) => {
+    let opened = false;
     for (const key of candidateKeys) {
       const plain = openSymmetric(leaf, key);
       if (plain != null) {
@@ -189,9 +191,11 @@ const decryptRequest = (body) => {
           .join("/")
           .replace(/(\/changesetsById\/)[^/]+(\/data)$/, "$1<changeset>$2");
         blobs.push({ path: blobPath, plain });
+        opened = true;
         break;
       }
     }
+    if (!opened) opaqueBlobs.push(path.slice(1).join("/"));
   });
 
   return {
@@ -209,6 +213,7 @@ const decryptRequest = (body) => {
     ),
     opaqueUserKeys: opaqueUserKeys.sort(),
     opaqueKeyables: opaqueKeyables.sort(),
+    opaqueBlobs: opaqueBlobs.sort(),
   };
 };
 
