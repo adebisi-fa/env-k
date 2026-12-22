@@ -3,6 +3,7 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -143,7 +144,7 @@ func TestBranchCheckoutDispatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("file mode = %o, want 600", info.Mode().Perm())
 	}
 }
@@ -191,6 +192,7 @@ func TestBranchCheckoutNeedsEnvkeyFile(t *testing.T) {
 func TestBranchCheckoutAlreadyCheckedOut(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	state := keysxState()
 	// The .envkey file plus the per-app key file detect the current branch, as
 	// app_detection.ts dotEnvkeyFileToDetectedApp does.
