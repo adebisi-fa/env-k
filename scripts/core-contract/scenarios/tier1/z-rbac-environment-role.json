@@ -1,0 +1,50 @@
+{
+  "name": "rbac-environment-role",
+  "tier": 1,
+  "target": {
+    "appName": "parity-app",
+    "environmentName": "development",
+    "environmentRoleName": "Contract RBAC"
+  },
+  "focusEnvIds": [
+    "__none__"
+  ],
+  "steps": [
+    {
+      "action": "envkey/client/RBAC_CREATE_ENVIRONMENT_ROLE",
+      "payload": {
+        "name": "Contract RBAC",
+        "description": "",
+        "hasLocalKeys": false,
+        "hasServers": false,
+        "defaultAllApps": false,
+        "defaultAllBlocks": false,
+        "settings": {
+          "autoCommit": false
+        },
+        "appRoleEnvironmentRoles": "{{appRoleEnvironmentRoles}}"
+      },
+      "expectSuccess": true
+    },
+    {
+      "action": "envkey/client/RBAC_UPDATE_ENVIRONMENT_ROLE",
+      "payload": {
+        "id": "{{environmentRoleId}}",
+        "name": "Contract RBAC 2",
+        "description": "updated by contract",
+        "appRoleEnvironmentRoles": "{{appRoleEnvironmentRoles}}"
+      },
+      "expectSuccess": true
+    }
+  ],
+  "asserts": [
+    {
+      "path": "state.graph.{{environmentRoleId}}.name",
+      "equals": "Contract RBAC 2"
+    },
+    {
+      "path": "state.graph.{{environmentRoleId}}.description",
+      "equals": "updated by contract"
+    }
+  ]
+}

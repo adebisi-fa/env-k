@@ -214,3 +214,14 @@ The `environment-create` scenario exposed three Go gaps:
 
 The harness also canonicalizes key paths for environments absent from final
 state, since created/deleted env ids are generated per core.
+
+## Status: RBAC environment-role update landed
+
+- Added `RBAC_UPDATE_ENVIRONMENT_ROLE` and `CREATE_GROUP_MEMBERSHIP` API
+  dispatch metadata (the update action was rejected by API logging without it).
+- `z-rbac-environment-role` creates and renames a role, then asserts the graph.
+- Group membership could not become a scenario: the community API registers no
+  handler for `CREATE_GROUP`, so both cores legitimately fail that action.
+- The harness now aligns blobs that only one side can decrypt (key absent from
+  final state) and unions their opaque paths, so decrypt-coverage gaps do not
+  masquerade as payload differences.

@@ -289,6 +289,7 @@ node "$HERE/decrypt_capture.js" --requests "$STATE/ts-requests.log" --state "$OU
 node "$HERE/decrypt_capture.js" --requests "$STATE/go-requests.log" --state "$OUT/go-state.json" --out "$OUT/go-api.json"
 jq -e '.requests | length > 0' "$OUT/ts-api.json" >/dev/null
 jq -e '.requests | length > 0' "$OUT/go-api.json" >/dev/null
+node "$HERE/align_captures.js" "$OUT/ts-api.json" "$OUT/go-api.json"
 node "$HERE/normalize.js" "$OUT/ts-transcript.json" "$OUT/ts.norm.json"
 node "$HERE/normalize.js" "$OUT/go-transcript.json" "$OUT/go.norm.json"
 node "$HERE/compare.js" "$OUT/ts.norm.json" "$OUT/go.norm.json"

@@ -40,6 +40,13 @@
         "id": "{{newEnvId}}"
       },
       "expectSuccess": true
+    },
+    {
+      "action": "envkey/api/RBAC_DELETE_ENVIRONMENT_ROLE",
+      "payload": {
+        "id": "{{environmentRoleId}}"
+      },
+      "expectSuccess": true
     }
   ],
   "asserts": [
