@@ -172,3 +172,20 @@ the `MINISIGN_SECRET_KEY` repository secret. The gate never pushes or publishes.
 - [x] Reproducible second run.
 - [ ] macOS runtime — PENDING-HOST (static reasoning above).
 - [ ] Windows runtime — PENDING-HOST (static reasoning above).
+
+## Hosted CI runtime proof
+
+`.github/workflows/platform-runtime.yml` runs the Go suite and platform
+runtime checks on hosted macOS and Windows runners:
+
+- **Windows: PASS.** Full `go test ./...`, the Wincred keytar-target
+  round-trip, and `envk --version` build/run all succeed.
+- **macOS: BLOCKED — runner capacity.** GitHub did not acquire a hosted macOS
+  runner for `macos-latest` (arm64), `macos-13` (retired 2025-12-04), or
+  `macos-15-intel`; the jobs were cancelled with
+  “The job was not acquired by Runner of type hosted even after multiple
+  attempts.” The workflow is ready and will run unchanged on a self-hosted or
+  cloud Mac, or when hosted capacity is available.
+
+This proves the Go runtime and platform credential-store paths. It does not
+replace the full TS_CLI → Go drop-in flow, which still needs the API stack.
