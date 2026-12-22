@@ -172,3 +172,59 @@ func TestMappedFirewallRoles(t *testing.T) {
 		t.Fatal("unmapped role must be dropped")
 	}
 }
+
+// applyImportedFirewall is the real import step: it maps archive role ids to
+// target roles and forwards both allowlists and merge strategies.
+func TestApplyImportedFirewallUsesMappedRolesAndStrategies(t *testing.T) {
+	f := ownerFixture(t)
+	archive := map[string]any{
+		"org": map[string]any{
+			"environmentRoleIpsAllowed": map[string]any{
+				"arch-role": []any{"10.0.0.0/8"},
+				"unmapped":  []any{"192.168.0.1"},
+			},
+		},
+		"apps": []any{map[string]any{
+			"id": "arch-app",
+			"environmentRoleIpsAllowed": map[string]any{
+				"arch-role": []any{"10.1.0.0/16"},
+			},
+			"environmentRoleIpsMergeStrategies": map[string]any{
+				"arch-role": "override",
+			},
+		}},
+	}
+	idMap := map[string]string{"arch-role": "env-role-1", "arch-app": testAppID}
+	f.api.perAction = map[string]map[string]any{
+		"envkey/api/SET_ORG_ALLOWED_IPS": {"graphUpdatedAt": json.Number("300"), "diffs": []any{}},
+		"envkey/api/SET_APP_ALLOWED_IPS": {"graphUpdatedAt": json.Number("301"), "diffs": []any{}},
+	}
+
+	if err := f.store.applyImportedFirewall(testUserID, archive, idMap, true, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	orgCalls := importedCalls(f, "envkey/api/SET_ORG_ALLOWED_IPS")
+	if len(orgCalls) != 1 {
+		t.Fatalf("org firewall calls = %v", orgCalls)
+	}
+	if asMap(orgCalls[0]["environmentRoleIpsAllowed"])["env-role-1"] == nil {
+		t.Fatalf("org allowlist not mapped: %v", orgCalls[0])
+	}
+	if _, ok := asMap(orgCalls[0]["environmentRoleIpsAllowed"])["unmapped"]; ok {
+		t.Fatalf("unmapped role survived: %v", orgCalls[0])
+	}
+
+	appCalls := importedCalls(f, "envkey/api/SET_APP_ALLOWED_IPS")
+	if len(appCalls) != 1 {
+		t.Fatalf("app firewall calls = %v", appCalls)
+	}
+	if asString(appCalls[0]["id"]) != testAppID {
+		t.Fatalf("app firewall target = %v", appCalls[0])
+	}
+	if asMap(appCalls[0]["environmentRoleIpsAllowed"])["env-role-1"] == nil {
+		t.Fatalf("app allowlist not mapped: %v", appCalls[0])
+	}
+	if asString(asMap(appCalls[0]["environmentRoleIpsMergeStrategies"])["env-role-1"]) != "override" {
+		t.Fatalf("merge strategy not mapped: %v", appCalls[0])
+	}
+}

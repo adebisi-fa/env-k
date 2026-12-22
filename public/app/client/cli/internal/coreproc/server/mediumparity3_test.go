@@ -86,43 +86,98 @@ func TestInitEnvsOptimizedEmptyWritesPlaintextBlobs(t *testing.T) {
 	}
 }
 
-// importCliUsers=false drops CLI users and their grants.
-func TestImportCliUsersSelection(t *testing.T) {
-	sel := map[string]bool{"cli-1": true}
-	if selectedByImport(false, sel, "cli-1") {
-		t.Fatal("importCliUsers=false must drop CLI users")
+// importOrgFixture seeds a minimal cross-org archive for a real import run.
+func importOrgFixture(t *testing.T) (*testFixture, map[string]any) {
+	t.Helper()
+	f := ownerFixture(t)
+	acct := f.store.accountState(testUserID)
+	archive := map[string]any{
+		"org": map[string]any{"id": "archive-org", "name": "Archive Org"},
 	}
-	if !selectedByImport(true, sel, "cli-1") {
-		t.Fatal("importCliUsers=true must keep the selection")
+	acct["filteredOrgArchive"] = archive
+	acct["unfilteredOrgArchive"] = archive
+	f.api.perAction = map[string]map[string]any{
+		actionStartedOrgImport:  {"graphUpdatedAt": json.Number("300"), "diffs": []any{}},
+		actionFinishedOrgImport: {"graphUpdatedAt": json.Number("301"), "diffs": []any{}},
 	}
-	if selectedByImport(true, map[string]bool{"other": true}, "cli-1") {
-		t.Fatal("id selection must still filter")
+	return f, archive
+}
+
+func importedCalls(f *testFixture, actionType string) []map[string]any {
+	var out []map[string]any
+	for i, call := range f.api.calls {
+		if call == actionType && i < len(f.api.payloads) {
+			out = append(out, f.api.payloads[i])
+		}
+	}
+	return out
+}
+
+// importCliUsers=false must skip CLI users through the real import, not just
+// through the selection helper.
+func TestImportOrgHonorsImportCliUsersFalse(t *testing.T) {
+	f, archive := importOrgFixture(t)
+	archive["defaultOrgRoles"] = []any{map[string]any{"id": "role-1", "defaultName": "Org Owner"}}
+	archive["cliUsers"] = []any{map[string]any{"id": "arch-cli", "name": "import-cli", "orgRoleId": "role-1"}}
+	f.api.perAction["envkey/api/CREATE_CLI_USER"] = map[string]any{
+		"graphUpdatedAt": json.Number("302"), "diffs": []any{},
+	}
+
+	if _, err := f.store.importOrg(testUserID, "c1",
+		map[string]any{"importCliUsers": false}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	if calls := importedCalls(f, "envkey/api/CREATE_CLI_USER"); len(calls) != 0 {
+		t.Fatalf("importCliUsers=false created CLI users: %v", calls)
 	}
 }
 
-// Default environment-role settings from the archive are applied when they
-// differ from the target role.
-func TestSyncDefaultEnvironmentRoleSettings(t *testing.T) {
-	f := ownerFixture(t)
+// importCliUsers=true must reach CREATE_CLI_USER through the real import.
+func TestImportOrgImportsSelectedCliUsers(t *testing.T) {
+	f, archive := importOrgFixture(t)
+	archive["defaultOrgRoles"] = []any{map[string]any{"id": "role-1", "defaultName": "Org Owner"}}
+	archive["cliUsers"] = []any{map[string]any{"id": "arch-cli", "name": "import-cli", "orgRoleId": "role-1"}}
+	f.api.perAction["envkey/api/CREATE_CLI_USER"] = map[string]any{
+		"graphUpdatedAt": json.Number("302"), "diffs": []any{},
+	}
+
+	if _, err := f.store.importOrg(testUserID, "c1",
+		map[string]any{"importCliUsers": true}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	calls := importedCalls(f, "envkey/api/CREATE_CLI_USER")
+	if len(calls) != 1 || asString(calls[0]["name"]) != "import-cli" {
+		t.Fatalf("CREATE_CLI_USER calls = %v", calls)
+	}
+}
+
+// Default environment-role settings from the archive are applied through the
+// real import, not by calling the sync helper directly.
+func TestImportOrgAppliesDefaultEnvironmentRoleSettings(t *testing.T) {
+	f, archive := importOrgFixture(t)
 	graph := f.store.accountState(testUserID)["graph"].(map[string]any)
-	graph["env-role-default"] = map[string]any{
-		"type": "environmentRole", "id": "env-role-default",
+	graph["env-role-dev"] = map[string]any{
+		"type": "environmentRole", "id": "env-role-dev",
 		"isDefault": true, "defaultName": "Development",
 		"settings": map[string]any{"requireLockout": false},
 	}
-	archiveRoles := []map[string]any{{
-		"id": "archive-role", "defaultName": "Development",
+	archive["defaultEnvironmentRoles"] = []any{map[string]any{
+		"id": "arch-dev", "defaultName": "Development",
 		"settings": map[string]any{"requireLockout": true},
 	}}
-	idMap := map[string]string{"archive-role": "env-role-default"}
-	f.api.perAction = map[string]map[string]any{
-		"envkey/api/RBAC_UPDATE_ENVIRONMENT_ROLE_SETTINGS": {"type": "graphDiffs", "diffs": []any{}, "graphUpdatedAt": json.Number("120")},
+	f.api.perAction["envkey/api/RBAC_UPDATE_ENVIRONMENT_ROLE_SETTINGS"] = map[string]any{
+		"graphUpdatedAt": json.Number("302"), "diffs": []any{},
 	}
-	if err := f.store.syncDefaultEnvironmentRoleSettings(testUserID, archiveRoles, idMap, nil, f.api); err != nil {
+
+	if _, err := f.store.importOrg(testUserID, "c1", map[string]any{}, nil, f.api); err != nil {
 		t.Fatal(err)
 	}
-	if asMap(f.api.lastPayload["settings"])["requireLockout"] != true {
-		t.Fatalf("payload = %v", f.api.lastPayload)
+	calls := importedCalls(f, "envkey/api/RBAC_UPDATE_ENVIRONMENT_ROLE_SETTINGS")
+	if len(calls) != 1 {
+		t.Fatalf("role settings calls = %v", calls)
+	}
+	if asString(calls[0]["id"]) != "env-role-dev" || asMap(calls[0]["settings"])["requireLockout"] != true {
+		t.Fatalf("role settings payload = %v", calls[0])
 	}
 }
 

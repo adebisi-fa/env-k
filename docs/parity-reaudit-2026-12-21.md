@@ -131,12 +131,17 @@ scenarios now pass on both cores, including decrypted `UPDATE_ENVS` payloads.
 
 ## Test-oracle debt
 
-Weak or helper-only tests remain for: firewall import merge strategies (High
-#6), action-diff filtering (#10), retry delays (#11), org export inheritance
-metadata (#14), `importCliUsers` through a real import (#15), imported default
-environment-role settings (#16), strict positional args, and the `envs show
---keys` alias. Their code was inspected and is fixed; the next pass should
-replace those oracles rather than add more shape assertions.
+Resolved 2026-12-22 for the six core rows:
+
+- Firewall import merge strategies: `TestApplyImportedFirewallUsesMappedRolesAndStrategies`.
+- Action-diff filtering: `TestNonFetchActionResponseDiffsOmitEnvs` through the real `/action` handler.
+- Retry delays: `TestAPIRetriesGatewayFailures` records the production 1.5s/3s sleeps.
+- Org export inheritance metadata: `TestExportOrgMergesInheritanceMetadata` decrypts the archive.
+- `importCliUsers`: `TestImportOrgHonorsImportCliUsersFalse` and the true-path test run `importOrg`.
+- Default environment-role settings: `TestImportOrgAppliesDefaultEnvironmentRoleSettings` runs `importOrg`.
+
+Still weak: strict positional args and the `envs show --keys` alias. Remaining
+core rows are code-complete; these two are CLI test debt, not behaviour gaps.
 
 ## Commit redistributed every env key (found by the core-contract harness)
 

@@ -143,6 +143,10 @@ func (a *apiClient) postActionRequest(store *stateStore, accountID, actionType s
 // twice, after 1.5s and 3s.
 var apiRetryDelays = []time.Duration{1500 * time.Millisecond, 3 * time.Second}
 
+// apiRetrySleep is a test seam: production sleeps, tests record the requested
+// delays without waiting.
+var apiRetrySleep = time.Sleep
+
 func (a *apiClient) postActionRequestAt(hostURL, actionType string, payload any, meta map[string]any) (map[string]any, error) {
 	body := map[string]any{
 		"type":    actionType,
@@ -173,7 +177,7 @@ func (a *apiClient) postActionRequestAt(hostURL, actionType string, payload any,
 		if (res.StatusCode == http.StatusBadGateway ||
 			res.StatusCode == http.StatusServiceUnavailable ||
 			res.StatusCode == http.StatusGatewayTimeout) && attempt < len(apiRetryDelays) {
-			time.Sleep(apiRetryDelays[attempt])
+			apiRetrySleep(apiRetryDelays[attempt])
 			continue
 		}
 		break

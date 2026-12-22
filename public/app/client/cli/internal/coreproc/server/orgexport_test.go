@@ -114,3 +114,57 @@ func TestExportOrgDebugKey(t *testing.T) {
 		t.Fatalf("debug key = %v", asMap(res)["encryptionKey"])
 	}
 }
+
+// Export merges the meta and inherits composites into the base env, like TS
+// org_import_export.ts. A base-only export loses descriptions and inheritance
+// links on re-import.
+func TestExportOrgMergesInheritanceMetadata(t *testing.T) {
+	f := ownerFixture(t)
+	envs := asMap(f.store.accountState(testUserID)["envs"])
+	envs[envComposite(testEnvID, "meta")] = map[string]any{
+		"key": "meta-key",
+		"env": map[string]any{
+			"variables": map[string]any{
+				"FOO": map[string]any{"description": "primary foo", "isRequired": true},
+			},
+		},
+	}
+	envs[envComposite(testEnvID, "inherits")] = map[string]any{
+		"key": "inherits-key",
+		"env": map[string]any{
+			"inherits": map[string]any{"base-env": []any{"FOO"}},
+		},
+	}
+	// Keep export from refetching and replacing the seeded composites.
+	asMap(f.store.accountState(testUserID)["envsFetchedAt"])[testAppID] = 1000
+
+	path := filepath.Join(t.TempDir(), "org.envkey")
+	res, err := f.store.exportOrg(testUserID, "c1", map[string]any{"filePath": path}, nil, f.api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var encrypted crypto.EncryptedData
+	if err := json.Unmarshal(raw, &encrypted); err != nil {
+		t.Fatal(err)
+	}
+	plain, err := crypto.DecryptSymmetric(&encrypted, []byte(asString(asMap(res)["encryptionKey"])))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var archive map[string]any
+	if err := json.Unmarshal(plain, &archive); err != nil {
+		t.Fatal(err)
+	}
+	env := asMap(asMap(archive["envs"])[testEnvID])
+	foo := asMap(asMap(env["variables"])["FOO"])
+	if asString(foo["description"]) != "primary foo" || foo["isRequired"] != true {
+		t.Fatalf("meta fields missing from export: %v", foo)
+	}
+	if asSlice(asMap(env["inherits"])["base-env"]) == nil {
+		t.Fatalf("inherits composite missing from export: %v", env)
+	}
+}

@@ -1,8 +1,10 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -21,9 +23,10 @@ func TestAPIRetriesGatewayFailures(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	old := apiRetryDelays
-	apiRetryDelays = []time.Duration{time.Millisecond, time.Millisecond}
-	defer func() { apiRetryDelays = old }()
+	var slept []time.Duration
+	oldSleep := apiRetrySleep
+	apiRetrySleep = func(d time.Duration) { slept = append(slept, d) }
+	defer func() { apiRetrySleep = oldSleep }()
 
 	client := &apiClient{http: srv.Client()}
 	res, err := client.postActionRequestAt(srv.URL, "envkey/api/TEST", map[string]any{}, map[string]any{})
@@ -32,6 +35,9 @@ func TestAPIRetriesGatewayFailures(t *testing.T) {
 	}
 	if res["ok"] != true || atomic.LoadInt32(&calls) != 3 {
 		t.Fatalf("res=%v calls=%d, want success on third attempt", res, calls)
+	}
+	if len(slept) != 2 || slept[0] != 1500*time.Millisecond || slept[1] != 3*time.Second {
+		t.Fatalf("retry delays = %v, want [1.5s 3s]", slept)
 	}
 }
 
@@ -83,6 +89,46 @@ func TestFilterActionDiffState(t *testing.T) {
 		if filtered["graph"] == nil {
 			t.Fatal("filter must keep other state")
 		}
+	}
+}
+
+// A non-fetch graph action that drops a parent also drops its cached envs.
+// The HTTP response must omit those /envs diffs while keeping graph diffs.
+func TestNonFetchActionResponseDiffsOmitEnvs(t *testing.T) {
+	f := ownerFixture(t)
+	if len(asMap(f.store.accountState(testUserID)["envs"])) == 0 {
+		t.Fatal("fixture must have fetched envs")
+	}
+	f.api.perAction = map[string]map[string]any{
+		"envkey/api/DELETE_APP": {
+			"graphUpdatedAt": json.Number("300"),
+			"diffs":          []any{map[string]any{"op": "remove", "path": "/" + testAppID}},
+		},
+	}
+	body := `{"action":{"type":"envkey/api/DELETE_APP","payload":{"id":"` + testAppID + `"}},"context":{"accountIdOrCliKey":"` + testUserID + `","clientId":"client-1"}}`
+	res := runAction(t, f, body)
+	var parsed map[string]any
+	if err := json.Unmarshal(res.Body.Bytes(), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if success, _ := parsed["success"].(bool); !success {
+		t.Fatalf("DELETE_APP failed: %s", res.Body.String())
+	}
+	sawGraph := false
+	for _, raw := range asSlice(parsed["diffs"]) {
+		path := asString(asMap(raw)["path"])
+		if strings.HasPrefix(path, "/envs") {
+			t.Fatalf("non-fetch response leaked env diff %q", path)
+		}
+		if strings.HasPrefix(path, "/graph/"+testAppID) {
+			sawGraph = true
+		}
+	}
+	if !sawGraph {
+		t.Fatalf("response diffs missing graph removal: %s", res.Body.String())
+	}
+	if got := len(asMap(f.store.accountState(testUserID)["envs"])); got != 0 {
+		t.Fatalf("DELETE_APP left %d env entries; nothing was filtered", got)
 	}
 }
 
