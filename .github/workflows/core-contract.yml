@@ -33,19 +33,19 @@ jobs:
       NODE_OPTIONS: --openssl-legacy-provider
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Configure mkcert CA path
         run: echo "CAROOT=$RUNNER_TEMP/mkcert-ca" >> "$GITHUB_ENV"
 
       - name: Set up Node 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: npm
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: "1.27.x"
           cache-dependency-path: public/app/client/cli/go.sum
@@ -91,7 +91,7 @@ jobs:
 
       - name: Upload harness artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: core-contract-artifacts
           path: scripts/core-contract/.state/out
