@@ -497,6 +497,12 @@ func (s *stateStore) commitEnvs(accountID string, payload map[string]any, reques
 				"key": inheritsKey,
 				"env": map[string]any{"inherits": inheritsPlain},
 			}
+		} else {
+			// TS leaves an empty locals inherits composite (no key), which is
+			// part of the post-commit state patch.
+			envsAfter[envComposite(envID, "inherits")] = map[string]any{
+				"env": map[string]any{"inherits": map[string]any{}},
+			}
 		}
 		if !upgradeCrypto {
 			existingChangesets := changesetsEntry["changesets"]
