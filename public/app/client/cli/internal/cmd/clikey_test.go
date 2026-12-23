@@ -120,7 +120,8 @@ func TestCLIKeyConflictsWithAccount(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
 		t.Fatalf("stdout not JSON: %v %q", err, stdout)
 	}
-	if !strings.Contains(got["error"].(string), "mutually exclusive") {
-		t.Fatalf("error = %v", got["error"])
+	message, _ := got["message"].(string)
+	if !strings.Contains(message, "mutually exclusive") || got["error"] != nil {
+		t.Fatalf("error shape = %v, want message and no error", got)
 	}
 }

@@ -50,6 +50,16 @@ func (a *app) errLine(args ...any) {
 	fmt.Fprintln(a.err, joinLines(args))
 }
 
+// verbosef mirrors app_detection.ts logVerbose: diagnostics only when the
+// global --verbose flag is set. Auto mode suppresses it like other console
+// output.
+func (a *app) verbosef(format string, args ...any) {
+	if !a.verbose {
+		return
+	}
+	a.errLine(fmt.Sprintf(format, args...))
+}
+
 // succeed implements lib/process.ts exit(0): in auto mode an unwritten result
 // emits {"ok":true}.
 func (a *app) succeed() error {

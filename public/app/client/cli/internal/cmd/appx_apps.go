@@ -85,7 +85,11 @@ type appxDetectedApp struct {
 }
 
 func appxDetect(st *coreproc.State, cwd string) *appxDetectedApp {
-	detected := detectProject(st, cwd)
+	return appxDetectVerbose(st, cwd, nil)
+}
+
+func appxDetectVerbose(st *coreproc.State, cwd string, logf func(string, ...any)) *appxDetectedApp {
+	detected := detectProjectVerbose(st, cwd, logf)
 	if detected == nil {
 		return nil
 	}
@@ -154,10 +158,11 @@ func appxAccountForOrg(st *coreproc.State, orgID string) string {
 func (a *app) runAppsCurrent(short bool) error {
 	s, err := a.initCore(false)
 	if err != nil {
+		a.verbosef("apps current: %v", err)
 		return err
 	}
 	cwd, _ := os.Getwd()
-	detected := appxDetect(s.state, cwd)
+	detected := appxDetectVerbose(s.state, cwd, a.verbosef)
 	if detected == nil {
 		if !short {
 			a.line("No valid ENVKEY, .env file, or .envkey config file was found")

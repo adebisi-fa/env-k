@@ -57,8 +57,9 @@ type app struct {
 	// command-specific flags
 	showVars []string
 
-	detected *detectedProject
-	mode     *cliout.Mode
+	detected       *detectedProject
+	mode           *cliout.Mode
+	commandStarted bool
 }
 
 // Run executes the CLI with args and returns its exit code.
@@ -71,7 +72,13 @@ func Run(opts Options, args []string) int {
 			// TS yargs failFn (prompt rejections) and the blocks-list bundle
 			// crash both exit 1 with empty stdout in auto mode.
 			if !isSilentFailure(err) {
-				a.mode.Fail(err.Error())
+				// Parser/validation failures use yargs' "message" shape;
+				// command failures keep the "error" shape.
+				if !a.commandStarted || isParserFailure(err) {
+					a.mode.FailMessage(err.Error())
+				} else {
+					a.mode.Fail(err.Error())
+				}
 			}
 		} else {
 			fmt.Fprintln(a.err, err)
@@ -199,7 +206,48 @@ func (a *app) buildRoot() {
 	addTopLevelAlias(root, a.branchCommand(), "checkout")
 	addTopLevelAlias(root, a.usersCommand(), "invite")
 	root.AddCommand(a.authorizeDeviceAliasCommand())
+	a.instrumentCommandTree(root)
 	a.root = root
+}
+
+// parserFailure marks an error as a parser/validation failure, which yargs
+// reports with a "message" field instead of "error".
+type parserFailure struct{ err error }
+
+func (e parserFailure) Error() string { return e.err.Error() }
+func (e parserFailure) Unwrap() error { return e.err }
+
+func isParserFailure(err error) bool {
+	var marker parserFailure
+	return errors.As(err, &marker)
+}
+
+// instrumentCommandTree marks parser failures and records whether a command
+// handler started. Cobra does not distinguish parse/arg failures from RunE
+// failures, so Run uses these markers to pick the yargs-compatible shape.
+func (a *app) instrumentCommandTree(cmd *cobra.Command) {
+	if cmd.Args != nil {
+		orig := cmd.Args
+		cmd.Args = func(c *cobra.Command, args []string) error {
+			if err := orig(c, args); err != nil {
+				return parserFailure{err}
+			}
+			return nil
+		}
+	}
+	if cmd.RunE != nil {
+		orig := cmd.RunE
+		cmd.RunE = func(c *cobra.Command, args []string) error {
+			a.commandStarted = true
+			return orig(c, args)
+		}
+	}
+	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		return parserFailure{err}
+	})
+	for _, child := range cmd.Commands() {
+		a.instrumentCommandTree(child)
+	}
 }
 
 // demandSubcommand mirrors yargs demandCommand: a bare group prints help (or
@@ -208,5 +256,5 @@ func (a *app) demandSubcommand(cmd *cobra.Command) error {
 	if !a.auto() {
 		_ = cmd.Help()
 	}
-	return errors.New("Not enough non-option arguments: got 0, need at least 1")
+	return parserFailure{errors.New("Not enough non-option arguments: got 0, need at least 1")}
 }

@@ -57,14 +57,15 @@ func TestGroupDemandSubcommandAutoMode(t *testing.T) {
 			t.Fatalf("%s --json exit = %d (stdout %q stderr %q)", group, code, out.String(), errOut.String())
 		}
 		var obj struct {
-			OK    bool   `json:"ok"`
-			Error string `json:"error"`
+			OK      bool   `json:"ok"`
+			Message string `json:"message"`
+			Error   string `json:"error"`
 		}
 		if err := json.Unmarshal(out.Bytes(), &obj); err != nil {
 			t.Fatalf("%s --json is not JSON: %v (%q)", group, err, out.String())
 		}
-		if obj.OK || obj.Error == "" {
-			t.Fatalf("%s --json = %#v", group, obj)
+		if obj.OK || obj.Message == "" || obj.Error != "" {
+			t.Fatalf("%s --json = %#v, want message and no error", group, obj)
 		}
 	}
 }

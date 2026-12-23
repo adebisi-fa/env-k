@@ -25,12 +25,23 @@ type detectedProject struct {
 }
 
 func detectProject(st *coreproc.State, cwd string) *detectedProject {
+	return detectProjectVerbose(st, cwd, nil)
+}
+
+func detectProjectVerbose(st *coreproc.State, cwd string, logf func(string, ...any)) *detectedProject {
+	log := func(format string, args ...any) {
+		if logf != nil {
+			logf(format, args...)
+		}
+	}
 	if st == nil {
 		return nil
 	}
 	if envkey := os.Getenv("ENVKEY"); envkey != "" {
+		log("detect app: checking ENVKEY environment variable")
 		if detected := detectedFromEnvkey(st, envkey); detected != nil {
 			detected.EnvkeyFromEnv = true
+			log("detect app: matched ENVKEY environment variable")
 			return detected
 		}
 	}
@@ -40,19 +51,24 @@ func detectProject(st *coreproc.State, cwd string) *detectedProject {
 	}
 	for {
 		dotenvkey := filepath.Join(dir, ".envkey")
+		log("detect app: checking for .envkey: %s", dotenvkey)
 		if detected := detectedFromDotenvkey(st, dotenvkey); detected != nil {
+			log("detect app: found .envkey: %s", dotenvkey)
 			return detected
 		}
 		dotenv := filepath.Join(dir, ".env")
+		log("detect app: checking for .env: %s", dotenv)
 		if raw, err := os.ReadFile(dotenv); err == nil {
 			if envkey := dotenvValue(string(raw), "ENVKEY"); envkey != "" {
 				if detected := detectedFromEnvkey(st, envkey); detected != nil {
+					log("detect app: found ENVKEY in .env: %s", dotenv)
 					return detected
 				}
 			}
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
+			log("detect app: no matching app")
 			return nil
 		}
 		dir = parent

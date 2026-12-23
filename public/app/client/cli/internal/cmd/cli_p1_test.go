@@ -15,17 +15,23 @@ import (
 
 // yargs failFn emits a JSON error even when flag parsing fails.
 func TestJSONModeParserErrorsAreJSON(t *testing.T) {
-	var out, errBuf bytes.Buffer
-	code := Run(Options{Out: &out, Err: &errBuf}, []string{"--json", "logs", "--not-a-flag"})
-	if code != 1 {
-		t.Fatalf("exit = %d, want 1", code)
+	cases := [][]string{
+		{"--json", "logs", "--not-a-flag"},
+		{"--json", "not-a-command"},
+		{"--json", "core", "stop", "extra"},
 	}
-	var parsed map[string]any
-	if err := json.Unmarshal(out.Bytes(), &parsed); err != nil {
-		t.Fatalf("stdout = %q, want JSON: %v", out.String(), err)
-	}
-	if parsed["ok"] != false {
-		t.Fatalf("parsed = %v", parsed)
+	for _, args := range cases {
+		var out, errBuf bytes.Buffer
+		if code := Run(Options{Out: &out, Err: &errBuf}, args); code != 1 {
+			t.Fatalf("%v exit = %d, want 1", args, code)
+		}
+		var parsed map[string]any
+		if err := json.Unmarshal(out.Bytes(), &parsed); err != nil {
+			t.Fatalf("%v stdout = %q, want JSON: %v", args, out.String(), err)
+		}
+		if parsed["ok"] != false || parsed["message"] == nil || parsed["error"] != nil {
+			t.Fatalf("%v parsed = %v, want ok:false + message and no error", args, parsed)
+		}
 	}
 }
 
@@ -58,6 +64,30 @@ func writeProjectFile(t *testing.T, dir, name, content string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestVerboseLogsProjectDetection(t *testing.T) {
+	dir := t.TempDir()
+	writeProjectFile(t, dir, ".envkey", `{"orgId":"o1","appId":"a1"}`)
+	cfg := tempConfig(t)
+	appxChdir(t, dir)
+	srv := fakeCore(t, signedInState())
+
+	_, stderr, code := runWithFakeCore(t, srv.URL, cfg, "apps", "current", "--verbose")
+	if code != 0 {
+		t.Fatalf("verbose exit = %d (stderr %q)", code, stderr)
+	}
+	if !strings.Contains(stderr, "detect app:") {
+		t.Fatalf("verbose stderr = %q, want detection diagnostics", stderr)
+	}
+
+	_, quiet, code := runWithFakeCore(t, srv.URL, cfg, "apps", "current")
+	if code != 0 {
+		t.Fatalf("quiet exit = %d", code)
+	}
+	if quiet != "" {
+		t.Fatalf("non-verbose stderr = %q, want empty", quiet)
 	}
 }
 

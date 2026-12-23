@@ -71,13 +71,13 @@ Fixed now: interactive `envs set --message` now asks `Commit all changes?`
 instead of returning "Missing required arguments"; text-mode log paging reads
 the terminal size (24-row fallback).
 
-Still partial, deliberately:
+Resolved 2026-12-23:
 
-- JSON parser/validation failures use `{"ok":false,"error":…}` instead of the
-  yargs `{"ok":false,"message":…}` shape. Changing `Mode.Fail` changes command
-  failures too, so it needs a parser-specific path.
-- Global `--verbose` is registered and ignored. TS uses it for project
-  detection and `apps current` extras.
+- Parser/validation failures now emit yargs' `{"ok":false,"message":…}` shape;
+  command failures keep `{"ok":false,"error":…}`. Cobra parse/arg/flag errors
+  are marked separately from `RunE` errors.
+- Global `--verbose` now logs project detection and `apps current` failures,
+  matching the TS diagnostics.
 
 ## New gap found after the re-audit: local overrides cannot commit (High)
 

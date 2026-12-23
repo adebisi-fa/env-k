@@ -99,7 +99,7 @@ func (a *app) initCoreMode(requireAuth, forceChooseAccount bool) (*session, erro
 	}
 	if a.detected == nil {
 		if cwd, err := os.Getwd(); err == nil {
-			a.detected = detectProject(st, cwd)
+			a.detected = detectProjectVerbose(st, cwd, a.verbosef)
 		}
 	}
 	s := &session{client: client, state: st, detected: a.detected}

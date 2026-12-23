@@ -124,16 +124,26 @@ func (m *Mode) Out(fields Object) error {
 	return writeJSON(m.out, value, m.pretty)
 }
 
-// Fail writes the auto-mode error object. Outside auto mode it is a no-op and
-// the caller prints the human error to stderr.
+// Fail writes the auto-mode command-error object. Outside auto mode it is a
+// no-op and the caller prints the human error to stderr.
 func (m *Mode) Fail(message string) {
+	m.fail("error", message)
+}
+
+// FailMessage writes a parser/validation failure the way yargs' failFn does:
+// {"ok":false,"message":...}. Command failures keep the "error" key.
+func (m *Mode) FailMessage(message string) {
+	m.fail("message", message)
+}
+
+func (m *Mode) fail(key, message string) {
 	if !m.enabled || m.wrote {
 		return
 	}
 	m.wrote = true
 	_ = writeJSON(m.out, Object{
 		{Key: "ok", Value: false},
-		{Key: "error", Value: message},
+		{Key: key, Value: message},
 	}, m.pretty)
 }
 
