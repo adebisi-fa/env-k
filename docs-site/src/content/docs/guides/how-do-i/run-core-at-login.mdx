@@ -1,0 +1,26 @@
+---
+title: Run the core at login
+description: Install the per-user envk core service on a headless Linux or macOS machine.
+---
+
+The desktop app starts the core for you. On a headless machine, install the
+per-user service once:
+
+```bash
+envk core install-service
+```
+
+This starts `core serve` immediately and at future logins: a systemd user unit
+on Linux, a LaunchAgent on macOS. It stops an existing core first so the service
+owns the ports. Logs go to `~/.envkey/logs/core.log`.
+
+Linux boot-without-login is optional and needs lingering:
+
+```bash
+sudo loginctl enable-linger "$USER"
+```
+
+Windows has no service command; run `envk core start` or manage startup
+yourself. Full paths, auth-mode behavior, and troubleshooting are in
+[Core process → Service
+installation](/reference/core/#service-installation).

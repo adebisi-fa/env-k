@@ -38,9 +38,17 @@ export default defineConfig({
           label: 'Use',
           items: [
             { label: 'Clients', link: '/install/clients/' },
-            { label: 'Protect your own app', link: '/guides/solo-developer/' },
-            { label: 'Team workflow', link: '/guides/team-workflow/' },
-            { label: 'How do I . . .', link: '/guides/how-do-i/' },
+            {
+              label: 'How do I . . .',
+              items: [
+                { label: 'Overview', link: '/guides/how-do-i/' },
+                { label: 'Accept an invitation to an org', link: '/guides/how-do-i/accept-invitation/' },
+                { label: 'Run the core at login', link: '/guides/how-do-i/run-core-at-login/' },
+                { label: 'Manage variables for an App', link: '/guides/how-do-i/manage-app-variables/' },
+                { label: 'Protect your own app', link: '/guides/solo-developer/' },
+                { label: 'Setup a team app', link: '/guides/team-workflow/' },
+              ],
+            },
             { label: 'Migrate with an AI agent', link: '/guides/ai-agents/' },
           ],
         },

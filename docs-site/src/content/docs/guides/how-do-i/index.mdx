@@ -1,0 +1,45 @@
+---
+title: How Do I . . .
+description: Short answers for joining an org, starting the core, and managing an app's variables, plus setup guides.
+---
+
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+
+Task-sized answers for the things people do right after a server is running.
+Each task page has a web UI path and a CLI path; use whichever matches where
+you work.
+
+## Task-sized answers
+
+<CardGrid>
+  <LinkCard
+    title="Accept an invitation to an org"
+    href="/guides/how-do-i/accept-invitation/"
+    description="Use the invite token and the separate encryption token, then verify the device."
+  />
+  <LinkCard
+    title="Run the core at login"
+    href="/guides/how-do-i/run-core-at-login/"
+    description="Install the per-user service on a headless Linux or macOS machine."
+  />
+  <LinkCard
+    title="Manage variables for an App"
+    href="/guides/how-do-i/manage-app-variables/"
+    description="Stage, commit, import, export, review, and consume an app's variables."
+  />
+</CardGrid>
+
+## Setup guides
+
+<CardGrid>
+  <LinkCard
+    title="Protect your own app"
+    href="/guides/solo-developer/"
+    description="One developer, one app, and the habits that keep secrets out of git and shell history."
+  />
+  <LinkCard
+    title="Setup a team app"
+    href="/guides/team-workflow/"
+    description="DevOps, team lead, and developer roles with least privilege across three machines."
+  />
+</CardGrid>

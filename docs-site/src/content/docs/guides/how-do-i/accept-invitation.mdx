@@ -1,0 +1,73 @@
+---
+title: Accept an invitation to an org
+description: Join an organization with the invite token and the separate encryption token, from the web UI or the CLI.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+An invite needs two separate secrets:
+
+| Token | Where it comes from |
+| --- | --- |
+| **Invite Token** | The invite email sent to you by the EnvKey server |
+| **Encryption Token** | Sent directly by the person who invited you, through a channel you trust |
+
+They are deliberately not sent together. If you only have one, ask the
+inviter before trying again.
+
+### In the web UI
+
+1. Open the web UI and choose **Accept Invite** in the sidebar, or follow the
+   link in the invite email.
+2. Paste the **Invite Token** from the email.
+3. Paste the **Encryption Token** from the inviter.
+4. Choose **Next**. The invite is loaded and verified; check that the listed
+   sender is the person you expect.
+5. Give the device a unique **Device Name**, then choose **Sign In**.
+6. If the organization requires a device passphrase or uses SSO, complete that
+   prompt.
+
+The new device appears under your account, and the apps your roles allow appear
+in the app list.
+
+### In the CLI
+
+Start the local core once, then accept the invite:
+
+```bash
+envk core start
+
+envk accounts accept-invite \
+  --invite-token "$INVITE_TOKEN" \
+  --encryption-token "$ENCRYPTION_TOKEN" \
+  --name work-laptop
+```
+
+`--name` is the device name; choose one that identifies the machine and is not
+already used by another active device on your account. Then verify:
+
+```bash
+envk whoami
+envk apps list
+```
+
+Device grants use the same screen and command: they authorize another device
+for an existing account instead of joining a new org.
+
+<Aside type="caution" title="Tokens are one-time credentials">
+  Do not paste tokens into a shared issue, chat channel, or commit. If a token
+  is exposed, ask an org admin to revoke the invite or device and issue a new
+  one.
+</Aside>
+
+### If accepting fails
+
+- **Invite Token invalid** — the invite expired, was already accepted, or was
+  copied incompletely. Ask for a fresh invite.
+- **There was a problem loading and verifying your invite** — the two tokens
+  are usually swapped or truncated. Paste the invite token in the first field
+  and the encryption token in the second.
+- **You already have a device with the same name** — pick a different device
+  name in the web UI.
+- **Authentication required** — start the local core (`envk core start`) and
+  run the CLI command again.
