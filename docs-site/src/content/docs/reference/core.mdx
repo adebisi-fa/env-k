@@ -22,7 +22,7 @@ The CLI and desktop start it; `envk core ...` manages it.
 | `core status` | — | Report whether the core is running. |
 | `core token` | — | Print the keyring-backed pairing token for token-mode clients. |
 | `core rotate-token` | — | Replace the pairing secret; previously issued browser tokens stop working. |
-| `core install-service` | `--auth-mode` | Install a per-user systemd unit or launchd LaunchAgent that runs `core serve` at boot/login. |
+| `core install-service` | `--auth-mode` | Install a per-user systemd unit or launchd LaunchAgent that runs `core serve` at login. |
 | `core uninstall-service` | — | Remove the service. |
 
 `--auth-mode` is persistent on `envk core`, so it is accepted by the service
@@ -93,17 +93,71 @@ retrying until the account changes. No setting is required.
 | `~/.config/systemd/user/envk-core.service` | Linux service unit from `core install-service`. |
 | `~/Library/LaunchAgents/dev.envk.core.plist` | macOS LaunchAgent from `core install-service`. |
 
-`core install-service` pins the resolved `--auth-mode` in the unit/plist.
-**It does not persist `--allowed-origins` or `ENVK_CORE_ALLOWED_ORIGINS`** — a
-browser-facing service needs that value supplied through the service manager
-(for example a systemd drop-in with `Environment=`), not only the install
-shell.
+## Service installation
 
-Linux boot start without a login also needs lingering:
+`core install-service` installs a per-user service that runs `core serve` at
+login. Use it on headless machines, or when the desktop app will not start the
+core. The desktop app does not need it.
+
+| Platform | Service | File |
+| --- | --- | --- |
+| Linux | systemd user unit `envk-core.service` | `~/.config/systemd/user/envk-core.service` |
+| macOS | LaunchAgent `dev.envk.core` | `~/Library/LaunchAgents/dev.envk.core.plist` |
+| Windows | no service command | use `envk core start`, or manage startup yourself |
+
+### What installation does
+
+1. Resolves the auth mode (`token` by default; `--auth-mode ua` or
+   `ENVK_CORE_AUTH_MODE` persists a different one).
+2. Stops a core started by `core start` or the desktop app, so the service owns
+   the ports.
+3. Writes the unit/plist and enables it.
+4. Starts the service immediately; it also starts at future logins.
+
+The resolved auth mode is pinned in the unit/plist. `--allowed-origins` and
+`ENVK_CORE_ALLOWED_ORIGINS` are **not** persisted; a browser-facing service
+needs the allowlist supplied through the service manager, such as a systemd
+drop-in with `Environment=` or the LaunchAgent's `EnvironmentVariables`, not
+only from the install shell.
+
+Logs go to `~/.envkey/logs/core.log`.
+
+### Login vs boot
+
+- **Linux:** the systemd user unit starts when the user manager starts, normally
+  at login. Starting at boot without a login needs lingering:
+
+  ```bash
+  sudo loginctl enable-linger "$USER"
+  ```
+
+  The install command prints that line but does not run it.
+- **macOS:** a LaunchAgent starts at login. Starting before login needs a
+  root-owned LaunchDaemon, which is not part of this command.
+- **Windows:** there is no service command; use `envk core start` or a Windows
+  startup mechanism you manage.
+
+### Manage and troubleshoot
+
+Linux:
 
 ```bash
-sudo loginctl enable-linger "$USER"
+systemctl --user status envk-core.service
+systemctl --user restart envk-core.service
+tail -f ~/.envkey/logs/core.log
 ```
+
+macOS:
+
+```bash
+launchctl print "gui/$(id -u)/dev.envk.core"
+launchctl kickstart -k "gui/$(id -u)/dev.envk.core"
+tail -f ~/.envkey/logs/core.log
+```
+
+Re-running `envk core install-service` is the safe way to repair or update the
+unit after an upgrade. `envk core uninstall-service` disables and removes the
+service; it does not delete account state, the device key, or logs.
 
 ## Examples
 
