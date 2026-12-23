@@ -208,13 +208,14 @@ Unstamped local builds report `2.5.0`; released binaries report their
 `cli-v<version>` tag.
 
 `core install-service` writes a per-user service that runs `core serve` at
-boot/login (the mode defaults to `token`; pass `--auth-mode ua` or set
+login (the mode defaults to `token`; pass `--auth-mode ua` or set
 `ENVK_CORE_AUTH_MODE` to persist a different one): a systemd user unit (`~/.config/systemd/user/envk-core.service`) on
 Linux, a launchd LaunchAgent (`~/Library/LaunchAgents/dev.envk.core.plist`) on
-macOS. Installing stops a core started by `core start` or the desktop shell so
-the service owns the ports; logs go to `~/.envkey/logs/core.log`. On Linux,
-starting at boot without a login also needs lingering
-(`sudo loginctl enable-linger $USER`), which the command prints.
+macOS. Installing starts it immediately and stops a core started by
+`core start` or the desktop shell so the service owns the ports; logs go to
+`~/.envkey/logs/core.log`. On Linux, starting at boot without a login is
+optional and needs lingering (`sudo loginctl enable-linger $USER`), which the
+command prints. Windows has no service command.
 `core uninstall-service` disables and removes the unit.
 
 Implemented surface (`docs/core-process-api.md`, N=8 routes plus the seam):

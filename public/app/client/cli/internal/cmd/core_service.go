@@ -1,9 +1,9 @@
 package cmd
 
 // `envk core install-service` / `uninstall-service` (port-cli-to-go task 3.6):
-// install a per-user service that runs `envk core serve` at boot/login without
-// the desktop shell — a systemd user unit on Linux, a launchd LaunchAgent on
-// macOS. Linux boot start additionally needs lingering
+// install a per-user service that runs `envk core serve` at login without the
+// desktop shell — a systemd user unit on Linux, a launchd LaunchAgent on macOS.
+// Linux boot-without-login is optional and needs lingering
 // (`loginctl enable-linger <user>`), which requires privilege we do not take.
 
 import (

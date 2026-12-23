@@ -61,9 +61,10 @@ No documented CLI partials remain.
 - Revocation-request creation remains disabled upstream.
 - `DEPLOY_SELF_HOSTED` remains intentionally unported;
   `SIGN_IN_PENDING_SELF_HOSTED` stays a 501.
-- `core install-service` / `uninstall-service` are implemented and unit-tested,
-  but boot/login acceptance on real Linux/macOS hosts is deferred. Linux
-  boot-without-login still needs a manual `loginctl enable-linger`.
+- `core install-service` / `uninstall-service` are login-scoped by design:
+  systemd user unit on Linux, LaunchAgent on macOS. Linux boot-without-login
+  needs optional manual `loginctl enable-linger`; Windows has no service
+  command.
 
 ## Artifacts
 
