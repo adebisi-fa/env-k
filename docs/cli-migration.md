@@ -24,7 +24,7 @@ envkey --version
 envk whoami
 ```
 
-A released artifact currently prints `2.8.3`; an unstamped local build defaults
+A released artifact currently prints `2.11.0`; an unstamped local build defaults
 to `2.5.0`. Both names print the same version, and `whoami` prints the account
 and device already registered on the machine. Commands that need the core
 process start one if none is running and replace an older core, including a
@@ -106,7 +106,7 @@ envk_<ver>_<os>_<arch>.tar.gz
 envk_<ver>_<os>_<arch>.tar.gz.minisig
 ```
 
-The latest published release is `cli-v2.8.3`; the installer resolves it by
+The latest published release is `cli-v2.11.0`; the installer resolves it by
 default:
 
 ```bash
@@ -123,8 +123,8 @@ install. The fork public key is
 `minisign-fork.pub` (key id `5B0C12D37F8E6311`). To verify a manual download:
 
 ```bash
-minisign -V -p minisign-fork.pub -m envk_2.8.3_linux_amd64.tar.gz
-tar -xzf envk_2.8.3_linux_amd64.tar.gz envk
+minisign -V -p minisign-fork.pub -m envk_2.11.0_linux_amd64.tar.gz
+tar -xzf envk_2.11.0_linux_amd64.tar.gz envk
 ./envk --version
 ```
 
