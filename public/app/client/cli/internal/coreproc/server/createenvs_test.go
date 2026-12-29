@@ -24,6 +24,60 @@ func ownerFixture(t *testing.T) *testFixture {
 	return f
 }
 
+// A newly created app's empty env has no symmetric keys under
+// optimizeEmptyEnvs; the first commit with content must generate them instead
+// of failing with "missing config key".
+func TestCommitEnvsGeneratesKeysForOptimizedEmptyEnv(t *testing.T) {
+	f := ownerFixture(t)
+	graph := f.store.accountState(testUserID)["graph"].(map[string]any)
+	asMap(graph[testOrgID])["optimizeEmptyEnvs"] = true
+	graph["env-empty"] = map[string]any{
+		"type": "environment", "id": "env-empty", "envParentId": testAppID,
+		"environmentRoleId": "env-role-1",
+	}
+	f.api.perAction = map[string]map[string]any{
+		"envkey/api/UPDATE_ENVS": {"graphUpdatedAt": json.Number("180"), "diffs": []any{}},
+	}
+	if err := f.store.commitEnvs(testUserID, map[string]any{
+		"pendingEnvironmentIds": []any{"env-empty"}, "initEnvs": true,
+	}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	if key := asString(f.store.envEntry(testUserID, envComposite("env-empty", "env"))["key"]); key != "" {
+		t.Fatalf("optimized empty env got key %q", key)
+	}
+	if err := f.store.updateEntryVal(testUserID, map[string]any{
+		"envParentId": testAppID, "environmentId": "env-empty", "entryKey": "FOO",
+		"update": map[string]any{"val": "bar"},
+	}, nowMillis(), nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.commitEnvs(testUserID, map[string]any{
+		"pendingEnvironmentIds": []any{"env-empty"},
+	}, nil, f.api); err != nil {
+		t.Fatalf("commit failed: %v", err)
+	}
+	key := asString(f.store.envEntry(testUserID, envComposite("env-empty", "env"))["key"])
+	if key == "" {
+		t.Fatal("commit did not generate env key")
+	}
+	blob := asMap(asMap(asMap(asMap(f.api.lastPayload["blobs"])[testAppID])["environments"])["env-empty"])
+	sealed := asMap(blob["env"])
+	plain, err := crypto.DecryptSymmetric(&crypto.EncryptedData{
+		Data: asString(sealed["data"]), Nonce: asString(sealed["nonce"]),
+	}, []byte(key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decrypted map[string]any
+	if err := json.Unmarshal(plain, &decrypted); err != nil {
+		t.Fatal(err)
+	}
+	if got := asString(asMap(decrypted["FOO"])["val"]); got != "bar" {
+		t.Fatalf("committed FOO = %q, want bar", got)
+	}
+}
+
 func decryptWith(t *testing.T, leaf any, recipientPriv *crypto.Privkey, senderPub any) string {
 	t.Helper()
 	enc := asMap(leaf)

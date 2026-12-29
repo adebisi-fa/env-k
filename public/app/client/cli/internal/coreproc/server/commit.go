@@ -435,6 +435,13 @@ func (s *stateStore) commitEnvsAttempt(accountID string, payload map[string]any,
 		if localsUserID == "" {
 			inheritsKey = asString(inheritsEntry["key"])
 		}
+		if envKey == "" || metaKey == "" || (localsUserID == "" && inheritsKey == "") {
+			// Optimized-empty environments are initialized without symmetric
+			// keys. Generate the missing keys once content is committed, while
+			// still emitting plaintext empty blobs when the env stays empty.
+			initIDs = append(initIDs, envID)
+			continue
+		}
 
 		envPending := pendingForEnvironment(updates, envID)
 		if ignorePending {
