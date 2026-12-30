@@ -76,6 +76,110 @@ func TestCommitEnvsGeneratesKeysForOptimizedEmptyEnv(t *testing.T) {
 	if got := asString(asMap(decrypted["FOO"])["val"]); got != "bar" {
 		t.Fatalf("committed FOO = %q, want bar", got)
 	}
+
+	// Removing the last variable keeps the existing key and commits an empty env.
+	if err := f.store.entryAction(testUserID, actionRemoveEntry, map[string]any{
+		"envParentId": testAppID, "environmentId": "env-empty", "entryKey": "FOO",
+	}, nowMillis(), nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.commitEnvs(testUserID, map[string]any{
+		"pendingEnvironmentIds": []any{"env-empty"},
+	}, nil, f.api); err != nil {
+		t.Fatalf("empty commit failed: %v", err)
+	}
+	if got := asString(f.store.envEntry(testUserID, envComposite("env-empty", "env"))["key"]); got != key {
+		t.Fatalf("key changed on empty commit: %q -> %q", key, got)
+	}
+	blob = asMap(asMap(asMap(asMap(f.api.lastPayload["blobs"])[testAppID])["environments"])["env-empty"])
+	sealed = asMap(blob["env"])
+	plain, err = crypto.DecryptSymmetric(&crypto.EncryptedData{
+		Data: asString(sealed["data"]), Nonce: asString(sealed["nonce"]),
+	}, []byte(key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decrypted = map[string]any{}
+	if err := json.Unmarshal(plain, &decrypted); err != nil {
+		t.Fatal(err)
+	}
+	if len(decrypted) != 0 {
+		t.Fatalf("empty commit env = %v, want {}", decrypted)
+	}
+}
+
+// upgradeCrypto keeps optimized-empty envs keyless and emits no changeset blob.
+func TestCommitEnvsUpgradeCryptoKeepsOptimizedEmptyEnvKeyless(t *testing.T) {
+	f := ownerFixture(t)
+	graph := f.store.accountState(testUserID)["graph"].(map[string]any)
+	asMap(graph[testOrgID])["optimizeEmptyEnvs"] = true
+	graph["env-empty"] = map[string]any{
+		"type": "environment", "id": "env-empty", "envParentId": testAppID,
+		"environmentRoleId": "env-role-1",
+	}
+	f.api.perAction = map[string]map[string]any{
+		"envkey/api/UPDATE_ENVS": {"graphUpdatedAt": json.Number("180"), "diffs": []any{}},
+	}
+	if err := f.store.commitEnvs(testUserID, map[string]any{
+		"pendingEnvironmentIds": []any{"env-empty"}, "initEnvs": true,
+	}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.commitEnvs(testUserID, map[string]any{
+		"pendingEnvironmentIds": []any{"env-empty"}, "upgradeCrypto": true,
+	}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	if key := asString(f.store.envEntry(testUserID, envComposite("env-empty", "env"))["key"]); key != "" {
+		t.Fatalf("upgradeCrypto minted env key: %q", key)
+	}
+	blob := asMap(asMap(asMap(asMap(f.api.lastPayload["blobs"])[testAppID])["environments"])["env-empty"])
+	for _, part := range []string{"env", "meta", "inherits"} {
+		sealed := asMap(blob[part])
+		if sealed == nil || asString(sealed["nonce"]) != "" || !isValidEmptyVal(asString(sealed["data"])) {
+			t.Fatalf("upgradeCrypto %s blob = %v", part, sealed)
+		}
+	}
+	if blob["changesetsById"] != nil {
+		t.Fatalf("upgradeCrypto wrote changesetsById: %v", blob)
+	}
+}
+
+// A keyless sub-environment wraps keyable parents with subEnv and parent env keys.
+func TestInitEnvsWrapsSubEnvironmentKeyables(t *testing.T) {
+	f := ownerFixture(t)
+	graph := f.store.accountState(testUserID)["graph"].(map[string]any)
+	graph["env-sub"] = map[string]any{
+		"type": "environment", "id": "env-sub", "envParentId": testAppID,
+		"environmentRoleId": "env-role-1", "isSub": true, "parentEnvironmentId": testEnvID,
+	}
+	envkeyPub, envkeyPriv, err := crypto.GenerateKeypair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph["lk-sub"] = map[string]any{
+		"type": "localKey", "id": "lk-sub", "environmentId": "env-sub",
+		"appId": testAppID, "userId": testUserID,
+	}
+	graph["ge-sub"] = map[string]any{
+		"type": "generatedEnvkey", "id": "ge-sub", "keyableParentId": "lk-sub",
+		"pubkey": rawPubkeyForTest(t, envkeyPub),
+	}
+	result, err := f.store.initEnvParams(testUserID, []string{"env-sub"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ge := asMap(asMap(asMap(result.keys["keyableParents"])["lk-sub"])["ge-sub"])
+	subKey := asString(asMap(result.envsAfter[configComposite("env-sub", "env", "")])["key"])
+	if subKey == "" {
+		t.Fatal("sub env key not generated")
+	}
+	if got := decryptWith(t, asMap(ge["subEnv"])["data"], envkeyPriv, f.pubkey); got != subKey {
+		t.Fatalf("subEnv key = %q, want %q", got, subKey)
+	}
+	if got := decryptWith(t, asMap(ge["env"])["data"], envkeyPriv, f.pubkey); got != f.envKey {
+		t.Fatalf("parent env key = %q, want %q", got, f.envKey)
+	}
 }
 
 func decryptWith(t *testing.T, leaf any, recipientPriv *crypto.Privkey, senderPub any) string {

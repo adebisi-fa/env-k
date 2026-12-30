@@ -104,6 +104,43 @@ func TestReencryptEnvsFetchesEmptyEnvs(t *testing.T) {
 	}
 }
 
+// Rotation keeps an optimized-empty environment keyless and writes plaintext
+// empty blobs, matching TS envParamsForEnvironments with rotateKeys.
+func TestRotationPreservesOptimizedEmptyEnv(t *testing.T) {
+	f := ownerFixture(t)
+	acct := f.store.accountState(testUserID)
+	graph := asMap(acct["graph"])
+	asMap(graph[testOrgID])["optimizeEmptyEnvs"] = true
+	graph["env-empty"] = map[string]any{
+		"type": "environment", "id": "env-empty", "envParentId": testAppID,
+		"environmentRoleId": "env-role-1", "envUpdatedAt": 100,
+	}
+	envs := asMap(acct["envs"])
+	envs[envComposite("env-empty", "env")] = map[string]any{"key": "", "env": map[string]any{}}
+	envs[envComposite("env-empty", "meta")] = map[string]any{
+		"key": "", "env": map[string]any{"variables": map[string]any{}, "inherits": map[string]any{}},
+	}
+	envs[envComposite("env-empty", "inherits")] = map[string]any{
+		"key": "", "env": map[string]any{"inherits": map[string]any{}},
+	}
+	asMap(acct["changesets"])["env-empty"] = map[string]any{"key": "old-cs-key", "changesets": []any{}}
+
+	_, blobs, envsAfter, _, err := f.store.envParamsForRotation(testUserID, []string{"env-empty"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob := asMap(asMap(asMap(blobs[testAppID])["environments"])["env-empty"])
+	for _, part := range []string{"env", "meta", "inherits"} {
+		sealed := asMap(blob[part])
+		if sealed == nil || asString(sealed["nonce"]) != "" || !isValidEmptyVal(asString(sealed["data"])) {
+			t.Fatalf("rotated empty %s blob = %v", part, sealed)
+		}
+	}
+	if key := asString(asMap(envsAfter[envComposite("env-empty", "env")])["key"]); key != "" {
+		t.Fatalf("rotation minted env key for optimized-empty env: %q", key)
+	}
+}
+
 // A graph flag queues an env for rotation after the next successful action.
 func TestEnvironmentsQueuedForReencryption(t *testing.T) {
 	f := ownerFixture(t)

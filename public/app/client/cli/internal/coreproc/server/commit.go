@@ -616,6 +616,9 @@ func (s *stateStore) commitEnvsAttempt(accountID string, payload map[string]any,
 				pending[envID] = pendingForEnvironment(updates, envID)
 			}
 			initOpts = &initEnvOptions{message: message, pending: pending}
+		} else if upgradeCrypto && !initEnvs {
+			// TS upgradeCrypto does not generate changeset keys or blobs.
+			initOpts = &initEnvOptions{noChangesets: true}
 		}
 		initResult, err = s.initEnvParams(accountID, initIDs, initOpts)
 		if err != nil {

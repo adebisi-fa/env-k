@@ -50,6 +50,7 @@ func (s *stateStore) envParamsForRotation(accountID string, envIDs []string) (ma
 		return nil, nil, nil, nil, err
 	}
 	now := nowMillis()
+	optimizeEmpty := truthy(asMap(s.graph(accountID)[asString(mustOrg(graph))])["optimizeEmptyEnvs"])
 	allUsers := append(graph.OrgUsers(), graph.CliUsers()...)
 	keys := map[string]any{}
 	blobs := map[string]any{}
@@ -126,18 +127,26 @@ func (s *stateStore) envParamsForRotation(accountID string, envIDs []string) (ma
 		}
 		variables := asMap(envWithMeta["variables"])
 		inherits := asMap(envWithMeta["inherits"])
+		isEmpty := len(variables) == 0
 
-		envKey, err := newKey()
+		partKey := func(part string) (string, error) {
+			existing := s.configKey(accountID, configComposite(envID, part, ""))
+			if optimizeEmpty && isEmpty && existing == "" {
+				return "", nil
+			}
+			return newKey()
+		}
+		envKey, err := partKey("env")
 		if err != nil {
 			return nil, nil, nil, nil, err
 		}
-		metaKey, err := newKey()
+		metaKey, err := partKey("meta")
 		if err != nil {
 			return nil, nil, nil, nil, err
 		}
 		inheritsKey := ""
 		if localsUserID == "" {
-			if inheritsKey, err = newKey(); err != nil {
+			if inheritsKey, err = partKey("inherits"); err != nil {
 				return nil, nil, nil, nil, err
 			}
 		}
@@ -202,10 +211,24 @@ func (s *stateStore) envParamsForRotation(accountID string, envIDs []string) (ma
 		if err != nil {
 			return nil, nil, nil, nil, err
 		}
-		if container["env"], err = sealSymmetricPart(envRaw, envKey); err != nil {
+		plaintextEmpty := func(raw []byte) (map[string]any, error) {
+			if !isValidEmptyVal(string(raw)) {
+				return nil, errors.New("invalid empty value")
+			}
+			return map[string]any{"data": string(raw), "nonce": ""}, nil
+		}
+		if envKey != "" {
+			if container["env"], err = sealSymmetricPart(envRaw, envKey); err != nil {
+				return nil, nil, nil, nil, err
+			}
+		} else if container["env"], err = plaintextEmpty(envRaw); err != nil {
 			return nil, nil, nil, nil, err
 		}
-		if container["meta"], err = sealSymmetricPart(metaRaw, metaKey); err != nil {
+		if metaKey != "" {
+			if container["meta"], err = sealSymmetricPart(metaRaw, metaKey); err != nil {
+				return nil, nil, nil, nil, err
+			}
+		} else if container["meta"], err = plaintextEmpty(metaRaw); err != nil {
 			return nil, nil, nil, nil, err
 		}
 		if localsUserID == "" {
@@ -213,7 +236,11 @@ func (s *stateStore) envParamsForRotation(accountID string, envIDs []string) (ma
 			if err != nil {
 				return nil, nil, nil, nil, err
 			}
-			if container["inherits"], err = sealSymmetricPart(inheritsRaw, inheritsKey); err != nil {
+			if inheritsKey != "" {
+				if container["inherits"], err = sealSymmetricPart(inheritsRaw, inheritsKey); err != nil {
+					return nil, nil, nil, nil, err
+				}
+			} else if container["inherits"], err = plaintextEmpty(inheritsRaw); err != nil {
 				return nil, nil, nil, nil, err
 			}
 		}

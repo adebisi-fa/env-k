@@ -83,8 +83,9 @@ func (s *stateStore) devicePubkeysForUser(accountID, userID string, now int64) [
 // the pending changeset (TS generates keys inside envParamsForEnvironments, so
 // it never substitutes an IMPORT_ENVIRONMENT changeset for a normal commit).
 type initEnvOptions struct {
-	message string
-	pending map[string][]any
+	message      string
+	pending      map[string][]any
+	noChangesets bool
 }
 
 // initEnvParams generates keys and wrapped-key params for the given
@@ -143,6 +144,11 @@ func (s *stateStore) initEnvParams(accountID string, envIDs []string, opts *init
 		if envParent == nil {
 			return nil, errors.New("env parent not found for " + envID)
 		}
+		isSub := env != nil && truthy(env["isSub"])
+		parentEnvKey := ""
+		if isSub {
+			parentEnvKey = s.configKey(accountID, configComposite(asString(env["parentEnvironmentId"]), "env", ""))
+		}
 
 		envWithMeta, err := s.pendingEnvWithMeta(accountID, envID)
 		if err != nil {
@@ -182,19 +188,22 @@ func (s *stateStore) initEnvParams(accountID string, envIDs []string, opts *init
 				return nil, err
 			}
 		}
+		noChangesets := opts != nil && opts.noChangesets
 		changesetKey := ""
-		if existing := asString(asMap(asMap(s.accountState(accountID)["changesets"])[envID])["key"]); existing != "" {
-			changesetKey = existing
-		} else {
-			changesetKey, err = crypto.GenerateSymmetricKey()
-			if err != nil {
-				return nil, err
+		if !noChangesets {
+			if existing := asString(asMap(asMap(s.accountState(accountID)["changesets"])[envID])["key"]); existing != "" {
+				changesetKey = existing
+			} else {
+				changesetKey, err = crypto.GenerateSymmetricKey()
+				if err != nil {
+					return nil, err
+				}
+				existingChangesets := asMap(asMap(s.accountState(accountID)["changesets"])[envID])["changesets"]
+				if existingChangesets == nil {
+					existingChangesets = []any{}
+				}
+				result.changesetsAfter[envID] = map[string]any{"key": changesetKey, "changesets": existingChangesets}
 			}
-			existingChangesets := asMap(asMap(s.accountState(accountID)["changesets"])[envID])["changesets"]
-			if existingChangesets == nil {
-				existingChangesets = []any{}
-			}
-			result.changesetsAfter[envID] = map[string]any{"key": changesetKey, "changesets": existingChangesets}
 		}
 
 		// Blobs.
@@ -285,7 +294,9 @@ func (s *stateStore) initEnvParams(accountID string, envIDs []string, opts *init
 			if inheritsKey == "" && localsUserID == "" {
 				container["inherits"] = plaintextEmpty(map[string]any{"inherits": inherits})
 			}
-			container["changesetsById"] = map[string]any{}
+			if !noChangesets {
+				container["changesetsById"] = map[string]any{}
+			}
 		}
 		if changesetKey != "" {
 			if isEmpty && opts == nil {
@@ -455,7 +466,14 @@ func (s *stateStore) initEnvParams(accountID string, envIDs []string, opts *init
 			if ge == nil {
 				continue
 			}
-			if err := wrap(append(append([]string{}, target.path...), "env", "data"), target.key, ge["pubkey"]); err != nil {
+			if isSub {
+				if err := wrap(append(append([]string{}, target.path...), "subEnv", "data"), target.key, ge["pubkey"]); err != nil {
+					return nil, err
+				}
+				if err := wrap(append(append([]string{}, target.path...), "env", "data"), parentEnvKey, ge["pubkey"]); err != nil {
+					return nil, err
+				}
+			} else if err := wrap(append(append([]string{}, target.path...), "env", "data"), target.key, ge["pubkey"]); err != nil {
 				return nil, err
 			}
 		}

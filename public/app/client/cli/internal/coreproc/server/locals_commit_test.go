@@ -136,6 +136,60 @@ func TestCommitLocalsOverrideSharesNewKeys(t *testing.T) {
 	}
 }
 
+// Optimized-empty locals are initialized with plaintext empty blobs and no
+// keys; the first local override must generate the keys on commit.
+func TestCommitLocalsOverrideInitializesOptimizedEmptyKeys(t *testing.T) {
+	f := ownerFixture(t)
+	graph := f.store.accountState(testUserID)["graph"].(map[string]any)
+	asMap(graph[testOrgID])["optimizeEmptyEnvs"] = true
+	graph["app-role-full"] = map[string]any{
+		"type": "appRole", "id": "app-role-full", "hasFullEnvironmentPermissions": true,
+		"permissions": []any{"app_read_own_locals", "app_read_user_locals", "app_write_user_locals"},
+	}
+	localsID := testAppID + "|" + testUserID
+	f.api.perAction = map[string]map[string]any{
+		"envkey/api/UPDATE_ENVS": {"graphUpdatedAt": json.Number("180"), "diffs": []any{}},
+	}
+	if err := f.store.commitEnvs(testUserID, map[string]any{
+		"pendingEnvironmentIds": []any{localsID}, "initEnvs": true,
+	}, nil, f.api); err != nil {
+		t.Fatal(err)
+	}
+	if key := asString(f.store.envEntry(testUserID, envComposite(localsID, "env"))["key"]); key != "" {
+		t.Fatalf("optimized empty locals got key %q", key)
+	}
+	if err := f.store.updateEntryVal(testUserID, map[string]any{
+		"envParentId": testAppID, "environmentId": localsID, "entryKey": "PROBE_LOCAL",
+		"update": map[string]any{"val": "probe"},
+	}, nowMillis()); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.commitEnvs(testUserID, map[string]any{
+		"pendingEnvironmentIds": []any{localsID}, "message": "first local",
+	}, nil, f.api); err != nil {
+		t.Fatalf("commit failed: %v", err)
+	}
+	key := asString(f.store.envEntry(testUserID, envComposite(localsID, "env"))["key"])
+	if key == "" {
+		t.Fatal("commit did not generate locals env key")
+	}
+	blob := asMap(asMap(asMap(asMap(f.api.lastPayload["blobs"])[testAppID])["locals"])[testUserID])
+	sealed := asMap(blob["env"])
+	plain, err := crypto.DecryptSymmetric(&crypto.EncryptedData{
+		Data: asString(sealed["data"]), Nonce: asString(sealed["nonce"]),
+	}, []byte(key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decrypted map[string]any
+	if err := json.Unmarshal(plain, &decrypted); err != nil {
+		t.Fatal(err)
+	}
+	if got := asString(asMap(decrypted["PROBE_LOCAL"])["val"]); got != "probe" {
+		t.Fatalf("committed PROBE_LOCAL = %q, want probe", got)
+	}
+}
+
 // First local override: no locals keys exist yet; the commit must initialize
 // the locals envelope before writing it.
 func TestCommitLocalsOverrideInitializesKeys(t *testing.T) {
